@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5302";
+const TS_BUILD = "5303";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -11254,6 +11254,8 @@ function storyMissionLiveStepText(cfg, state=S){
   const src = (state && typeof state === "object") ? state : S;
   const civilians = Array.isArray(src.civilians) ? src.civilians : [];
   const tigers = Array.isArray(src.tigers) ? src.tigers : [];
+  const extraction=src.extractionSequence;
+  if(extraction?.active&&!extraction.complete)return extraction.departing?`NEXT: ${extraction.label} is departing. Stay aboard until the mission report opens.`:`NEXT: reach ${extraction.label} and hold inside its marked extraction circle.`;
   const civiliansPending = civilians.filter((c)=>c?.alive && !c.evac).length;
   const civiliansSafe = civilians.filter((c)=>c?.alive && c.evac).length;
   const tigersPending = tigers.filter((t)=>t?.alive).length;
@@ -11261,7 +11263,7 @@ function storyMissionLiveStepText(cfg, state=S){
   if(truthPending.length > 0){
     const truth = missionMapTruthSpec(src);
     const next = truth?.landmarks?.find((item)=>String(item.id) === String(truthPending[0]));
-    return `NEXT: reach and engage ${next?.label || "the marked mission location"} (${truth.requiredActionIds.length-truthPending.length}/${truth.requiredActionIds.length} map objectives complete).`;
+    return `NEXT: reach ${next?.label || "the marked mission location"} and tap the mission action button (${truth.requiredActionIds.length-truthPending.length}/${truth.requiredActionIds.length} map objectives complete).`;
   }
   if(civiliansPending > 0){
     return `NEXT: rescue and escort ${civiliansPending} civilian${civiliansPending===1?"":"s"} to the green EVAC zone (${civiliansSafe}/${civilians.length} safe).`;
@@ -11269,7 +11271,7 @@ function storyMissionLiveStepText(cfg, state=S){
   if(tigersPending > 0){
     return `NEXT: clear ${tigersPending} remaining tiger${tigersPending===1?"":"s"}. Tap Scan to mark the nearest one.`;
   }
-  return "NEXT: enter the green EVAC zone and hold there until transport departs.";
+  return "NEXT: finish evacuation and follow the marked extraction vehicle.";
 }
 
 const CONVOY_ROUTE_PROFILES = Object.freeze({
@@ -39524,6 +39526,46 @@ function missionMapTruthInteractables(){
   }));
 }
 
+function ensureMissionMapTruthInteractables(){
+  const required=missionMapTruthInteractables();
+  if(!required.length)return [];
+  if(!Array.isArray(S.mapInteractables))S.mapInteractables=[];
+  return required.map(source=>{
+    let item=S.mapInteractables.find(it=>it.missionTruth&&String(it.missionTruthId)===String(source.missionTruthId));
+    if(!item){item={id:`MISSION-${source.missionTruthId}`,r:22,cooldownUntil:0,activeUntil:0};S.mapInteractables.push(item);}
+    // Saved games may predate required interaction objects. Restore their live
+    // authored location and readiness, never mark an unvisited objective complete.
+    Object.assign(item,source,{uses:source.missionTruthEngaged?0:1,routeOpen:true});
+    if(!source.missionTruthEngaged)item.cooldownUntil=0;
+    return item;
+  });
+}
+function missionMapTruthActionLabel(item){
+  return ({secure:'Secure',defend:'Secure',search:'Search',repair:'Repair',scan:'Scan',sample:'Collect',triage:'Treat',prepare:'Prepare',board:'Prepare'})[item?.missionTruthAction]||'Engage';
+}
+function nearestMissionMapTruthInteractable(maxDist=104){
+  return ensureMissionMapTruthInteractables().filter(it=>!it.missionTruthEngaged&&dist(S.me.x,S.me.y,it.x,it.y)<=maxDist)
+    .sort((a,b)=>dist(S.me.x,S.me.y,a.x,a.y)-dist(S.me.x,S.me.y,b.x,b.y))[0]||null;
+}
+function useMissionMapTruthObjective(){
+  if(S.paused||S.inBattle||S.missionEnded||S.gameOver||baseHqActive())return false;
+  const item=nearestMissionMapTruthInteractable();
+  if(!item)return false;
+  const changed=activateMapInteractable(item);
+  if(changed){sfx('ui');hapticImpact('light');save();}
+  return changed;
+}
+function renderMissionInteractionButton(){
+  const button=document.getElementById('touchCacheBtn');if(!button)return;
+  const item=baseHqActive()?null:nearestMissionMapTruthInteractable(),label=item?missionMapTruthActionLabel(item):'Cache';
+  const title=item?`${label} ${item.label}`:'Open nearby supply cache';
+  const text=button.querySelector('.touchBtnLabel'),icon=button.querySelector('.touchBtnIcon');
+  if(text&&text.textContent!==label)text.textContent=label;
+  if(icon&&icon.textContent!==(item?'◆':'📦'))icon.textContent=item?'◆':'📦';
+  button.setAttribute('aria-label',title);button.title=title;button.dataset.missionObjective=item?String(item.missionTruthId):'';
+  button.disabled=S.paused||S.inBattle||S.missionEnded||S.gameOver||baseHqActive()||missionTwistBlackoutActive(Date.now())||(!item&&!nearestCacheInteractable(132));
+}
+
 function missionMapTruthHazardTick(now=Date.now()){
   const truth = missionMapTruthScaled(S);
   if(!truth || truth.level !== 37 || S.gameOver || S.missionEnded || S.paused) return false;
@@ -40844,9 +40886,11 @@ function ensureInteractiveMapObjectSet(){
 }
 
 function findInteractableAt(x,y){
+  const required=ensureMissionMapTruthInteractables().find(it=>!it.missionTruthEngaged&&dist(x,y,it.x,it.y)<=66);
+  if(required)return required;
   const items = S.mapInteractables || [];
   for(const it of items){
-    const tapR = (it.r || 22) + 10;
+    const tapR = it.missionTruth?66:(it.r || 22) + 10;
     if(dist(x,y,it.x,it.y) <= tapR) return it;
   }
   return null;
@@ -40906,6 +40950,7 @@ function useNearestCache(){
     interactionFeedback("Cache unavailable right now. Open caches while moving on the map.", { battle:S.inBattle, warn:true });
     return;
   }
+  if(useMissionMapTruthObjective())return;
   const cache = nearestCacheInteractable(132);
   if(!cache){
     interactionFeedback("Move closer to a cache to open it.", { warn:true });
@@ -40951,6 +40996,10 @@ function interactiveObjectBlocksRoute(it){
 
 function activateMissionMapTruthInteractable(it, now=Date.now()){
   if(!it?.missionTruth || !it.missionTruthId) return false;
+  if(S.paused||S.inBattle||S.missionEnded||S.gameOver)return false;
+  if(dist(S.me.x,S.me.y,it.x,it.y)>104){
+    interactionFeedback(`Move closer to ${it.label}, then tap ${missionMapTruthActionLabel(it)}.`,{warn:true});return false;
+  }
   const progress = ensureMissionMapTruthProgress(S);
   const id = String(it.missionTruthId);
   if(progress.engagedIds.includes(id)){
@@ -41491,6 +41540,7 @@ function activateMapInteractable(it){
 
 function mapInteractableTick(){
   if(!Array.isArray(S.mapInteractables)) S.mapInteractables = [];
+  ensureMissionMapTruthInteractables();
   const now = Date.now();
   for(const it of S.mapInteractables){
     if(it.activeUntil && now >= it.activeUntil && it.kind !== "barricade"){
@@ -49634,14 +49684,16 @@ function fieldCaptureStatus(t){
   }) || {stage:'none',text:''};
 }
 function fieldNextObjective(){
+  if(S.extractionSequence?.active&&!S.extractionSequence.complete)return window.TigerPlayerExperience?.nextObjective({player:S.me,evac:S.extractionSequence})||null;
   const pending = new Set(missionMapTruthPending(S));
   let landmarks = (S.mapInteractables||[]).filter(it=>it.missionTruth && pending.has(String(it.missionTruthId)));
   if(!landmarks.length&&pending.size)landmarks=missionMapTruthInteractables().filter(it=>pending.has(String(it.missionTruthId)));
   const mission = currentModeMission();
   return window.TigerPlayerExperience?.nextObjective({player:S.me,landmarks,civilians:S.civilians,tigers:S.tigers,
-    evac:S.evacZone,captures:S.stats?.captures||0,captureRequired:mission?.captureRequired||0});
+    evac:S.extractionSequence?.active&&!S.extractionSequence.complete?S.extractionSequence:S.evacZone,captures:S.stats?.captures||0,captureRequired:mission?.captureRequired||0});
 }
 function highlightNextObjective(){
+  if(useMissionMapTruthObjective())return;
   const target=fieldNextObjective();
   if(!target)return;
   __objectiveHighlight={...target,until:Date.now()+7000};
@@ -49664,14 +49716,16 @@ function renderPlayerExperience(){
   if(!progress){progress=document.createElement('div');progress.id='soloMissionProgress';progress.className='battlefieldProgress';root.insertBefore(progress,root.firstChild);}
   if(progress){
     const mission=currentModeMission(),truth=missionMapTruthSpec(S),pending=missionMapTruthPending(S);
-    const text=window.TigerBattlefieldAwareness?.progress({mission:{...mission,survival:S.mode==='Survival'},civilians:S.civilians,tigers:S.tigers,captures:S.stats?.captures||0,rescueRequired:(S.civilians||[]).length,checkpointRequired:truth?.requiredActionIds?.length||0,checkpointCompletedIds:(truth?.requiredActionIds||[]).filter(id=>!pending.includes(String(id)))})||'';
+    const extraction=S.extractionSequence;
+    const text=extraction?.active&&!extraction.complete?`${extraction.label} • ${extraction.departing?'Departing':`Hold at vehicle · ${Math.max(0,Math.ceil((extraction.holdRequiredMs-extraction.holdProgressMs)/1000))}s`} • Pursuit is optional`:window.TigerBattlefieldAwareness?.progress({mission:{...mission,survival:S.mode==='Survival'},civilians:S.civilians,tigers:S.tigers,captures:S.stats?.captures||0,rescueRequired:(S.civilians||[]).length,checkpointRequired:truth?.requiredActionIds?.length||0,checkpointCompletedIds:(truth?.requiredActionIds||[]).filter(id=>!pending.includes(String(id)))})||'';
     if(progress.textContent!==text)progress.textContent=text;
   }
   const target=S.mode==='Survival'?null:fieldNextObjective();
   const button=document.getElementById('nextObjectiveButton');
   button.hidden=!target;
   if(target){
-    const text=`🎯 ${target.action}: ${target.label}${Number.isFinite(target.x)?` • ${target.distance}m`:''} • Tap to locate`;
+    const nearby=nearestMissionMapTruthInteractable();
+    const text=nearby?`◆ ${missionMapTruthActionLabel(nearby)} ${nearby.label} • Tap to engage`:`🎯 ${target.action}: ${target.label}${Number.isFinite(target.x)?` • ${target.distance}m`:''} • Tap to locate`;
     if(button.textContent!==text)button.textContent=text;
   }
   const tiger=tigerById(S.activeTigerId)||lockedTiger();
@@ -52626,10 +52680,7 @@ function renderHUD(){
   const shieldDisabled = S.paused || S.inBattle || S.missionEnded || S.gameOver;
   document.querySelectorAll("[data-shield-btn]").forEach((btn)=>{ btn.disabled = shieldDisabled; });
   renderProtectActionButtons();
-  const cacheBtn = document.getElementById("touchCacheBtn");
-  if(cacheBtn){
-    cacheBtn.disabled = S.paused || S.inBattle || S.missionEnded || S.gameOver || missionTwistBlackoutActive(Date.now()) || !nearestCacheInteractable(132);
-  }
+  renderMissionInteractionButton();
   if(S._debriefClock && window.TigerMissionDebrief)S._debriefClock=window.TigerMissionDebrief.clock(S._debriefClock,Date.now(),!S.paused&&!S.gameOver&&!S.missionEnded&&!baseHqActive()&&!document.hidden);
   window.TigerFieldSystems?.renderSecondaryHud?.(S);
 
@@ -64124,8 +64175,11 @@ function missionEntityStateInvalid(state=S){
     Number.isFinite(t.hp)
   );
   if(!hasTiger){
-    const hasMissionCivilians = Array.isArray(state.civilians) && state.civilians.length > 0;
-    return (state.missionEnded || state.gameOver || hasMissionCivilians) ? "" : "tigers-invalid";
+    const allResolved=state.tigers.every(t=>t&&t.alive===false&&inWorld(t.x,t.y,220)&&Number.isFinite(t.hp)&&(t.hp<=0||t.captured||t.missionOutcome==='CAPTURE'));
+    if(!allResolved){
+      const hasMissionCivilians = Array.isArray(state.civilians) && state.civilians.length > 0;
+      return (state.missionEnded || state.gameOver || hasMissionCivilians) ? "" : "tigers-invalid";
+    }
   }
 
   if(mode === "Survival") return "";

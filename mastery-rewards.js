@@ -117,5 +117,5 @@
       return `<article class="masteryReward ${equipped?'equipped':''}"><b>${esc(r.icon)} ${esc(r.name)}</b><small>${label} • ${r.slot==='title'?'Title':r.slot==='uniform'?'Uniform':'Profile badge'} • ${r.unlocked?'Unlocked':`Locked ${r.progress}/${r.target}`}</small>${r.chapter?`<small>Chapter ${r.chapter} • Missions ${r.chapter*10-9}–${r.chapter*10} • ${r.chapterClears}/10 recorded clears</small>`:''}<p>${esc(requirementText(r))}</p><div class="masteryRewardActions">${button('preview',r,'Preview')}${button('equip',r,equipped?'Equipped':r.unlocked?'Equip':'Locked',equipped||!r.unlocked)}</div></article>`;
     }).join('')}</div></details><p class="masteryLockerStatus" role="status" aria-live="polite"></p></section>`;
   }
-  return Object.freeze({VERSION:'12.3',CATALOG,progress,chapterProgress,rewards,remember,identity,equip,identityText,uniformPalette,paintPreviews,previewHtml,lockerHtml});
+  return Object.freeze({VERSION:'12.3',CATALOG,requirementText,progress,chapterProgress,rewards,remember,identity,equip,identityText,uniformPalette,paintPreviews,previewHtml,lockerHtml});
 });
