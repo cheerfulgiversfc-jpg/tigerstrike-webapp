@@ -104,7 +104,9 @@ windowObject.requestAnimationFrame = context.requestAnimationFrame;
 windowObject.cancelAnimationFrame = context.cancelAnimationFrame;
 windowObject.performance = context.performance;
 
+vm.runInNewContext(fs.readFileSync("combat-interface.js", "utf8"), context, { filename:"combat-interface.js" });
 vm.runInNewContext(fs.readFileSync("squad-motion.js", "utf8"), context, { filename:"squad-motion.js" });
+context.window.TigerCombatInterface=context.TigerCombatInterface;
 context.window.TigerRescueExpedition=require("./rescue-expedition");
 vm.runInNewContext(fs.readFileSync("squad-coop.js", "utf8"), context, { filename:"squad-coop.js" });
 

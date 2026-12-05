@@ -616,11 +616,8 @@
 
   function activeTigers(){ return (state.snapshot?.tigers || (state.snapshot?.boss ? [state.snapshot.boss] : [])).filter((t)=>!t.defeated && Number(t.hp || 0) > 0); }
   function nearestActiveTiger(){
-    const targets=activeTigers(),aim=state.controller,within=t=>distance(state.local,t)<=(t.boss?178:164);
-    let target;
-    if(Math.hypot(aim?.aimX||0,aim?.aimY||0)>.3){const angle=Math.atan2(aim.aimY,aim.aimX),error=t=>Math.abs(Math.atan2(Math.sin(Math.atan2(t.y-state.local.y,t.x-state.local.x)-angle),Math.cos(Math.atan2(t.y-state.local.y,t.x-state.local.x)-angle)));target=targets.filter(within).sort((a,b)=>error(a)-error(b))[0];}
-    target=target||targets.find(t=>t.id===state.selectedTigerId&&within(t))||targets.sort((a,b)=>distance(state.local,a)-distance(state.local,b))[0]||null;
-    state.selectedTigerId=target?.id||null;return target;
+    const target=window.TigerCombatInterface.chooseTarget(state.local,activeTigers(),{selectedId:state.selectedTigerId,aimX:state.controller?.aimX,aimY:state.controller?.aimY,range:t=>t.boss?178:164});
+    state.selectedTigerId=target?.id??null;return target;
   }
 
   function requiredCaptureTiger(){
@@ -2811,7 +2808,8 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     const impactPose=combatPresentation?.pose(String(p.userId),Date.now());
     const aimNow=Number(state.snapshot?.serverNow||Date.now())+Math.min(1000,Math.max(0,performance.now()-Number(state.snapshotReceivedAt||performance.now())));
     const recentShot=(p.combatEvents||[]).filter(e=>!e.captured&&aimNow-Number(e.at)>=0&&aimNow-Number(e.at)<8000).at(-1);
-    const aimTarget=recentShot&&(state.snapshot?.tigers||[]).find(t=>String(t.id)===String(recentShot.targetId)&&!t.defeated&&Number(t.hp)>0);
+    const selected=mine?nearestActiveTiger():null;
+    const aimTarget=selected&&distance(state.local,selected)<=(selected.boss?178:164)?selected:recentShot&&(state.snapshot?.tigers||[]).find(t=>String(t.id)===String(recentShot.targetId)&&!t.defeated&&Number(t.hp)>0);
     const aimFace=aimTarget?Math.atan2(aimTarget.y-draw.y,aimTarget.x-draw.x):null;
     const body=cloth?.body||"#64734b";const outline=p.downed?"#fb7185":(mine?"#67e8f9":"#c4b5fd");const face=aimFace??impactPose?.face??Number(source.face||0);
     const key=String(p.userId),point={x:Number(draw.x),y:Number(draw.y),face};
@@ -3579,7 +3577,8 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     if(snap.status==='active'&&!snap.paused&&!state.local?.downed&&combatTarget){
       const status=window.TigerPlayerExperience?.captureStatus(combatTarget,{survival:!!snap.mission?.survival,threshold:.30,tranqReady:Number(state.profile?.ammo?.tranq||0)>0});
       if(localSnapshotPlayer()?.eliteAppearance?.weapon==='wildlife_tranq'&&!snap.mission?.survival)window.TigerWildlifeTranq?.drawFeedback(ctx,combatTarget,status);
-      window.TigerCombatReactions?.drawTarget(ctx,combatTarget,status,{inRange:distance(state.local,combatTarget)<=(combatTarget.boss?178:164),radius:combatTarget.boss?52:38,view});
+      window.TigerCombatInterface?.drawAim(ctx,state.local,combatTarget,{range:combatTarget.boss?178:164,mode:localSnapshotPlayer()?.ammoMode});
+      window.TigerCombatReactions?.drawTarget(ctx,combatTarget,status,{uiScale:canvas.width/Math.max(1,canvas.getBoundingClientRect().width),inRange:distance(state.local,combatTarget)<=(combatTarget.boss?178:164),radius:combatTarget.boss?52:38,view});
     }
     if(snap.status==='active'&&!snap.paused)for(const tiger of (snap.tigers||[]))for(const warning of (tiger.attackWarnings||[])){
       if(!tiger.defeated&&!tiger.captured&&Number(tiger.lastRubberHitAt||0)<=Number(warning.startedAt||0))window.TigerEncounters?.drawWarning(ctx,tiger,warning,now,{viewerId:viewerId(),view});

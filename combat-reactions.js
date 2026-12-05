@@ -123,8 +123,9 @@
     const r=Math.max(32,Math.min(60,Number(options.radius)||38));
     ctx.save();ctx.strokeStyle=target.color;ctx.lineWidth=2;ctx.setLineDash(target.inRange?[]:[4,4]);ctx.beginPath();
     for(const sx of [-1,1])for(const sy of [-1,1]){ctx.moveTo(tiger.x+sx*(r-10),tiger.y+sy*r);ctx.lineTo(tiger.x+sx*r,tiger.y+sy*r);ctx.lineTo(tiger.x+sx*r,tiger.y+sy*(r-10));}ctx.stroke();ctx.setLineDash([]);
-    const text=`TARGET • ${target.label}`,label=cueLabel(tiger,Math.min(260,text.length*6.2+16),options.view,r+7);
-    ctx.fillStyle='rgba(8,18,28,.94)';ctx.fillRect(label.x-label.width/2,label.y,label.width,22);ctx.fillStyle=target.color;ctx.font='900 10px system-ui';ctx.textAlign='center';ctx.fillText(text,label.x,label.y+15,label.width-8);ctx.restore();
+    const scale=Math.max(1,Math.min(2.5,Number(options.uiScale)||1)),id=target.id.replace(/^tiger_/,'').replace(/_/g,' ').slice(0,12).toUpperCase();
+    const text=`SELECTED ${id} • ${target.label}`,label=cueLabel(tiger,Math.min(290*scale,text.length*6.2*scale+16),options.view,r+7);
+    ctx.fillStyle='rgba(8,18,28,.94)';ctx.fillRect(label.x-label.width/2,label.y,label.width,22*scale);ctx.fillStyle=target.color;ctx.font=`900 ${10*scale}px system-ui`;ctx.textAlign='center';ctx.fillText(text,label.x,label.y+15*scale,label.width-8);ctx.restore();
   }
   function drawStrike(ctx,attack,now=Date.now(),comfort={},showWarning=true){
     if(!attack||![attack.x,attack.y,attack.tigerX,attack.tigerY,attack.startedAt,attack.resolveAt].every(Number.isFinite))return;
