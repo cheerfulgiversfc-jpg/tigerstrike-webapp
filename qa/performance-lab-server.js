@@ -4,15 +4,16 @@ const http=require('node:http'),fs=require('node:fs'),path=require('node:path');
 const server=require('../api/_lib/squad-session'),store=require('../api/_lib/metrics-store'),{crowdedSnapshot}=require('./coop-harness');
 const root=path.resolve(__dirname,'..'),users=[{id:983101,first_name:'Lab Host'},{id:983102,first_name:'Lab Partner'}];
 if(store.storageMode()!=='memory')throw Error('Lab requires memory storage; refusing configured KV.');
+const crowded=process.env.TIGER_LAB_CROWD!=='0';
 let room,weak=false,requests=0;const counts={};
-const scripts=['water-terrain','chapter-maps','extraction-geometry','wildlife-corridor','rescue-residents','rescue-expedition','expedition-mastery','rescue-expedition-hub','mission-debrief','mission-routes','field-operations','device-play','water-terrain','chapter-maps','ammo-modes','government-policy','tiger-encounters','player-experience','battlefield-awareness','field-radio','civilian-rescue','rescue-tools','escort-teamwork','mastery-rewards','combat-feel','combat-reactions','smooth-play','squad-motion','elite-catalog','vehicle-art','shared-battlefield-renderer','wildlife-tranq','showcase-scene','commander-celebration','touch-layout'];
+const scripts=['combat-interface','water-terrain','chapter-maps','extraction-geometry','wildlife-corridor','rescue-residents','rescue-expedition','expedition-mastery','rescue-expedition-hub','mission-debrief','mission-routes','field-operations','device-play','water-terrain','chapter-maps','ammo-modes','government-policy','tiger-encounters','player-experience','battlefield-awareness','field-radio','civilian-rescue','rescue-tools','escort-teamwork','mastery-rewards','combat-feel','combat-reactions','smooth-play','squad-motion','elite-catalog','vehicle-art','shared-battlefield-renderer','wildlife-tranq','showcase-scene','commander-celebration','touch-layout'];
 async function start(){
   room=await server.createSession(users[0],{launchType:'shared-story',storyMissionLevel:1});room=await server.joinSession(room.code,users[1]);room=await server.applyAction(room,users[0],'start');
   for(const [i,user] of users.entries()){
     const profile=await server.readCoopProfile(user);profile.funds=100000;await server.writeCoopProfile(profile,user);
-    const key=`live_squad_player_${room.code}_${user.id}`,p=await store.getState(key);await store.setState(key,{...p,x:2200+i*60,y:1450});
+    const key=`live_squad_player_${room.code}_${user.id}`,p=await store.getState(key);await store.setState(key,{...p,...(crowded?{x:2200+i*60,y:1450}:await (async()=>{const snap=await server.buildSnapshot(room,user.id);return {x:snap.tigers[0].x+35+i*20,y:snap.tigers[0].y};})())});
   }
-  function enrich(snapshot){const crowd=crowdedSnapshot(snapshot.viewerId);return {...snapshot,tigers:[...snapshot.tigers,...crowd.tigers],civilians:[...snapshot.civilians,...crowd.civilians],waterZones:crowd.waterZones};}
+  function enrich(snapshot){if(!crowded)return snapshot;const crowd=crowdedSnapshot(snapshot.viewerId);return {...snapshot,tigers:[...snapshot.tigers,...crowd.tigers],civilians:[...snapshot.civilians,...crowd.civilians],waterZones:crowd.waterZones};}
   const app=http.createServer(async(req,res)=>{
     const url=new URL(req.url,'http://127.0.0.1:8774');
     try{

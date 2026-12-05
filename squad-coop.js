@@ -405,7 +405,7 @@
     const versionLabel = $("liveSquadVersionLabel");
     const titleLabel = $("liveSquadTitle");
     if(expeditionActive()){
-      if(versionLabel)versionLabel.textContent='Tiger Strike V17.6 · Rescue Mode';
+      if(versionLabel)versionLabel.textContent='Tiger Strike V17.7 · Rescue Mode';
       if(titleLabel)titleLabel.textContent=`🛟 ${state.snapshot.expedition.title||expedition.title}`;
       return;
     }
@@ -502,6 +502,7 @@
     persistActiveRoom(snapshot);
     updateHeader();
     if(Array.isArray(roles) && roles.length) state.roles = roles;
+    if(changedRun)state.selectedTigerId=null;
     const mine = localSnapshotPlayer();
     if(mine){
       if(Number(mine.lastRollAt||0)>Number(state.local?.lastRollAt||0) || changedRun || snapshot.expedition?.ferry?.active || Number(mine.expeditionFerryAt||0)!==Number(state.local?.expeditionFerryAt||0) || !state.local || Number(state.local.userId) !== Number(mine.userId) || !!state.local.downed!==!!mine.downed){
@@ -614,7 +615,14 @@
   }
 
   function activeTigers(){ return (state.snapshot?.tigers || (state.snapshot?.boss ? [state.snapshot.boss] : [])).filter((t)=>!t.defeated && Number(t.hp || 0) > 0); }
-  function nearestActiveTiger(){const aim=state.controller;const targets=activeTigers();if(Math.hypot(aim?.aimX||0,aim?.aimY||0)>.3){const angle=Math.atan2(aim.aimY,aim.aimX);const aimed=targets.filter(t=>distance(state.local,t)<=178).sort((a,b)=>Math.abs(Math.atan2(Math.sin(Math.atan2(a.y-state.local.y,a.x-state.local.x)-angle),Math.cos(Math.atan2(a.y-state.local.y,a.x-state.local.x)-angle)))-Math.abs(Math.atan2(Math.sin(Math.atan2(b.y-state.local.y,b.x-state.local.x)-angle),Math.cos(Math.atan2(b.y-state.local.y,b.x-state.local.x)-angle))));if(aimed[0])return aimed[0];}return targets.sort((a,b)=>distance(state.local,a)-distance(state.local,b))[0]||null;}
+  function nearestActiveTiger(){
+    const targets=activeTigers(),aim=state.controller,within=t=>distance(state.local,t)<=(t.boss?178:164);
+    let target;
+    if(Math.hypot(aim?.aimX||0,aim?.aimY||0)>.3){const angle=Math.atan2(aim.aimY,aim.aimX),error=t=>Math.abs(Math.atan2(Math.sin(Math.atan2(t.y-state.local.y,t.x-state.local.x)-angle),Math.cos(Math.atan2(t.y-state.local.y,t.x-state.local.x)-angle)));target=targets.filter(within).sort((a,b)=>error(a)-error(b))[0];}
+    target=target||targets.find(t=>t.id===state.selectedTigerId&&within(t))||targets.sort((a,b)=>distance(state.local,a)-distance(state.local,b))[0]||null;
+    state.selectedTigerId=target?.id||null;return target;
+  }
+
   function requiredCaptureTiger(){
     const targets = missionMeta().captureTargetIds || [];
     if(!targets.length) return null;
@@ -666,8 +674,12 @@
     const captureReady = tiger && !survival && tiger.capturable!==false && tiger.faction!=='government' && !tiger.lethalWounded && Number(tiger.hp || 0) > 0 && Number(tiger.hp || 0) <= Number(tiger.hpMax || 1) * 0.30;
     const ammoMode = localSnapshotPlayer()?.ammoMode === "rubber" ? "rubber" : "real";
     const profile = state.profile || { ammo:{real:0,rubber:0,tranq:0}, supplies:{medkits:0,armorPlates:0} };
+    const status=localSnapshotPlayer()?.ammoStatus,weapon=(state.gearCatalog||[]).find(w=>w.id===profile.equippedWeaponId);
+    const ammoHud=$('squadAmmoReadout'),targetHud=$('squadTargetReadout');
+    if(ammoHud)ammoHud.textContent=status?window.TigerCombatInterface.summary({...status,weapon:weapon?.name||'Field Carbine'}):`${weapon?.name||'Field Carbine'} · ${ammoMode==='rubber'?'Rubber':'Real'} · Available ${Number(profile.ammo?.[ammoMode]||0)}`;
+    if(targetHud)targetHud.textContent=window.TigerCombatInterface?.targetLabel(tiger,tiger?distance(state.local,tiger):0,tiger?.boss?178:164)||'';
     const unavailableLabel = state.snapshot?.expedition?.ferry?.active ? "🛥️ Aboard<br><small>Crossing</small>" : state.snapshot?.paused ? "⏸️ Paused<br><small>Gear menu open</small>" : "⏳ Down<br><small>Recovery</small>";
-    if(attack){ attack.innerHTML = unavailable ? unavailableLabel : (tiger ? (tigerNear ? `${ammoMode === "rubber" ? "🟡" : "🔴"} Attack<br><small>${Number(profile.ammo?.[ammoMode] || 0)} rounds</small>` : `🐅 Move Closer<br><small>${Math.round(distance(state.local,tiger))}m</small>`) : "✅ Threat Clear"); attack.disabled = unavailable || !tiger || Number(profile.ammo?.[ammoMode] || 0) < 1; }
+    if(attack){ attack.innerHTML = unavailable ? unavailableLabel : (tiger ? (tigerNear ? `${ammoMode === "rubber" ? "🟡" : "🔴"} Attack<br><small>${status?`L ${status.loaded} · R ${status.reserve}`:Number(profile.ammo?.[ammoMode] || 0)+' rounds'}</small>` : `🐅 Move Closer<br><small>${Math.round(distance(state.local,tiger))}m</small>`) : "✅ Threat Clear"); attack.disabled = unavailable || !tiger || Number(profile.ammo?.[ammoMode] || 0) < 1; }
     if(capture){
       const blocked = !!tiger?.lethalWounded;
       capture.innerHTML = unavailable ? unavailableLabel : (survival ? "🔴 Survival<br><small>No captures</small>" : (!tiger ? "✅ Threat Clear" : (tiger.capturable===false||tiger.faction==='government' ? "🚫 No Capture<br><small>Response unit</small>" : (blocked ? "🚫 Fresh Tiger<br><small>Real round hit</small>" : (captureReady ? (!tigerNear ? "💉 Move Closer<br><small>Capture range</small>" : `💉 Capture<br><small>${Number(profile.ammo?.tranq || 0)} charges</small>`) : "💉 Capture<br><small>Rubber to 30%</small>")))));
@@ -1011,6 +1023,7 @@
       <div class="squadPauseNotice" id="squadPauseNotice" ${snap?.paused ? "" : "hidden"}>${snap?.paused ? esc(pauseSummary()) : ""}</div>
 ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="status"></div>':''}
       <div class="squadObjective" id="squadObjective">${objectiveText()}</div>
+      <div class="combatAmmoReadout" id="squadAmmoReadout" role="status"></div><div class="combatTargetReadout" id="squadTargetReadout"></div>
       <div class="battlefieldProgress" id="squadMissionProgress">${esc(window.TigerBattlefieldAwareness?.progress(snap)||'')}</div>
 
       ${survival && snap.mission.survivalExtractAvailable ? `<div class="squadConnection">✅ Extraction unlocked. Both players may bank the current reward, or stay out of the circle until the next wave begins.</div>` : ""}
@@ -2855,7 +2868,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       if(Math.abs(rect.height-available)>1){canvas.style.setProperty?.('height',`${available}px`,'important');rect=canvas.getBoundingClientRect();window.TigerTouchLayout?.applyCoop();}
     }
 
-    const size=window.TigerDevicePlay?.cameraSize(rect.width,rect.height)||{width:1200,height:760};
+    const size=window.TigerDevicePlay?.cameraSize(rect.width,rect.height,window.innerHeight>window.innerWidth)||{width:1200,height:760};
     const targetW=size.width,targetH=size.height;
     if(canvas.width!==targetW)canvas.width=targetW;
     if(canvas.height!==targetH)canvas.height=targetH;

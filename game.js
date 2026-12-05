@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5304";
+const TS_BUILD = "5305";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -22807,7 +22807,7 @@ function resizeCanvasForViewport(){
   const prevW = Number(cv.width || 0) || 960;
   const prevH = Number(cv.height || 0) || 540;
   const rect=cv.parentElement?.getBoundingClientRect();
-  const size=window.TigerDevicePlay?.cameraSize(rect?.width||960,rect?.height||540);
+  const size=window.TigerDevicePlay?.cameraSize(rect?.width||960,rect?.height||540,window.innerHeight>window.innerWidth);
   const mobile = isMobileViewport();
   cv.width = size?.width || (mobile ? (isLandscapeViewport()?860:720):960);
   cv.height = size?.height || (mobile ? mobileCanvasHeight():540);
@@ -49541,6 +49541,11 @@ function renderCombatControls(){
   if(fieldCapture){fieldCapture.hidden=survivalKillOnly;fieldCapture.disabled=S.paused||S.gameOver||S.missionEnded;}
   if(fieldArmor)fieldArmor.disabled=S.paused||S.gameOver||S.missionEnded;
   const fieldAmmoIcon=fieldAmmo?.querySelector('.touchBtnIcon');if(fieldAmmoIcon)fieldAmmoIcon.textContent=attackMode==='rubber'?'🟡':'🔴';
+  const attackReserve=attackGun.type==='lethal'?compatibleAmmoReserveForWeapon(attackGun,attackMode):0;
+  window.TigerCombatInterface?.attackCount(fieldAttack,attackLoaded,attackReserve);
+  window.TigerCombatInterface?.attackCount(document.getElementById('touchAttackBtn'),attackLoaded,attackReserve);
+  const feedbackTarget=activeTiger()||lockedTiger();
+  window.TigerCombatInterface?.renderReadout(document.querySelector('.mapStage'),'soloAmmoReadout',{weapon:attackGun.name||'Attack weapon',mode:attackMode,loaded:attackLoaded,reserve:attackReserve,capacity:S.mag?.weaponId===attackGun.id?S.mag.cap:0},window.TigerCombatInterface.targetLabel(feedbackTarget,feedbackTarget?dist(S.me.x,S.me.y,feedbackTarget.x,feedbackTarget.y):0,equippedWeaponRange()),{runId:S._missionRunId,active:!S.paused&&!baseHqActive()&&!startupLoadingGuardActive()&&!S.missionEnded});
   const ammoModeReserve = weaponSupportsAmmoMode(ammoWeapon) ? compatibleAmmoReserveForWeapon(ammoWeapon, ammoMode) : 0;
   const ammoDesktop = document.getElementById("combatAmmoModeBtn");
   if(ammoDesktop){

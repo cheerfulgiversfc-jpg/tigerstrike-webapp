@@ -11,6 +11,7 @@ const organizer=require('../../armory-organizer');
 const crypto = require("crypto");
 const { getState, setState, setStateIfAbsent, compareAndSetState } = require("./metrics-store");
 const ammoRules = require("../../ammo-modes");
+const combatInterface=require("../../combat-interface");
 const tigerIntelligence = require("../../tiger-intelligence");
 const livingWorld = require("../../living-world");
 const missionMapTruth = require("../../mission-map-truth");
@@ -3622,7 +3623,7 @@ async function buildSnapshot(session, viewerId){
     readyVersion:session.readyVersion,readyRevision:session.readyRevision,
     readyCount:players.filter(p=>isReady(session,p,profiles.get(p.userId),markers.get(p.userId),at)).length,
     allReady:players.length===2&&players.every(p=>isReady(session,p,profiles.get(p.userId),markers.get(p.userId),at)),
-    players:players.map((p)=>({ ...p, partnerStyle:partnerStyles[String(p.userId)]||'', ready:isReady(session,p,profiles.get(p.userId),markers.get(p.userId),at), eliteAppearance:eliteIdentities.get(p.userId), masteryIdentity:masteryIdentities.get(p.userId), online:at - p.lastSeenAt <= 15000 })),
+    players:players.map((p)=>({ ...p, ammoStatus:combatInterface.magazine(profiles.get(p.userId),p,session.launchType==='endless-survival'), partnerStyle:partnerStyles[String(p.userId)]||'', ready:isReady(session,p,profiles.get(p.userId),markers.get(p.userId),at), eliteAppearance:eliteIdentities.get(p.userId), masteryIdentity:masteryIdentities.get(p.userId), online:at - p.lastSeenAt <= 15000 })),
   };
 }
 
@@ -4137,7 +4138,7 @@ async function applyActionUnlocked(session, user, action, payload={}){
       p.hp = def.maxHp;
       p.maxHp = def.maxHp;
       p.armor = 100;
-      p.lastRollAt=0;p.rollInvulnUntil=0;
+      p.lastRollAt=0;p.rollInvulnUntil=0;p.magazine=null;
       p.downed = false;
       p.livesRemaining = STARTING_LIVES;
       p.knockdowns = 0;
@@ -4342,6 +4343,8 @@ async function applyActionUnlocked(session, user, action, payload={}){
       if(previous)player.pursuits[target.id]=tigerPursuit.step({...target,hp:Math.max(0,target.hp-appliedHit),rubberSlowed:ammoMode==='rubber'||target.rubberSlowed},previous,players,sessionClockNow(session,now)-session.startedAt,{wallAt:now,allowStart:false,world:missionDefinition(session).world});
     }
     player.lastSeenAt = now;
+    const readyMagazine=combatInterface.magazine(profile,player,session.launchType==='endless-survival');
+    player.magazine={weaponId:readyMagazine.weaponId,mode:readyMagazine.mode,loaded:Math.max(0,readyMagazine.loaded-1)};
     profile.ammo[ammoMode] -= 1;
     if(ammoMode === "real" && appliedHit >= Number(target.hp || 0)) profile.stats.kills += 1;
     await writeCoopProfile(profile, user);
