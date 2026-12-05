@@ -33,7 +33,7 @@ test("paused co-op equipment keeps the mission soundtrack", () => {
 
 test("co-op mobile battlefield uses the premium portrait presentation", () => {
   assert(coop.includes("function sizeArenaCanvas"));
-  assert(coop.includes("targetW=portrait?900:1200,targetH=portrait?1125:760"));
+  assert(coop.includes("TigerDevicePlay?.cameraSize(rect.width,rect.height)"));
   assert(css.includes("#squadArena{aspect-ratio:4/5"));
   assert(coop.includes("function drawPremiumDistrictTexture"));
   assert(coop.includes('ctx.imageSmoothingQuality="high"'));
@@ -55,9 +55,9 @@ test("co-op characters are detailed and living tigers have no oval target ring",
 });
 
 test("V11.4 uses one cache key for every gameplay module", () => {
-  assert(game.includes('const TS_BUILD = "5303"'));
+  assert(game.includes('const TS_BUILD = "5304"'));
   for(const file of ["game.js", "living-world.js", "squad-motion.js", "shared-battlefield-renderer.js", "squad-coop.js", "field-systems.js", "ammo-modes.js", "tutorial.js"]){
-    assert(html.includes(`${file}?v=${["game.js","squad-coop.js"].includes(file) ? "5303-mission-completion" : file === "field-radio.js" ? "5301-wildlife-corridor" : file === "shared-battlefield-renderer.js" ? "5302-field-detail" : file === "vehicle-art.js" ? "5302-field-detail" : "5288-rescue-partners"}`), `stale cache key for ${file}`);
+    assert(html.includes(`${file}?v=${["game.js","squad-coop.js"].includes(file) ? "5304-device-play" : file === "tutorial.js" ? "5304-device-play" : file === "field-radio.js" ? "5301-wildlife-corridor" : file === "shared-battlefield-renderer.js" ? "5302-field-detail" : file === "vehicle-art.js" ? "5302-field-detail" : "5288-rescue-partners"}`), `stale cache key for ${file}`);
   }
 });
 

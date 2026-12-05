@@ -3,15 +3,15 @@
 <html>
 <head>
   <meta charset="utf-8" />
-  <meta name="tiger-build" content="5303">
+  <meta name="tiger-build" content="5304">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1" />
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <title>Tiger Strike 🐅 — V17.5.1 (Mission Completion & Field Actions)</title>
+  <title>Tiger Strike 🐅 — V17.6 (Adaptive Screens & Shared Controls)</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="stylesheet" href="./squad-coop.css?v=5288-rescue-partners">
-  <link rel="stylesheet" href="./touch-layout.css?v=5288-rescue-partners">
+  <link rel="stylesheet" href="./touch-layout.css?v=5304-device-play">
   <link rel="stylesheet" href="./battlefield-awareness.css?v=5288-rescue-partners">
 
   <style>
@@ -2599,14 +2599,16 @@
 </style>
 <style>.soloFieldRadio{border:1px solid #467d78;border-radius:12px;padding:8px;font-size:12px;background:#0c2629;color:#e0f2fe}.soloFieldRadio summary{cursor:pointer;min-height:28px;font-weight:850}.radioCommands{display:flex;flex-wrap:wrap;gap:5px}.missionExperience .radioCommands button{width:auto;flex:1 1 110px}.soloFieldRadio [role=status]{margin-top:6px}</style>
   <link rel="stylesheet" href="./elite-armory.css?v=5288-rescue-partners">
+<link rel="stylesheet" href="./device-play.css?v=5304-device-play">
 </head>
 
 <body>
 <div class="wrap">
   <div class="top">
     <div>
-      <div class="title">Tiger Strike 🐅 <span class="tag">V17.5.1</span> <span class="tag">Mission Completion & Field Actions</span></div>
+      <div class="title">Tiger Strike 🐅 <span class="tag">V17.6</span> <span class="tag">Adaptive Screens & Shared Controls</span></div>
       <div class="sub">
+        V17.6 — Adaptive Screens & Shared Controls: menus wrap long labels into bounded columns and use the available Telegram viewport. Solo and Squad share camera sizing based on the displayed canvas aspect ratio, control artwork, adjustable sizes/opacity and core action ordering. Squad gear and radio use compact expandable menus. Portrait and landscape controls fit short screens, and Docked joysticks retain a full circular movement area. Solo has direct field Attack, Capture, Armor and Real/Rubber controls using existing combat/capture rules. Squad supports standard browser gamepads with movement, aiming, firing, rescue, capture, supplies and pause; menus support D-pad focus and confirmation. Disconnect, blur and gear screens release movement. Squad Roll is checked by the server with a cooldown and brief dodge protection. Pursuing tigers approach inside their actual attack radius, issue existing warnings and drain armor before health. Existing authored mission progression, separate inventories, rewards and music remain. Browser viewport checks and automated service/input tests are completed for this release; physical Telegram rotation and Bluetooth controller hardware compatibility remain unverified.<br>
         V17.5.1 — Mission Completion & Field Actions: the existing Cache control becomes the nearby required mission action—Secure, Search, Repair, Scan, Collect, Treat or Prepare—with the location named in its accessible label. Mission-marker taps match the painted circle and required objectives take priority over overlapping optional scenery. Older saves rebuild missing required interaction objects without granting unearned progress. Completed combat-only encounters remain valid while map objectives and extraction are pending, preventing false integrity-recovery restarts. Final guidance follows the active extraction vehicle instead of the earlier civilian safe zone or optional pursuit tigers. The victory card now uses the exported reward-description API so a missing function cannot abort the completion screen. Automated state-fixture audits cover all 100 Solo Story completion/extraction/advance paths and all 100 authoritative Shared Story checkpoint/completion paths, personal reward deduplication and next-mission unlocks for both players. These are automated completion checks, not 200 manual playthroughs. Physical-phone confirmation remains outstanding.<br>
         V17.5 — Field Detail & Wildlife Anatomy: reference-guided artwork improves the shared production models, rather than adding a separate portrait style. Soldiers have adult head proportions, sculpted faces, layered helmet materials and chin straps, camouflage panels, carrier webbing, magazine flaps, boot stitching and weapon fittings. Earned and purchased uniforms retain their own palettes and equipment. Tigers have a shaped torso and muzzle, leather nose, restrained amber eyes, fine coat marks and a four-leg walk cycle; existing warning, injury, Rubber, tranquilized, pounce and swimming states remain authoritative. Civilians gain cloth shading, collars and sleeve cuffs. Trees gain irregular leaf silhouettes and roots; houses gain plaster detail. Helicopters, rescue boats and ground vehicles gain matching fittings and material detail. The same art reaches Solo, Co-op, HQ, practice, shop previews, cards, cages and cinematics through shared renderers. Small models and Battery Saver omit optional microdetail. Controls, map geography, collision, mission rules, equipment ownership and music are unchanged. Desktop and phone-width visuals are reviewed; physical-phone performance remains unverified.<br>
         V17.4.1 — Wildlife Corridor Reserve: the working convoy escort now continues into two complete stages. Prepare the protected habitat by opening its access, restoring its water station and securing the perimeter. Then prepare the unloading ramp, clear the route-dependent patrols, unlock the recorded transport cages and defend the unloading circle for 8 seconds. Watch the same detailed animals leave their cages and enter the habitat, with Watch again and Skip scene. The chosen bridge or forest route remains visible; the bridge route adds a final patrol. Earlier one-stage escort records stay credited. New runs require all three stages for full completion; each participant keeps their own actual stage credits. Cargo has stable server-recorded identities and never grants player capture credit, cash or outfits. Story and the three other expeditions remain unchanged. Physical two-phone Telegram validation remains outstanding.<br>
@@ -2729,6 +2731,10 @@
           <div class="touchStick" id="touchStick"></div>
         </div>
         <div class="touchCluster" id="mapTouchCluster">
+          <button class="touchBtn" id="touchFieldAttackBtn" onclick="fireFieldWeapon()"><span class="touchBtnIcon">🔫</span><span class="touchBtnLabel">Attack</span></button>
+          <button class="touchBtn" id="touchFieldAmmoBtn" onclick="toggleActiveAmmoMode()"><span class="touchBtnIcon">🔴</span><span class="touchBtnLabel">Real</span></button>
+          <button class="touchBtn" id="touchFieldCaptureBtn" onclick="captureFieldTiger()"><span class="touchBtnIcon">💉</span><span class="touchBtnLabel">Capture</span></button>
+          <button class="touchBtn" id="touchFieldArmorBtn" onclick="useArmorPlate({smart:true})"><span class="touchBtnIcon">🛡️</span><span class="touchBtnLabel">Armor</span></button>
           <button class="touchBtn" id="touchScanBtn" onclick="scan()">
             <span class="touchBtnIcon">🛰️</span>
             <span class="touchBtnLabel">Scan</span>
@@ -3728,7 +3734,7 @@
   <script src="./government-policy.js?v=5288-rescue-partners"></script>
   <script src="./tiger-intelligence.js?v=5288-rescue-partners"></script>
   <script src="./tiger-encounters.js?v=5288-rescue-partners"></script>
-  <script src="./tiger-pursuit.js?v=5288-rescue-partners"></script>
+  <script src="./tiger-pursuit.js?v=5304-device-play"></script>
   <script src="./living-world.js?v=5288-rescue-partners"></script>
   <script src="./mission-map-truth.js?v=5288-rescue-partners"></script>
   <script src="./post-campaign.js?v=5288-rescue-partners"></script>
@@ -3745,7 +3751,8 @@
   <script src="./vehicle-art.js?v=5302-field-detail"></script>
   <script src="./soldier-motion.js?v=5296"></script>
   <script src="./shared-battlefield-renderer.js?v=5302-field-detail"></script>
-  <script src="./touch-layout.js?v=5288-rescue-partners"></script>
+  <script src="./device-play.js?v=5304-device-play"></script>
+  <script src="./touch-layout.js?v=5304-device-play"></script>
   <script src="./elite-catalog.js?v=5288-rescue-partners"></script>
   <script src="./wildlife-tranq.js?v=5288-rescue-partners"></script>
   <script src="./showcase-scene.js?v=5288-rescue-partners"></script>
@@ -3770,16 +3777,16 @@
   <link rel="stylesheet" href="./rescue-command.css?v=5299">
   <script src="./rescue-command.js?v=5301"></script>
   <script src="./rescue-expedition-hub.js?v=5301"></script>
-  <script src="./game.js?v=5303-mission-completion"></script>
+  <script src="./game.js?v=5304-device-play"></script>
   <script src="./story-cinematics.js?v=5288-rescue-partners"></script>
   <script src="./field-systems.js?v=5288-rescue-partners"></script>
-  <script src="./tutorial.js?v=5288-rescue-partners"></script>
+  <script src="./tutorial.js?v=5304-device-play"></script>
   <script src="./squad-motion.js?v=5288-rescue-partners"></script>
   <script src="./character-voice.js?v=5288-rescue-partners"></script>
   <script src="./elite-armory.js?v=5288-rescue-partners"></script>
   <link rel="stylesheet" href="./waiting-practice.css?v=5288-rescue-partners">
   <script src="./waiting-practice.js?v=5288-rescue-partners"></script>
-  <script src="./squad-coop.js?v=5303-mission-completion"></script>
+  <script src="./squad-coop.js?v=5304-device-play"></script>
   <script src="./extraction-qa.js?v=5288-rescue-partners"></script>
 <script>
 (() => {

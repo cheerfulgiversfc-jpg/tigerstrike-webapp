@@ -49,7 +49,7 @@
     if(s.phase==='pursuit'||s.phase==='search'){
       goal={...s.lastKnown};
       if(s.phase==='pursuit'){
-        const d=distance(t,goal),stop=Math.min(110,d);if(d>0)goal={x:goal.x+(t.x-goal.x)*stop/d,y:goal.y+(t.y-goal.y)*stop/d};
+        const d=distance(t,goal),stop=Math.min(Number(options.stopDistance)||110,d);if(d>0)goal={x:goal.x+(t.x-goal.x)*stop/d,y:goal.y+(t.y-goal.y)*stop/d};
       }
     }else if(s.phase==='regroup')goal={...s.home};
     const leash=distance(goal,s.home);if(['pursuit','search','regroup'].includes(s.phase)&&leash>240)goal={x:s.home.x+(goal.x-s.home.x)*240/leash,y:s.home.y+(goal.y-s.home.y)*240/leash};

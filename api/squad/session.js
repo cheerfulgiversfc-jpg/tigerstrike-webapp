@@ -241,7 +241,7 @@ module.exports = async function handler(req, res){
     if(action === "sync" || action === "status" || action === "role"){
       if(action==='status'&&session.expedition)await require('../_lib/rescue-expedition-store').remember(session,userIdOf(user));
       await updateOwnPresence(session, user, body?.player || (action === "role" ? { role:body?.role } : {}));
-    }else if(["ready","organizer-apply","start","restart","continue","replay","handoff","vote","radio","tool-select","tool-use","route-choice","field-use","expedition-continue","expedition-mode","expedition-ferry","expedition-interact","escort-offer","escort-accept","escort-decline","escort-recover","pause","resume","ammo-mode","attack","capture","rescue","deliver","revive"].includes(action)){
+    }else if(["ready","organizer-apply","start","restart","continue","replay","handoff","vote","radio","tool-select","tool-use","route-choice","field-use","expedition-continue","expedition-mode","expedition-ferry","expedition-interact","escort-offer","escort-accept","escort-decline","escort-recover","pause","resume","roll","ammo-mode","attack","capture","rescue","deliver","revive"].includes(action)){
       session = await applyAction(session, user, action, body || {});
     }else if(["gear-buy","gear-equip","gear-use"].includes(action)){
       await applyCoopEquipmentAction(session, user, action, body || {});

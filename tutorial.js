@@ -491,7 +491,7 @@
       {
         key:"controls_layout",
         title:"Make the controls yours",
-        text:"Tap Open Controls below. Drag the joystick or any button inside the preview. Field and Combat have separate layouts. Make the joystick larger, spread buttons apart, and lower Button opacity to see enemies underneath. Save applies the layout; Cancel keeps your old one. In combat, Attack shows your ammo type and count. Hold Attack to choose a weapon; Prev and Next also switch weapons. Rubber weakens, Capture uses tranquilizers, Med heals, Armor restores protection, and Roll dodges.",
+        text:"Tap Open Controls below. Drag the joystick or any button inside the preview. Field and Combat have separate layouts. Make the joystick larger, spread buttons apart, and lower Button opacity to see enemies underneath. Save applies the layout; Cancel keeps your old one. The field Attack button fires at a nearby tiger without a separate Engage press. Attack shows your ammo type and count. Rotate your device to play in portrait or landscape; controls adjust to fit. A standard Bluetooth controller uses the left stick to move, right stick to aim, A or RT to attack, B to dodge, Y to heal, and Start to pause. Hold Attack to choose a weapon; Prev and Next also switch weapons. Rubber weakens, Capture uses tranquilizers, Med heals, Armor restores protection, and Roll dodges.",
         hint:"Open Controls, review or adjust the layout, then return and tap Next. Skip Tutorial remains available.",
         canNext:()=>window.TigerTutorial.controlsPracticed===true
       },

@@ -63,9 +63,9 @@ test("music unlocks from a gesture and respects both audio controls", () => {
 });
 
 test("V11.4 cache key forces Telegram to load Living Sanctuary", () => {
-  assert(game.includes('const TS_BUILD = "5303"'));
-  assert(html.includes("game.js?v=5303-mission-completion"));
-  assert(html.includes("tutorial.js?v=5288-rescue-partners"));
+  assert(game.includes('const TS_BUILD = "5304"'));
+  assert(html.includes("game.js?v=5304-device-play"));
+  assert(html.includes("tutorial.js?v=5304-device-play"));
 });
 
 test("World Map keeps menu music and gameplay paused even with a fight loaded behind it", () => {

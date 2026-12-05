@@ -1,0 +1,51 @@
+/* V17.6: intrinsic grid sizing, Telegram viewport and one readable control skin. */
+html{max-width:100%;overflow-x:clip}body{min-width:0;max-width:100%;overflow-x:clip}
+*,*::before,*::after{box-sizing:border-box}
+.overlay{padding:max(6px,env(safe-area-inset-top)) max(6px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left));max-height:var(--play-vh,100dvh)}
+.overlay .modal{max-width:100%;max-height:calc(var(--play-vh,100dvh) - 16px);min-width:0}
+.modalBody{min-height:0;min-width:0;overflow-x:hidden}.modalTop{gap:8px}.modalTitle{min-width:0;overflow-wrap:anywhere}
+dialog{max-width:calc(100vw - 16px);max-height:calc(var(--play-vh,100dvh) - 16px);overflow:auto}
+#liveSquadOverlay{height:var(--play-vh,100dvh);max-width:100%;padding-top:max(8px,env(safe-area-inset-top));padding-left:max(8px,env(safe-area-inset-left));padding-right:max(8px,env(safe-area-inset-right))}
+#liveSquadOverlay button{min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.2}
+.squadPrepBar{grid-template-columns:repeat(2,minmax(0,1fr))!important}.squadPrepBar>div{grid-column:1/-1}.squadPrepBar .squadBtn{width:100%;white-space:normal!important}
+.squadPrepBar small,.squadDesc,.squadSmall,.squadMemberMeta{overflow-wrap:anywhere}.squadMember,.squadRoster>*,.squadHero>*{min-width:0}
+.squadTop{align-items:flex-start}.squadTop>div{min-width:0}.squadClose{flex-shrink:0}.squadEquipmentTabs{flex-wrap:wrap}
+.squadArenaPanel .squadHowTo{margin:5px 0;padding:6px 9px}.squadArenaPanel .squadHowTo summary{min-height:32px;margin:0}
+#squadArena{height:clamp(240px,calc(var(--play-vh,100dvh) - 202px),1100px)!important;min-height:0!important;aspect-ratio:auto;object-fit:fill}
+.squadArenaPanel .squadHud{margin:5px 0}.squadHudCard{padding:5px 7px}.squadObjective{margin:5px 0;font-size:12px}.squadMapLegend{margin:4px 0}
+.squadArenaPanel>.squadStoryStrip{display:none}.squadArenaPanel>.squadStatus:empty{display:none}
+.squadActionBtn,.touchBtn{border:2px solid #9ac1ce;border-radius:17px;background:linear-gradient(145deg,rgba(36,55,78,.82),rgba(9,19,32,.8));color:#fff;box-shadow:inset 0 0 14px #bae6fd19,0 4px 12px #0005;text-shadow:0 2px 3px #020617}
+.squadActionBtn.attack{border-color:#fb7185}.squadActionBtn.med{border-color:#fb7185}.squadActionBtn.rescue{border-color:#67e8f9}.squadActionBtn.armor{border-color:#93c5fd}
+.squadJoystickRing{border:3px solid #9ac1ce99!important;background:#0a263344!important;box-shadow:none}.squadJoystickKnob{width:40%!important;height:40%!important;margin:-20%!important;background:#18374b99;border:2px solid #bae6fd88}
+.squadControllerHelp{font-size:11px;line-height:1.4;color:#bfd9e7;margin:6px 0}
+@media(max-width:600px){.squadRoster{grid-template-columns:1fr}.squadHud{grid-template-columns:repeat(2,minmax(0,1fr))}.squadPanel{padding:8px}.squadTitle{font-size:20px}.squadKicker{font-size:10px}.squadClose{font-size:14px;padding:9px}.squadGearSummary span{padding:5px 7px}.controlEditorSettings{grid-template-columns:1fr}}
+@media(orientation:landscape) and (max-height:600px){
+ .squadArenaPanel .squadHud{grid-template-columns:repeat(4,minmax(0,1fr))}.squadTop{margin-bottom:3px}.squadTitle{font-size:18px}.squadKicker{font-size:9px}.squadArenaPanel>.squadMapLegend{display:none}#squadArena{height:calc(var(--play-vh,100dvh) - 145px)!important}
+ .squadControls{bottom:max(6px,env(safe-area-inset-bottom))!important}.squadHudValue{font-size:12px}
+ .top .title{font-size:15px}.hud{padding:4px!important;margin:2px 0!important}.hudGrid{gap:3px!important}.hudLine{font-size:10px!important}.hudCard{padding:4px!important}.top{margin:0!important}.mapStage{min-height:0!important;height:calc(var(--play-vh,100dvh) - 132px)!important}
+}
+@media(max-width:1200px),(pointer:coarse){.touchOverlay{display:block!important;position:absolute;inset:0;pointer-events:none}.mapStage{min-height:0!important;height:clamp(320px,calc(var(--play-vh,100dvh) - 195px),1100px)}.mapStage canvas{position:absolute;inset:0;width:100%;height:100%}.screenCard{min-width:0}.squadControls{position:fixed;left:max(8px,env(safe-area-inset-left));right:max(8px,env(safe-area-inset-right));bottom:max(8px,env(safe-area-inset-bottom));pointer-events:none;z-index:10070}.squadControls.resultOpen{display:none!important}}
+/* Keep the battlefield visible above the controls, not below a tall status feed. */
+.squadArenaPanel>.squadHud{grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}.squadArenaPanel .squadHudLabel{font-size:8px;letter-spacing:0}.squadArenaPanel .squadHudValue{font-size:11px}.squadArenaPanel .squadHudCard{padding:4px;min-height:34px}
+.squadArenaPanel>.squadObjective{max-height:36px;overflow:auto;line-height:1.35}.squadArenaPanel>.squadConnection{font-size:10px}.squadArenaPanel>.squadStatus{position:absolute;top:180px;left:15%;right:15%;z-index:2;padding:5px;font-size:10px;pointer-events:none;max-height:34px;overflow:hidden;opacity:.9}
+.squadArenaPanel>.squadMapLegend{display:none}.squadArenaPanel>.squadSmall{font-size:10px}.squadArenaPanel:has(.squadHowTo[open]) .squadControls{display:none!important}
+@media(orientation:landscape) and (max-height:600px){.squadArenaPanel>.squadHowTo{display:inline-block;max-width:48%;vertical-align:top}.squadArenaPanel>.squadHud{margin:2px 0}.squadArenaPanel>.squadObjective{max-height:17px;font-size:10px}.squadArenaPanel>.battlefieldProgress{font-size:10px;padding:3px}.squadArenaPanel>.squadConnection{display:none}}
+body.customCoopControls.battleControlsDocked .squadControls{position:relative!important;inset:auto!important;width:100%!important;display:grid!important;grid-template-columns:120px minmax(0,1fr)!important;gap:10px;margin:8px 0 0!important;pointer-events:none}
+body.customCoopControls.battleControlsDocked .squadJoystick{width:120px!important;height:120px!important;min-height:120px!important;pointer-events:auto}
+body.customCoopControls.battleControlsDocked .squadJoystickRing{width:100%!important;height:100%!important;aspect-ratio:1;flex-shrink:0}
+body.customCoopControls.battleControlsDocked .squadActions{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:8px!important;pointer-events:auto}
+body.customCoopControls.battleControlsDocked .squadActionBtn{min-height:44px!important;aspect-ratio:auto!important;font-size:10px!important;padding:3px!important}
+body.battleControlsDocked #squadArena{height:clamp(160px,calc(var(--play-vh,100dvh) - 360px),800px)!important}
+@media(orientation:landscape) and (max-height:600px){body.customCoopControls.battleControlsDocked .squadControls{position:fixed!important;left:auto!important;right:max(8px,env(safe-area-inset-right))!important;bottom:8px!important;width:210px!important;grid-template-columns:1fr!important;height:auto!important}body.customCoopControls.battleControlsDocked .squadJoystick{position:fixed!important;bottom:8px;left:8px;width:112px!important;height:112px!important;min-height:112px!important}body.battleControlsDocked #squadArena{width:calc(100% - 220px)!important;height:calc(var(--play-vh,100dvh) - 150px)!important}}
+.squadActionBtn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}.squadActionBtn .touchBtnIcon{font-size:22px;line-height:1}.squadActionBtn .touchBtnLabel{font-size:10px;line-height:1.05}.squadActionBtn .touchBtnMini{font-size:8px;line-height:1.05}.squadActionBtn .touchBtnMini small{white-space:normal}
+@media(orientation:landscape) and (max-height:600px){
+ .squadArenaPanel{display:grid;grid-template-columns:180px minmax(0,1fr);column-gap:8px;align-items:start}
+ .squadArenaPanel>.squadHowTo{grid-column:1;max-width:100%;margin:2px 0;padding:3px 6px}.squadArenaPanel>.squadHowTo summary{min-height:24px;font-size:11px;line-height:1.2}
+ .squadArenaPanel>.squadHowTo[open]{grid-column:1/-1}
+ .squadArenaPanel>.squadHud{grid-column:2;grid-row:1;margin:2px 0}.squadArenaPanel:has(.squadHowTo[open])>.squadHud{grid-column:1/-1;grid-row:auto}
+ .squadArenaPanel>.squadObjective,.squadArenaPanel>.battlefieldProgress,.squadArenaPanel>canvas,.squadArenaPanel>.squadBanner,.squadArenaPanel>.squadSmall,.squadArenaPanel>#squadDebrief{grid-column:1/-1}
+ .squadArenaPanel>.squadStatus{top:120px}
+}
+body.customTouchControls .touchOverlay{display:block!important;position:absolute;inset:0;pointer-events:none}body.customTouchControls .actionStrip{display:none!important}
+body.customTouchControls .mapStage canvas{width:100%;height:100%;position:absolute;inset:0}
+.overlay button{min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}

@@ -2057,9 +2057,9 @@ function recordCombatPresentation(session,player,target,mode,at,{killed=false,ca
   const receipt=combatFeel.event({id:`${session.code}:${session.startedAt}:${player.userId}:${player.combatSequence}`,at,mode,actorId:String(player.userId),targetId:String(target.id),x1:Number(player.x),y1:Number(player.y),x2:Number(target.x),y2:Number(target.y),killed,captured,tagged:mode==='tranq'});
   player.combatEvents=[...(player.combatEvents||[]),receipt].filter(Boolean).slice(-8);
 }
-function damagePlayer(player, amount){
+function damagePlayer(player, amount, armorFirst=true){
   const incoming = Math.max(0, Math.round(Number(amount || 0)));
-  const absorbed = Math.min(Number(player.armor || 0), Math.ceil(incoming * .65));
+  const absorbed = Math.min(Number(player.armor || 0), armorFirst?incoming:Math.ceil(incoming*.65));
   player.armor = clamp(Number(player.armor || 0) - absorbed, 0, 100);
   player.hp = clamp(player.hp - Math.max(0, incoming - absorbed), 0, player.maxHp);
 }
@@ -3741,7 +3741,7 @@ async function updateOwnPresence(session, user, patch={}){
     const fireZone = mission.fireZones.find((zone)=>distance(player, zone) <= Number(zone.r || 0));
     const fireCooldown = Math.max(700, Number(mission.fireHazardCooldownMs || 1400));
     if(fireZone && now - Number(player.lastFireAt || 0) >= fireCooldown){
-      damagePlayer(player, Math.max(1, Number(mission.fireHazardDamage || 8)));
+      damagePlayer(player, Math.max(1, Number(mission.fireHazardDamage || 8)),false);
       player.lastFireAt = now;
       if(player.hp <= 0){
         player.downed = true;
@@ -3766,7 +3766,7 @@ async function updateOwnPresence(session, user, patch={}){
         if(t.defeated)continue;
         const previous=tigerPursuit.latest(rows.map(p=>p.pursuits?.[t.id]),session.encounterRunAt);
         const short=tigerEncounters.activeReaction(rows.map(p=>p.encounterReactions?.[t.id]),session.encounterRunAt,elapsed);
-        const next=tigerPursuit.step(t,previous,rows.map(p=>({...p,online:now-p.lastSeenAt<20000})),elapsed,{wallAt:now,runAt:session.encounterRunAt,allowStart:player.userId===session.hostId&&elapsed>=4000&&slots<2,shortResponse:!!short,survival:session.launchType==='endless-survival',requiredCapture:Number(mission.captureRequired||0)>0,civilians,world:mission.world,speedMul:waterTerrain.swimming(mission.waterZones,t.x,t.y)?.65:1,smokes:rows.map(p=>p.rescueTool?.effect).filter(e=>e?.kind==='smoke')});
+        const next=tigerPursuit.step(t,previous,rows.map(p=>({...p,online:now-p.lastSeenAt<20000})),elapsed,{wallAt:now,runAt:session.encounterRunAt,stopDistance:70,allowStart:player.userId===session.hostId&&elapsed>=4000&&slots<2,shortResponse:!!short,survival:session.launchType==='endless-survival',requiredCapture:Number(mission.captureRequired||0)>0,civilians,world:mission.world,speedMul:waterTerrain.swimming(mission.waterZones,t.x,t.y)?.65:1,smokes:rows.map(p=>p.rescueTool?.effect).filter(e=>e?.kind==='smoke')});
         if(next){player.pursuits[t.id]=next;changed=true;if(!previous&&next.phase!=='rest')slots++;}
       }
       if(changed)threats=tigerSnapshots(session,rows,now);
@@ -3812,6 +3812,7 @@ async function updateOwnPresence(session, user, patch={}){
       if(resolution!=='warning'){
         attackHit=resolution==='hit'&&attacker&&distance(player,attacker)<=huntRange;
         if(attackHit)threat=attacker;
+        if(resolution==='hit'&&now<Number(player.rollInvulnUntil||0))attackHit=false;
         if(resolution==='dodged')player.lastEvasion={id:`${attackRun}:${player.userId}:evade:${pending.startedAt}`,kind:'dodged',at:now,x:Number(player.x),y:Number(player.y)};
         player.pendingTigerAttack=null;player.lastHazardAt=now;
       }
@@ -4136,6 +4137,7 @@ async function applyActionUnlocked(session, user, action, payload={}){
       p.hp = def.maxHp;
       p.maxHp = def.maxHp;
       p.armor = 100;
+      p.lastRollAt=0;p.rollInvulnUntil=0;
       p.downed = false;
       p.livesRemaining = STARTING_LIVES;
       p.knockdowns = 0;
@@ -4275,6 +4277,12 @@ async function applyActionUnlocked(session, user, action, payload={}){
       }
     }
     player.lastSeenAt=now;await writePlayer(session.code,player);
+  }else if(action === "roll"){
+    if(now-Number(player.lastRollAt||0)<2800)throw Error('Roll is cooling down.');
+    const angle=Number.isFinite(Number(payload.face))?Number(payload.face):Number(player.face)||0,world=missionDefinition(session).world;
+    player.lastRollAt=now;player.rollInvulnUntil=now+650;player.pendingTigerAttack=null;
+    player.x=clamp(player.x+Math.cos(angle)*80,24,world.width-24);player.y=clamp(player.y+Math.sin(angle)*80,24,world.height-24);
+    player.lastSeenAt=now;await writePlayer(session.code,player);
   }else if(action === "ammo-mode"){
     if(session.launchType === "endless-survival") throw new Error("Endless Survival is kill-only and uses Real ammunition only.");
     player.ammoMode = ammoRules.normalizeAmmoMode(payload.ammoMode, "real") === "rubber" ? "rubber" : "real";
@@ -4327,6 +4335,7 @@ async function applyActionUnlocked(session, user, action, payload={}){
     player.lastNoiseY = Number(player.y);
     player.lastNoiseIntensity = 1.35;
     player.lastNoiseSource = "gunshot";
+    player.face=Math.atan2(target.y-player.y,target.x-player.x);
     player.lastGunshotNoise={x:Number(player.x),y:Number(player.y),at:now,source:'gunshot'};
     if(session.pursuitVersion===1&&target.pursuitManaged){
       const previous=tigerPursuit.latest(players.map(p=>p.pursuits?.[target.id]),session.encounterRunAt);

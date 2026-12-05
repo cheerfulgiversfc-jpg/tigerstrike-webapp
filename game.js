@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5303";
+const TS_BUILD = "5304";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -22806,11 +22806,11 @@ function sanitizeRuntimeState(){
 function resizeCanvasForViewport(){
   const prevW = Number(cv.width || 0) || 960;
   const prevH = Number(cv.height || 0) || 540;
+  const rect=cv.parentElement?.getBoundingClientRect();
+  const size=window.TigerDevicePlay?.cameraSize(rect?.width||960,rect?.height||540);
   const mobile = isMobileViewport();
-  cv.width = mobile
-    ? (isLandscapeViewport() ? 860 : 720)
-    : 960;
-  cv.height = mobile ? mobileCanvasHeight() : 540;
+  cv.width = size?.width || (mobile ? (isLandscapeViewport()?860:720):960);
+  cv.height = size?.height || (mobile ? mobileCanvasHeight():540);
   try{ scaleWorldForViewportResize(prevW, prevH, cv.width, cv.height); }catch(e){}
   try{ sanitizeRuntimeState(); }catch(e){}
   try{ clampWorldToCanvas(); }catch(e){}
@@ -43966,8 +43966,10 @@ function gamepadLabel(id=""){
 }
 
 function pollGamepadControls(){
-  if(document.getElementById('rescueExpeditionDialog')?.open||document.getElementById('rescuePartnersDialog')?.open||document.getElementById('waitingPracticeDialog')?.open||document.getElementById('rescueCardDialog')?.open||document.getElementById('playerLaunchHub')?.open||document.getElementById('recruitPracticeDialog')?.open||document.getElementById('rescueEventBoard')?.open||document.getElementById('personalRescueHQ')?.open||document.getElementById('eliteArmory')?.open||document.getElementById('touchLayoutDialog')?.open||document.getElementById('fieldOperationsDialog')?.open)return;
-  if(document.getElementById('smoothPlayDialog')?.open || document.getElementById('combatComfortDialog')?.open || document.getElementById('missionRouteDialog')?.open) return;
+  if(window.TigerLiveSquad?.isOpen?.()){GAMEPAD_STATE.lx=0;GAMEPAD_STATE.ly=0;window.TigerLiveSquad.pollController?.();return;}
+  if(document.hidden){GAMEPAD_STATE.lx=0;GAMEPAD_STATE.ly=0;return;}
+  if(document.getElementById('rescueExpeditionDialog')?.open||document.getElementById('rescuePartnersDialog')?.open||document.getElementById('waitingPracticeDialog')?.open||document.getElementById('rescueCardDialog')?.open||document.getElementById('playerLaunchHub')?.open||document.getElementById('recruitPracticeDialog')?.open||document.getElementById('rescueEventBoard')?.open||document.getElementById('personalRescueHQ')?.open||document.getElementById('eliteArmory')?.open||document.getElementById('touchLayoutDialog')?.open||document.getElementById('fieldOperationsDialog')?.open){GAMEPAD_STATE.lx=0;GAMEPAD_STATE.ly=0;return;}
+  if(document.getElementById('smoothPlayDialog')?.open || document.getElementById('combatComfortDialog')?.open || document.getElementById('missionRouteDialog')?.open){GAMEPAD_STATE.lx=0;GAMEPAD_STATE.ly=0;return;}
   const pads = navigator.getGamepads ? Array.from(navigator.getGamepads()).filter(Boolean) : [];
   const pad = pads[0];
 
@@ -43999,6 +44001,11 @@ function pollGamepadControls(){
   const ly = gamepadAxis(pad.axes?.[1]);
   GAMEPAD_STATE.lx = lx;
   GAMEPAD_STATE.ly = ly;
+  if(!S.paused&&!baseHqActive()&&!anyGamepadOverlayVisible()){
+    const rx=gamepadAxis(pad.axes?.[2]),ry=gamepadAxis(pad.axes?.[3]);
+    if(Math.hypot(rx,ry)>.3){const angle=Math.atan2(ry,rx),target=(S.tigers||[]).filter(t=>t.alive&&dist(S.me.x,S.me.y,t.x,t.y)<=equippedWeaponRange()).sort((a,b)=>Math.abs(normalizeAngle(Math.atan2(a.y-S.me.y,a.x-S.me.x)-angle))-Math.abs(normalizeAngle(Math.atan2(b.y-S.me.y,b.x-S.me.x)-angle)))[0];if(target&&!S.inBattle)S.lockedTigerId=target.id;}
+  }
+
   if(Math.abs(GAMEPAD_STATE.lx) > 0.08 || Math.abs(GAMEPAD_STATE.ly) > 0.08){
     GAMEPAD_STATE.activeAt = Date.now();
   }
@@ -44035,8 +44042,7 @@ function pollGamepadControls(){
     }
     if(!S.inBattle && playerAttackLockedRival()) return { x: GAMEPAD_STATE.lx, y: GAMEPAD_STATE.ly };
     if(S.inBattle) playerAction("ATTACK");
-    else if(canEngage()) startCombat();
-    else lockNearestTiger({ silent:true });
+    else fireFieldWeapon();
   }
   if(gamepadButtonEdge("b", gamepadButtonPressed(pad.buttons?.[1]))){
     if(baseHqActive()){
@@ -44046,8 +44052,7 @@ function pollGamepadControls(){
     if(uiVisible || gamepadUiOwnsInput()){
       if(activateGamepadBack()) return { x: GAMEPAD_STATE.lx, y: GAMEPAD_STATE.ly };
     }
-    if(S.inBattle) rollDodge();
-    else sprint();
+    rollDodge();
   }
   if(gamepadButtonEdge("x", gamepadButtonPressed(pad.buttons?.[2]))){
     if(baseHqActive()){
@@ -44066,19 +44071,18 @@ function pollGamepadControls(){
     useMedkit();
   }
   if(gamepadButtonEdge("lb", gamepadButtonPressed(pad.buttons?.[4]))){
-    cycleWeapon(-1);
+    toggleActiveAmmoMode();
   }
   if(gamepadButtonEdge("rb", gamepadButtonPressed(pad.buttons?.[5]))){
-    cycleWeapon(1);
+    captureFieldTiger();
   }
   if(gamepadButtonEdge("lt", gamepadButtonPressed(pad.buttons?.[6]))){
-    placeTrap();
+    window.TigerFieldSystems?.useSelectedMissionSecondary?.();
   }
   if(gamepadButtonEdge("rt", gamepadButtonPressed(pad.buttons?.[7]))){
     if(!S.inBattle && playerAttackLockedRival()) return { x: GAMEPAD_STATE.lx, y: GAMEPAD_STATE.ly };
     if(S.inBattle) playerAction("ATTACK");
-    else if(canEngage()) startCombat();
-    else lockNearestTiger({ silent:true });
+    else fireFieldWeapon();
   }
   if(gamepadButtonEdge("back", gamepadButtonPressed(pad.buttons?.[8]))){
     if(S.inBattle) endBattle("RETREAT");
@@ -44088,11 +44092,10 @@ function pollGamepadControls(){
     togglePause();
   }
   if(gamepadButtonEdge("ls", gamepadButtonPressed(pad.buttons?.[10]))){
-    deploy();
+    cycleWeapon(1);
   }
   if(gamepadButtonEdge("rs", gamepadButtonPressed(pad.buttons?.[11]))){
-    if(S.inBattle) useArmorPlate({ smart:true });
-    else useProtectAction();
+    useArmorPlate({smart:true});
   }
 
   return { x: GAMEPAD_STATE.lx, y: GAMEPAD_STATE.ly };
@@ -49531,6 +49534,13 @@ function renderCombatControls(){
   if(attackLabel)attackLabel.textContent=attackGun.type!=="lethal"?"Choose gun":attackCount>0?`Attack ${attackModeName} ${attackCount}`:`No ${attackModeName}`;
   const attackButton=document.getElementById('touchAttackBtn');if(attackButton)attackButton.title=attackCount>0?`${attackModeName}: ${attackCount} rounds. Tap to fire; hold to change weapon.`:emptyAttackAmmoMessage();
 
+  const fieldAttack=document.getElementById('touchFieldAttackBtn'),fieldAmmo=document.getElementById('touchFieldAmmoBtn');
+  if(fieldAttack){fieldAttack.disabled=S.paused||S.gameOver||S.missionEnded;const label=fieldAttack.querySelector('.touchBtnLabel');if(label)label.textContent=`Attack ${attackModeName} ${attackCount}`;}
+  if(fieldAmmo){fieldAmmo.disabled=S.paused||S.gameOver||S.missionEnded||survivalKillOnly||!weaponSupportsAmmoMode(attackGun);const label=fieldAmmo.querySelector('.touchBtnLabel');if(label)label.textContent=survivalKillOnly?'Real Only':attackModeName;}
+  const fieldCapture=document.getElementById('touchFieldCaptureBtn'),fieldArmor=document.getElementById('touchFieldArmorBtn');
+  if(fieldCapture){fieldCapture.hidden=survivalKillOnly;fieldCapture.disabled=S.paused||S.gameOver||S.missionEnded;}
+  if(fieldArmor)fieldArmor.disabled=S.paused||S.gameOver||S.missionEnded;
+  const fieldAmmoIcon=fieldAmmo?.querySelector('.touchBtnIcon');if(fieldAmmoIcon)fieldAmmoIcon.textContent=attackMode==='rubber'?'🟡':'🔴';
   const ammoModeReserve = weaponSupportsAmmoMode(ammoWeapon) ? compatibleAmmoReserveForWeapon(ammoWeapon, ammoMode) : 0;
   const ammoDesktop = document.getElementById("combatAmmoModeBtn");
   if(ammoDesktop){
@@ -49795,6 +49805,22 @@ function onAttackPressStart(e){
 
 function onAttackPressEnd(){
   clearAttackHold();
+}
+
+function captureFieldTiger(){
+  if(S.paused||S.gameOver||S.missionEnded||baseHqActive()||S.mode==='Survival')return;
+  if(!S.inBattle){const target=lockedTiger()||(S.tigers||[]).filter(t=>t.alive&&dist(S.me.x,S.me.y,t.x,t.y)<=equippedWeaponRange()).sort((a,b)=>dist(S.me.x,S.me.y,a.x,a.y)-dist(S.me.x,S.me.y,b.x,b.y))[0];if(!target)return interactionFeedback('Move within capture range of a weakened tiger.',{warn:true});S.lockedTigerId=target.id;startCombat();}
+  if(S.inBattle)playerAction('CAPTURE');
+}
+
+function fireFieldWeapon(){
+  if(S.paused||S.gameOver||S.missionEnded||baseHqActive())return;
+  if(!S.inBattle){
+    const target=lockedTiger()||(S.tigers||[]).filter(t=>t.alive&&dist(S.me.x,S.me.y,t.x,t.y)<=equippedWeaponRange()).sort((a,b)=>dist(S.me.x,S.me.y,a.x,a.y)-dist(S.me.x,S.me.y,b.x,b.y))[0];
+    if(!target)return interactionFeedback('Move within weapon range of a tiger.',{warn:true});
+    S.lockedTigerId=target.id;startCombat();
+  }
+  if(S.inBattle)playerAction('ATTACK');
 }
 
 function onAttackClick(e){
@@ -64592,6 +64618,7 @@ function draw(){
     // The Solo state is already paused by the live squad hub. Its opaque
     // overlay owns the screen; do not draw a second animated world underneath.
     if(!startupLoading && S.paused && window.TigerLiveSquad?.isOpen()){
+      window.TigerLiveSquad?.pollController?.();
       runFrameTask('adaptiveAudio', 220, tickAudioDirectors, {costHint:0.25});
       maybeAutosave();
       return;

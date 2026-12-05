@@ -42,6 +42,7 @@
     equipmentResumePending:false,
     equipmentResumeTimer:0,
     camera:{ x:0, y:0, ready:false, worldKey:"" },
+    controller:{x:0,y:0,buttons:[]},
     move:{ up:false, down:false, left:false, right:false },
     joystick:{ active:false, pointerId:null, x:0, y:0 },
     keys:new Set(),
@@ -404,7 +405,7 @@
     const versionLabel = $("liveSquadVersionLabel");
     const titleLabel = $("liveSquadTitle");
     if(expeditionActive()){
-      if(versionLabel)versionLabel.textContent='Tiger Strike V17.5.1 · Rescue Mode';
+      if(versionLabel)versionLabel.textContent='Tiger Strike V17.6 · Rescue Mode';
       if(titleLabel)titleLabel.textContent=`🛟 ${state.snapshot.expedition.title||expedition.title}`;
       return;
     }
@@ -503,14 +504,15 @@
     if(Array.isArray(roles) && roles.length) state.roles = roles;
     const mine = localSnapshotPlayer();
     if(mine){
-      if(changedRun || snapshot.expedition?.ferry?.active || Number(mine.expeditionFerryAt||0)!==Number(state.local?.expeditionFerryAt||0) || !state.local || Number(state.local.userId) !== Number(mine.userId) || !!state.local.downed!==!!mine.downed){
+      if(Number(mine.lastRollAt||0)>Number(state.local?.lastRollAt||0) || changedRun || snapshot.expedition?.ferry?.active || Number(mine.expeditionFerryAt||0)!==Number(state.local?.expeditionFerryAt||0) || !state.local || Number(state.local.userId) !== Number(mine.userId) || !!state.local.downed!==!!mine.downed){
         state.local = { ...mine };
-      }else if(!Object.values(state.move).some(Boolean) && !state.keys.size && !state.joystick.active){
+      }else if(!Object.values(state.move).some(Boolean) && !state.keys.size && !state.joystick.active && !Math.hypot(state.controller?.x||0,state.controller?.y||0)){
         state.local.x = Number(mine.x);
         state.local.y = Number(mine.y);
         state.local.face = Number(mine.face || 0);
       }
       state.local.expeditionFerryAt=Number(mine.expeditionFerryAt||0);
+      state.local.lastRollAt=Number(mine.lastRollAt||0);
       state.local.hp = Number(mine.hp || 0);
       state.local.maxHp = Number(mine.maxHp || 100);
       state.local.armor = Number(mine.armor || 0);
@@ -584,7 +586,7 @@
     set("squadBossHud", `${snap.boss?.boss ? `${snap.boss.name || "Alpha"} ${Math.round(snap.boss?.hp || 0)} HP` : `${activeThreats} tiger${activeThreats===1?"":"s"}`} • ${activeThreats} active`);
     set("squadCivHud", survival ? `${wavesCleared} wave${wavesCleared === 1 ? "" : "s"} cleared` : (captureRequired() > 0 ? `${captureProgress()}/${captureRequired()} captured` : (rescueRequired() > 0 ? `${securedCivilianCount()}/${rescueRequired()} safe` : "No escort objective")));
     set("squadMissionHud", snap.paused ? "PAUSED" : (survival ? (regroupSeconds > 0 ? `WAVE ${wave} CLEAR • ${regroupSeconds}s` : `WAVE ${wave}`) : `${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,"0")}`));
-    set("squadLivesHud", livesHudText());
+    set("squadLivesHud", `${Math.round(state.local?.armor||0)} armor · ${Math.round(state.local?.hp||0)} HP · Life ${Math.round(state.local?.livesRemaining??localSnapshotPlayer()?.livesRemaining??0)}`);
     set("squadDangerNotice", dangerText());
     const connection = $("squadConnection");
     if(connection) connection.textContent = playerConnectionText();
@@ -612,7 +614,7 @@
   }
 
   function activeTigers(){ return (state.snapshot?.tigers || (state.snapshot?.boss ? [state.snapshot.boss] : [])).filter((t)=>!t.defeated && Number(t.hp || 0) > 0); }
-  function nearestActiveTiger(){ return activeTigers().sort((a,b)=>distance(state.local,a)-distance(state.local,b))[0] || null; }
+  function nearestActiveTiger(){const aim=state.controller;const targets=activeTigers();if(Math.hypot(aim?.aimX||0,aim?.aimY||0)>.3){const angle=Math.atan2(aim.aimY,aim.aimX);const aimed=targets.filter(t=>distance(state.local,t)<=178).sort((a,b)=>Math.abs(Math.atan2(Math.sin(Math.atan2(a.y-state.local.y,a.x-state.local.x)-angle),Math.cos(Math.atan2(a.y-state.local.y,a.x-state.local.x)-angle)))-Math.abs(Math.atan2(Math.sin(Math.atan2(b.y-state.local.y,b.x-state.local.x)-angle),Math.cos(Math.atan2(b.y-state.local.y,b.x-state.local.x)-angle))));if(aimed[0])return aimed[0];}return targets.sort((a,b)=>distance(state.local,a)-distance(state.local,b))[0]||null;}
   function requiredCaptureTiger(){
     const targets = missionMeta().captureTargetIds || [];
     if(!targets.length) return null;
@@ -645,6 +647,7 @@
     const rescue = $("squadRescueButton");
     const revive = $("squadReviveButton");
     const med = $("squadMedButton");
+    const roll=$("squadRollButton");if(roll)roll.disabled=!!state.snapshot?.paused||!!state.local?.downed||Number(localSnapshotPlayer()?.lastRollAt||0)+2800>Number(state.snapshot.serverNow||Date.now());
     const armor = $("squadArmorButton");
     const tigerNear = tiger && distance(state.local,tiger) <= (tiger.boss ? 178 : 164);
     const civNear = civilian && distance(state.local,civilian) <= 82;
@@ -701,6 +704,15 @@
     if(revive){ revive.innerHTML = unavailable ? unavailableLabel : (teammate?.downed ? (reviveNear ? "💚 Revive<br><small>Teammate</small>" : `💚 Reach Teammate<br><small>${Math.round(distance(state.local,teammate))}m</small>`) : "💚 Revive<br><small>Not needed</small>"); revive.disabled = unavailable || !teammate?.downed; }
     if(med){ med.innerHTML = `❤️ Med<br><small>${Number(profile.supplies?.medkits || 0)} left</small>`; med.disabled = unavailable || Number(profile.supplies?.medkits || 0) < 1 || Number(state.local.hp || 0) >= Number(state.local.maxHp || 1); }
     if(armor){ armor.innerHTML = `🛡️ Armor<br><small>${Number(profile.supplies?.armorPlates || 0)} left</small>`; armor.disabled = unavailable || Number(profile.supplies?.armorPlates || 0) < 1 || Number(state.local.armor || 0) >= 100; }
+    skinSquadControls();
+  }
+
+  function skinSquadControls(){
+    for(const button of document.querySelectorAll('.squadActions button')){
+      if(button.querySelector?.('.touchBtnIcon'))continue;
+      const parts=button.innerHTML.split(/<br\s*\/?\s*>/i),line=parts[0],space=line.indexOf(' ');
+      button.innerHTML=`<span class="touchBtnIcon">${space<0?'◆':line.slice(0,space)}</span><span class="touchBtnLabel">${space<0?line:line.slice(space+1)}</span>${parts[1]?`<span class="touchBtnMini">${parts.slice(1).join(' ')}</span>`:''}`;
+    }
   }
 
   function roleLabel(key){
@@ -979,12 +991,18 @@
     const profile = state.profile || { ammo:{real:0,rubber:0,tranq:0}, supplies:{medkits:0,armorPlates:0} };
     const ammoMode = mine?.ammoMode === "rubber" ? "rubber" : "real";
     return `<div class="squadPanel squadArenaPanel ${snap.expedition?'expeditionArena':''}">
-      ${snap.expedition?`<details class="squadHowTo"><summary>Shop, inventory &amp; controls</summary>${equipmentButtonsHtml()}</details>`:equipmentButtonsHtml()}
+      <details class="squadHowTo"><summary>Mission menu · Gear &amp; radio</summary>${equipmentButtonsHtml()}
+      ${fieldRadioHtml()}
+      <section class="squadRescueTeamwork" aria-label="Civilian teamwork"><div id="squadRescueCounts" class="squadSmall" role="status"></div><div id="squadEscortActions" class="squadRow"></div><div class="squadRow"><button type="button" class="squadBtn" data-squad-command="tool-preview">Preview Tool • No Charge</button><span id="squadToolPreview" class="squadSmall"></span></div></section>
+      ${livingWorldMissionText() ? `<div class="squadConnection" id="squadLivingWorldNotice">🌍 ${esc(livingWorldMissionText())}</div>` : ""}
+      <div class="squadConnection" id="squadAwarenessNotice">${esc(awarenessText())}</div>
+      ${snap.mission?.dangerNote ? `<div class="squadConnection bad" id="squadDangerNotice">${esc(dangerText())}</div>` : ""}
+      <p class="squadControllerHelp">Controller: left stick/D-pad move · right stick aim · RT/A fire · B roll · X rescue · Y med · LB/RB ammo/capture · R-stick armor · Start pause. Touch controls remain available.</p></details>
       <div class="squadHud">
         <div class="squadHudCard"><div class="squadHudLabel">Tiger Threats</div><div class="squadHudValue" id="squadBossHud">${snap.boss?.boss ? `${esc(snap.boss.name || "Alpha")} ${Math.round(snap.boss.hp)} HP` : `${activeThreats} ${snap.expedition?'tigers':'Story tigers'}`} • ${activeThreats} active</div></div>
         <div class="squadHudCard"><div class="squadHudLabel">${survival ? "Survival" : (captureRequired() > 0 ? "Research" : "Civilians")}</div><div class="squadHudValue" id="squadCivHud">${survival ? `${survivalCleared} wave${survivalCleared === 1 ? "" : "s"} cleared` : (captureRequired() > 0 ? `${captureProgress()}/${captureRequired()} captured` : (required > 0 ? `${rescued}/${required} safe` : "No escort objective"))}</div></div>
         <div class="squadHudCard"><div class="squadHudLabel">Mission</div><div class="squadHudValue" id="squadMissionHud">${statusText}</div></div>
-        <div class="squadHudCard"><div class="squadHudLabel">Field Lives</div><div class="squadHudValue" id="squadLivesHud">${esc(livesHudText())}</div></div>
+        <div class="squadHudCard"><div class="squadHudLabel">Your Armor / Health</div><div class="squadHudValue" id="squadLivesHud">${Math.round(mine?.armor||0)} armor · ${Math.round(mine?.hp||0)} HP</div></div>
       </div>
       <div class="squadStoryStrip"><span>${sharedStoryActive() ? "📖" : selectedOperation().icon} ${esc(missionMeta().title || missionName())}</span><span>🎯 ${esc(missionMeta().objective || "Shared objectives")}</span><span>${sharedStoryActive() ? "🏘️ Story Campaign District" : `🗺️ ${esc(missionMeta().chapterName || selectedOperation().mapLabel)}`}</span></div>
       ${snap.expedition&&expedition.isFinal(snap.expedition.id,snap.expedition.stage)?`<div class="squadObjective expeditionBoarding" id="squadBoarding" role="status"></div>`:''}
@@ -994,13 +1012,7 @@
 ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="status"></div>':''}
       <div class="squadObjective" id="squadObjective">${objectiveText()}</div>
       <div class="battlefieldProgress" id="squadMissionProgress">${esc(window.TigerBattlefieldAwareness?.progress(snap)||'')}</div>
-      ${snap.expedition?'<details class="squadHowTo"><summary>Field radio, escort &amp; danger</summary>':''}
-      ${fieldRadioHtml()}
-      <section class="squadRescueTeamwork" aria-label="Civilian teamwork"><div id="squadRescueCounts" class="squadSmall" role="status"></div><div id="squadEscortActions" class="squadRow"></div><div class="squadRow"><button type="button" class="squadBtn" data-squad-command="tool-preview">Preview Tool • No Charge</button><span id="squadToolPreview" class="squadSmall"></span></div></section>
-      ${livingWorldMissionText() ? `<div class="squadConnection" id="squadLivingWorldNotice">🌍 ${esc(livingWorldMissionText())}</div>` : ""}
-      <div class="squadConnection" id="squadAwarenessNotice">${esc(awarenessText())}</div>
-      ${snap.mission?.dangerNote ? `<div class="squadConnection bad" id="squadDangerNotice">${esc(dangerText())}</div>` : ""}
-      ${snap.expedition?'</details>':''}
+
       ${survival && snap.mission.survivalExtractAvailable ? `<div class="squadConnection">✅ Extraction unlocked. Both players may bank the current reward, or stay out of the circle until the next wave begins.</div>` : ""}
       <div class="squadStatus" id="squadStatus">${esc(state.message)}</div>
       <div class="squadMapLegend"><span><i class="you"></i>You</span><span><i class="team"></i>Teammate</span><span>${captureRequired() > 0 ? "🔬 Capture target" : "👤 Civilian"}</span><span>🐅 Tiger</span></div>
@@ -1027,6 +1039,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
           <button type="button" class="squadActionBtn revive" id="squadReviveButton" data-squad-command="action" data-squad-action="revive">💚 Revive</button>
           <button type="button" class="squadActionBtn med" id="squadMedButton" data-squad-command="gear-use" data-squad-item="field_medkit">❤️ Med<br><small>${Number(profile.supplies?.medkits || 0)} left</small></button>
           <button type="button" class="squadActionBtn armor" id="squadArmorButton" data-squad-command="gear-use" data-squad-item="armor_plate">🛡️ Armor<br><small>${Number(profile.supplies?.armorPlates || 0)} left</small></button>
+          <button type="button" class="squadActionBtn" id="squadRollButton" data-squad-command="action" data-squad-action="roll">↯ Roll</button>
           <button type="button" class="squadActionBtn rescue" id="squadRescueToolButton" data-squad-command="tool-use">Rescue Tool</button>
         </div>
       </div>
@@ -1279,7 +1292,9 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     window.TigerRescueExpeditionHub?.mountReport($('squadExpeditionReport'),state.snapshot?.expedition?.report);
     bindCommandButtons();
     bindMoveButtons();
+    skinSquadControls();
     window.TigerTouchLayout?.applyCoop();
+    body.querySelectorAll?.('details').forEach(d=>d.addEventListener('toggle',()=>window.TigerTouchLayout?.refresh()));
     bindLobbyInput();
     window.TigerEliteArmory?.renderPortraits(document);mountExpeditionPortraits(body);
     window.TigerCommanderCelebration?.mount($('squadResultBanner'),{confirmed:state.snapshot?.status==='complete',runKey:`${state.snapshot?.code}:${state.snapshot?.startedAt}`,animate:state.commanderVictoryRun===`${state.snapshot?.code}:${state.snapshot?.startedAt}`,players:state.snapshot?.players||[]});
@@ -1533,6 +1548,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       return;
     }
     state.open = false;
+    clearPresentationInput();
     stopPolling();
     const overlay = $("liveSquadOverlay");
     overlay?.classList.remove("open");
@@ -1730,6 +1746,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
   function close(){
     window.TigerWaitingPractice?.close();
     state.open = false;
+    clearPresentationInput();
     syncSquadMusicContext();
     stopPolling();
     cancelAnimationFrame(state.frame);
@@ -1939,6 +1956,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
         return;
       }
       const extra = {};
+      if(kind==='roll')extra.face=Number(state.local?.face)||0;
       let apiAction = kind;
       if(kind === "rescue"){
         const target = nearestUnrescuedCivilian();
@@ -1962,6 +1980,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
         if(!target) throw new Error("The tiger threat is already cleared.");
         if(distance(state.local,target) > (target.boss ? 178 : 164)) throw new Error(`Move closer to ${target.name || "the tiger"} before attacking.`);
         extra.tigerId = target.id;
+        if(state.local)state.local.face=Math.atan2(target.y-state.local.y,target.x-state.local.x);
         if(kind === "capture"){
           if(target.lethalWounded) throw new Error("This tiger cannot be captured because Real ammunition caused a lethal injury.");
           if(Number(target.hp || 0) > Number(target.hpMax || 1) * 0.30) throw new Error("Weaken the tiger to 30% health with Rubber ammunition first.");
@@ -2206,8 +2225,8 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
 
   function movementInput(){
     if(!state.local || state.local.downed || state.snapshot?.status !== "active" || state.snapshot?.paused) return { x:0, y:0, moving:false };
-    let dx = state.joystick.active ? state.joystick.x : 0;
-    let dy = state.joystick.active ? state.joystick.y : 0;
+    let dx = (state.joystick.active ? state.joystick.x : 0)+(state.controller?.x||0);
+    let dy = (state.joystick.active ? state.joystick.y : 0)+(state.controller?.y||0);
     if(state.move.left || state.keys.has("arrowleft") || state.keys.has("a")) dx -= 1;
     if(state.move.right || state.keys.has("arrowright") || state.keys.has("d")) dx += 1;
     if(state.move.up || state.keys.has("arrowup") || state.keys.has("w")) dy -= 1;
@@ -2224,11 +2243,11 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     const inWater = coopSwimmingAt(state.local.x,state.local.y);
     const waterMultiplier = inWater ? Math.min(.75,clamp(Number(state.snapshot?.mission?.waterSlowMultiplier || .75),.35,1)) : 1;
     const routeMultiplier = clamp(Number(state.snapshot?.mission?.livingWorld?.support?.routeSpeedMul || 1), 1, 1.12);
-    const speed = 185 * roleSpeed * waterMultiplier * routeMultiplier;
+    const speed = 185 * roleSpeed * waterMultiplier * routeMultiplier * Math.min(1,Math.hypot((state.joystick.active?state.joystick.x:0)+(state.controller?.x||0),(state.joystick.active?state.joystick.y:0)+(state.controller?.y||0))||1);
     const world = state.snapshot?.world || { width:1000, height:760 };
     state.local.x = clamp(state.local.x + input.x*speed*dt, 24, Number(world.width || 1000) - 24);
     state.local.y = clamp(state.local.y + input.y*speed*dt, 24, Number(world.height || 760) - 24);
-    state.local.face = Math.atan2(input.y,input.x);
+    state.local.face = Math.hypot(state.controller?.aimX||0,state.controller?.aimY||0)>.3?Math.atan2(state.controller.aimY,state.controller.aimX):Math.atan2(input.y,input.x);
   }
 
   function ensureFrame(){
@@ -2828,8 +2847,16 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
   }
 
   function sizeArenaCanvas(canvas){
-    const portrait=!!window.matchMedia?.("(max-width: 640px)")?.matches;
-    const targetW=portrait?900:1200,targetH=portrait?1125:760;
+    let rect=canvas.getBoundingClientRect();
+    if(!document.querySelector?.('.squadArenaPanel .squadHowTo[open]')){
+      const top=rect.top+Number(document.getElementById('liveSquadOverlay')?.scrollTop||0);
+      const docked=document.body?.classList?.contains?.('battleControlsDocked')&&Number(window.innerHeight||768)>600;
+      const available=Math.max(160,Number(window.visualViewport?.height||window.innerHeight||768)-top-12-(docked?180:0));
+      if(Math.abs(rect.height-available)>1){canvas.style.setProperty?.('height',`${available}px`,'important');rect=canvas.getBoundingClientRect();window.TigerTouchLayout?.applyCoop();}
+    }
+
+    const size=window.TigerDevicePlay?.cameraSize(rect.width,rect.height)||{width:1200,height:760};
+    const targetW=size.width,targetH=size.height;
     if(canvas.width!==targetW)canvas.width=targetW;
     if(canvas.height!==targetH)canvas.height=targetH;
   }
@@ -3600,14 +3627,43 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
   }
 
 
+  function pollController(){
+    const pad=Array.from(navigator.getGamepads?.()||[]).find(p=>p?.connected!==false&&p);
+    const input=window.TigerDevicePlay?.readPad(pad,state.controller)||{x:0,y:0,buttons:[],pressed:[]};
+    state.controller=input;
+    if(!state.open||document.hidden){input.x=input.y=0;return;}
+    const dialog=document.querySelector?.('dialog[open]');
+    const active=state.snapshot?.status==='active'&&!state.equipmentOpen&&!dialog;
+    if(!active||state.snapshot?.paused){
+      input.x=input.y=0;
+      const root=dialog||$(state.equipmentOpen==='shop'?'shopOverlay':state.equipmentOpen?'invOverlay':'liveSquadOverlay');
+      const buttons=Array.from(root?.querySelectorAll?.('button:not(:disabled),input,summary')||[]).filter(b=>b.getClientRects?.().length);
+      if(input.pressed[12]||input.pressed[14]||input.pressed[13]||input.pressed[15]){state.controllerFocus=((state.controllerFocus||0)+(input.pressed[12]||input.pressed[14]?-1:1)+buttons.length)%Math.max(1,buttons.length);buttons[state.controllerFocus]?.focus();}
+      if(input.pressed[0])buttons[state.controllerFocus||0]?.click();
+      if(input.pressed[1]&&state.equipmentOpen)returnFromEquipment();
+      if(input.pressed[9]&&state.snapshot?.paused&&!state.equipmentOpen&&!dialog)api('resume').catch(e=>setMessage(e.message,true));
+      return;
+    }
+    if(state.local?.downed){input.x=input.y=0;return;}
+    if((input.buttons[7]||input.pressed[0])&&Date.now()-Number(state.controllerShotAt||0)>=600){const target=nearestActiveTiger();if(target&&distance(state.local,target)<=(target.boss?178:164)&&!state.actionBusy){state.controllerShotAt=Date.now();action('attack');}}
+    if(input.pressed[1])action('roll');
+    if(input.pressed[2]){const button=$('squadRescueButton');if(button&&!button.disabled)button.click();}
+    if(input.pressed[3])gearCommand('gear-use','field_medkit');
+    if(input.pressed[4]&&!state.snapshot?.mission?.survival)action('ammo-mode');
+    if(input.pressed[5])action('capture');
+    if(input.pressed[6])dispatchCommand('tool-use');
+    if(input.pressed[11])gearCommand('gear-use','armor_plate');
+    if(input.pressed[9])api('pause',{reason:'controller'}).catch(e=>setMessage(e.message,true));
+  }
   const isTypingTarget = (target)=>!!target?.closest?.("input,textarea,select,[contenteditable='true']");
-  function clearPresentationInput(){state.keys.clear();Object.keys(state.move).forEach(key=>{state.move[key]=false;});state.joystick={active:false,pointerId:null,x:0,y:0};}
+  function clearPresentationInput(){state.controller={x:0,y:0,buttons:[]};state.keys.clear();Object.keys(state.move).forEach(key=>{state.move[key]=false;});state.joystick={active:false,pointerId:null,x:0,y:0};}
   window.addEventListener('combat-comfort-open',clearPresentationInput);
   window.addEventListener('mission-route-open',()=>{clearPresentationInput();if(state.open&&state.code)sync(true).catch(()=>{});});
   window.addEventListener('blur',clearPresentationInput);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)clearPresentationInput();});
   window.addEventListener("keydown",(event)=>{ if(!state.open||state.equipmentOpen||isTypingTarget(event.target))return;if(document.getElementById('rescueExpeditionDialog')?.open||document.getElementById('rescuePartnersDialog')?.open||document.getElementById('waitingPracticeDialog')?.open||document.getElementById('rescueCardDialog')?.open||document.getElementById('playerLaunchHub')?.open||document.getElementById('rescueEventBoard')?.open||document.getElementById('personalRescueHQ')?.open||document.getElementById('eliteArmory')?.open||document.getElementById('touchLayoutDialog')?.open||document.getElementById('fieldOperationsDialog')?.open)return;if(document.getElementById('combatComfortDialog')?.open||document.getElementById('smoothPlayDialog')?.open||document.getElementById('missionRouteDialog')?.open)return;const key=String(event.key||"").toLowerCase();if(["arrowup","arrowdown","arrowleft","arrowright","w","a","s","d"].includes(key)){event.preventDefault();state.keys.add(key);} });
   window.addEventListener("keyup",(event)=>{ if(isTypingTarget(event.target))return;state.keys.delete(String(event.key||"").toLowerCase()); });
+  window.addEventListener('resize',()=>{clearPresentationInput();window.TigerTouchLayout?.refresh();if(state.open)drawArena();});
   window.openLiveSquadOps=open;
   window.openLiveSquadStoryMission=(storyMissionLevel=1)=>open({ storyMissionLevel });
   window.openLiveSquadPostCampaignCrisis=(postCampaignOperation)=>open({ launchType:postCampaignOperation?.launchType, postCampaignOperation });
@@ -3646,6 +3702,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     openPersonalHQ,rescueHqProfile,
     equipmentOpen:()=>state.equipmentOpen,
     isOpen:()=>state.open,
+    pollController,
   });
   window.addEventListener("load",autoJoinFromTelegram,{once:true});
   window.addEventListener('battlefield-layout-change',()=>{clearPresentationInput();window.TigerBattlefieldAwareness?.applyLayout();});
