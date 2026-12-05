@@ -2599,7 +2599,7 @@
 </style>
 <style>.soloFieldRadio{border:1px solid #467d78;border-radius:12px;padding:8px;font-size:12px;background:#0c2629;color:#e0f2fe}.soloFieldRadio summary{cursor:pointer;min-height:28px;font-weight:850}.radioCommands{display:flex;flex-wrap:wrap;gap:5px}.missionExperience .radioCommands button{width:auto;flex:1 1 110px}.soloFieldRadio [role=status]{margin-top:6px}</style>
   <link rel="stylesheet" href="./elite-armory.css?v=5288-rescue-partners">
-<link rel="stylesheet" href="./device-play.css?v=5306-target-clarity">
+<link rel="stylesheet" href="./device-play.css?v=5307-solo-warnings">
 </head>
 
 <body>
@@ -2608,6 +2608,7 @@
     <div>
       <div class="title">Tiger Strike 🐅 <span class="tag">V17.7</span> <span class="tag">Control Consistency & Combat Verification</span></div>
       <div class="sub">
+        V17.7.2 — Solo Reaction Windows: Story Missions 1–10 warn for 1.2s bite/claw, 1.4s pounce and 1.5s charge; Missions 11–30 use 1.0/1.2/1.3s, and 31–100 use 0.9/1.1/1.2s. Player-directed field pounces retain any longer existing warning. Solo warnings show attack names, remaining seconds and Roll guidance. Missions 1–10 admit one player-directed tiger warning at a time, cancel old field windups when engagement starts and separate confirmed tiger hits by 350ms. Damage, tiger health, capture rules, existing roll windows, music and Squad timing are unchanged. Automated warning, overlap and dodge checks are recorded separately from physical-phone testing.<br>
         V17.7.1 — Target & Firing Clarity: Solo and Squad share a short ammunition-colored firing guide pointing at the actual selected tiger. Solid means in range; dashed means move closer. The selected tiger has named corner brackets with its actual capture status. The local Squad soldier aims toward the selected in-range target before firing. Automated checks exercise simultaneous controller movement and fire, target selection, disconnect release and early Story encounters. Physical Telegram and Bluetooth hardware checks remain unverified.<br>
         V17.7 — Control Consistency & Combat Verification: default Overlay core controls now use shared reserved slots, so extra Field, Combat or Squad actions do not move Attack, Ammo, Capture, Med, Armor, Roll or the secondary tool. Arrange Controls can share saved core positions between modes; existing separate positions stay intact unless changed. Matching weapon readouts show Real/Rubber, Loaded and Reserve, with L/R counts on Attack. Squad magazines are derived and tracked by the server within the existing ammunition balance; immediate automatic refills add no ammunition or firing delay. The selected in-range Squad tiger remains the target until it clears, moves out of range, or the controller aims at another tiger. Target text shows name, distance and range. Solo restores its view once when a mission becomes active so the mission picker cannot leave controls scrolled offscreen. Short landscape screens use the compact mission HUD; desktop controls wrap above gameplay without the full version history pushing the map down. Automated checks cover early Story warnings, armor-first hits, dodge, supply separation, invalid shots and counts across ammo changes/refills. Physical Telegram and Bluetooth hardware verification remain outstanding.<br>
         V17.6 — Adaptive Screens & Shared Controls: menus wrap long labels into bounded columns and use the available Telegram viewport. Solo and Squad share camera sizing based on the displayed canvas aspect ratio, control artwork, adjustable sizes/opacity and core action ordering. Squad gear and radio use compact expandable menus. Portrait and landscape controls fit short screens, and Docked joysticks retain a full circular movement area. Solo has direct field Attack, Capture, Armor and Real/Rubber controls using existing combat/capture rules. Squad supports standard browser gamepads with movement, aiming, firing, rescue, capture, supplies and pause; menus support D-pad focus and confirmation. Disconnect, blur and gear screens release movement. Squad Roll is checked by the server with a cooldown and brief dodge protection. Pursuing tigers approach inside their actual attack radius, issue existing warnings and drain armor before health. Existing authored mission progression, separate inventories, rewards and music remain. Browser viewport checks and automated service/input tests are completed for this release; physical Telegram rotation and Bluetooth controller hardware compatibility remain unverified.<br>
@@ -3724,10 +3725,10 @@
 
 <!-- IMPORTANT: load extraction geometry, then game (defines window.S and functions), then tutorial -->
   <script src="./water-terrain.js?v=5288-rescue-partners"></script>
-  <script src="./engagement-rules.js?v=5288-rescue-partners"></script>
+  <script src="./engagement-rules.js?v=5307-solo-warnings"></script>
   <script src="./smooth-play.js?v=5288-rescue-partners"></script>
   <script src="./combat-feel.js?v=5288-rescue-partners"></script>
-  <script src="./combat-reactions.js?v=5306-target-clarity"></script>
+  <script src="./combat-reactions.js?v=5307-solo-warnings"></script>
   <script src="./chapter-maps.js?v=5288-rescue-partners"></script>
   <script src="./mission-routes.js?v=5288-rescue-partners"></script>
   <script src="./field-operations.js?v=5288-rescue-partners"></script>
@@ -3753,9 +3754,9 @@
   <script src="./vehicle-art.js?v=5302-field-detail"></script>
   <script src="./soldier-motion.js?v=5296"></script>
   <script src="./shared-battlefield-renderer.js?v=5302-field-detail"></script>
-  <script src="./combat-interface.js?v=5306-target-clarity"></script>
-  <script src="./device-play.js?v=5306-target-clarity"></script>
-  <script src="./touch-layout.js?v=5306-target-clarity"></script>
+  <script src="./combat-interface.js?v=5307-solo-warnings"></script>
+  <script src="./device-play.js?v=5307-solo-warnings"></script>
+  <script src="./touch-layout.js?v=5307-solo-warnings"></script>
   <script src="./elite-catalog.js?v=5288-rescue-partners"></script>
   <script src="./wildlife-tranq.js?v=5288-rescue-partners"></script>
   <script src="./showcase-scene.js?v=5288-rescue-partners"></script>
@@ -3780,16 +3781,16 @@
   <link rel="stylesheet" href="./rescue-command.css?v=5299">
   <script src="./rescue-command.js?v=5301"></script>
   <script src="./rescue-expedition-hub.js?v=5301"></script>
-  <script src="./game.js?v=5306-target-clarity"></script>
+  <script src="./game.js?v=5307-solo-warnings"></script>
   <script src="./story-cinematics.js?v=5288-rescue-partners"></script>
   <script src="./field-systems.js?v=5288-rescue-partners"></script>
-  <script src="./tutorial.js?v=5306-target-clarity"></script>
+  <script src="./tutorial.js?v=5307-solo-warnings"></script>
   <script src="./squad-motion.js?v=5288-rescue-partners"></script>
   <script src="./character-voice.js?v=5288-rescue-partners"></script>
   <script src="./elite-armory.js?v=5288-rescue-partners"></script>
   <link rel="stylesheet" href="./waiting-practice.css?v=5288-rescue-partners">
   <script src="./waiting-practice.js?v=5288-rescue-partners"></script>
-  <script src="./squad-coop.js?v=5306-target-clarity"></script>
+  <script src="./squad-coop.js?v=5307-solo-warnings"></script>
   <script src="./extraction-qa.js?v=5288-rescue-partners"></script>
 <script>
 (() => {

@@ -90,12 +90,12 @@
     const who=options.viewerId!=null&&attack.targetUserId!=null
       ?(String(options.viewerId)===String(attack.targetUserId)?'YOU':'TEAMMATE'):'';
     return {kind,progress:Math.max(0,Math.min(1,(now-start)/(attack.resolveAt-start))),
-      label:`${kind.toUpperCase()}${who?' → '+who:''} • ${options.canRoll?'ROLL':'MOVE'}`};
+      label:`${kind.toUpperCase()}${who?' → '+who:''}${options.countdown?' • '+(Math.ceil((attack.resolveAt-now)/100)/10).toFixed(1)+'s':''} • ${options.canRoll?(options.countdown?(attack.resolveAt-now<=500?'ROLL NOW':'ROLL AT 0.5s'):'ROLL'):'MOVE'}`};
   }
-  function cueLabel(point,width,view,offset){
+  function cueLabel(point,width,view,offset,height=23){
     if(view&&[view.x,view.y,view.w,view.h].every(Number.isFinite)&&view.w>20&&view.h>32&&point.x>=view.x&&point.x<=view.x+view.w&&point.y>=view.y&&point.y<=view.y+view.h){
       width=Math.min(width,view.w-12);
-      return {width,x:clamp(point.x,view.x+width/2+6,view.x+view.w-width/2-6),y:clamp(point.y+offset,view.y+5,view.y+view.h-28)};
+      return {width,x:clamp(point.x,view.x+width/2+6,view.x+view.w-width/2-6),y:clamp(point.y+offset,view.y+5,view.y+view.h-height-5)};
     }
     return {width,x:point.x,y:point.y+offset};
   }
@@ -107,9 +107,10 @@
     ctx.globalAlpha=.65;ctx.setLineDash([5,5]);ctx.beginPath();ctx.moveTo(tiger.x,tiger.y);ctx.lineTo(attack.x,attack.y);ctx.stroke();ctx.setLineDash([]);
     ctx.globalAlpha=1;ctx.strokeStyle='#fecdd3';ctx.beginPath();ctx.arc(attack.x,attack.y,27,-Math.PI/2,-Math.PI/2+Math.PI*2*warning.progress);ctx.stroke();
     ctx.beginPath();ctx.moveTo(attack.x-7,attack.y-7);ctx.lineTo(attack.x+7,attack.y+7);ctx.moveTo(attack.x+7,attack.y-7);ctx.lineTo(attack.x-7,attack.y+7);ctx.stroke();
-    const label=cueLabel(attack,Math.min(260,warning.label.length*6.8+16),options.view,-60);
-    ctx.fillStyle='rgba(12,18,29,.94)';ctx.fillRect(label.x-label.width/2,label.y,label.width,23);
-    ctx.fillStyle='#ffe4e6';ctx.font='900 11px system-ui';ctx.textAlign='center';ctx.fillText(warning.label,label.x,label.y+16,label.width-8);
+    const scale=Math.max(1,Math.min(2.5,Number(options.uiScale)||1));
+    const label=cueLabel(attack,Math.min(280*scale,warning.label.length*6.8*scale+16),options.view,-60,23*scale);
+    ctx.fillStyle='rgba(12,18,29,.94)';ctx.fillRect(label.x-label.width/2,label.y,label.width,23*scale);
+    ctx.fillStyle='#ffe4e6';ctx.font=`900 ${11*scale}px system-ui`;ctx.textAlign='center';ctx.fillText(warning.label,label.x,label.y+16*scale,label.width-8);
     ctx.restore();
   }
   function targetState(tiger,status={},options={}){
@@ -123,8 +124,9 @@
     const r=Math.max(32,Math.min(60,Number(options.radius)||38));
     ctx.save();ctx.strokeStyle=target.color;ctx.lineWidth=2;ctx.setLineDash(target.inRange?[]:[4,4]);ctx.beginPath();
     for(const sx of [-1,1])for(const sy of [-1,1]){ctx.moveTo(tiger.x+sx*(r-10),tiger.y+sy*r);ctx.lineTo(tiger.x+sx*r,tiger.y+sy*r);ctx.lineTo(tiger.x+sx*r,tiger.y+sy*(r-10));}ctx.stroke();ctx.setLineDash([]);
+    if(options.hideLabel){ctx.restore();return;}
     const scale=Math.max(1,Math.min(2.5,Number(options.uiScale)||1)),id=target.id.replace(/^tiger_/,'').replace(/_/g,' ').slice(0,12).toUpperCase();
-    const text=`SELECTED ${id} • ${target.label}`,label=cueLabel(tiger,Math.min(290*scale,text.length*6.2*scale+16),options.view,r+7);
+    const text=`SELECTED ${id} • ${target.label}`,label=cueLabel(tiger,Math.min(290*scale,text.length*6.2*scale+16),options.view,r+7,22*scale);
     ctx.fillStyle='rgba(8,18,28,.94)';ctx.fillRect(label.x-label.width/2,label.y,label.width,22*scale);ctx.fillStyle=target.color;ctx.font=`900 ${10*scale}px system-ui`;ctx.textAlign='center';ctx.fillText(text,label.x,label.y+15*scale,label.width-8);ctx.restore();
   }
   function drawStrike(ctx,attack,now=Date.now(),comfort={},showWarning=true){
@@ -133,7 +135,7 @@
     const kind=String(attack.kind||'pounce').toUpperCase();
     ctx.save();ctx.lineCap='round';ctx.strokeStyle=age<0?'#f5b899':'#f3d4be';ctx.lineWidth=comfort.reducedFlashes?2:3;
     if(age<0){
-      if(showWarning)drawWarning(ctx,{x:attack.tigerX,y:attack.tigerY},attack,now,comfort,{canRoll:true,view:comfort.view});
+      if(showWarning)drawWarning(ctx,{x:attack.tigerX,y:attack.tigerY},attack,now,comfort,{canRoll:true,countdown:comfort.countdown,uiScale:comfort.uiScale,view:comfort.view});
     }else{
       ctx.globalAlpha=Math.max(.15,1-age/480);ctx.translate(attack.x,attack.y-10);
       if(kind==='BITE'){

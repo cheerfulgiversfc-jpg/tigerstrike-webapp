@@ -564,7 +564,7 @@
       {
         key:"combat_buttons",
         title:"Combat Buttons",
-        text:"During combat, the buttons become your survival kit: Attack damages, Capture uses tranquilizers, Med restores HP, Armor/Shield protects, Weapon arrows switch weapons, and Roll dodges danger.",
+        text:"During combat, the buttons become your survival kit: Attack damages, Capture uses tranquilizers, Med restores HP, Armor/Shield protects, Weapon arrows switch weapons, and Roll dodges danger. In Solo Story, read the named attack countdown, then roll in its final 0.5 seconds when it says Roll now. One roll stays engaged; two distinct rolls within three seconds disengage.",
         hint:"Find the combat buttons, then tap Next.",
         arrow:"atkBtn",
         canNext: () => {

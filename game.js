@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5306";
+const TS_BUILD = "5307";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -18091,6 +18091,7 @@ function buildPersistedState(){
 
 let __lastSave = 0;
 let __lastHudRender = 0;
+let __lastAttackWarningRender = 0;
 let __lastAutosave = 0;
 let __savePending = false;
 const __frameTaskGate = Object.create(null);
@@ -39374,6 +39375,7 @@ function saveResumeTransitionBoundary(reason="transition", opts={}){
   const r = String(reason || "transition");
   const preserveWorldMap = !!opts.preserveWorldMap;
   S.target = null;
+  S._soloTigerHitUntil=0;
   S.inBattle = false;
   S.activeTigerId = null;
   S.lockedTigerId = null;
@@ -39401,6 +39403,7 @@ function saveResumeTransitionBoundary(reason="transition", opts={}){
 }
 function hardResetMissionRuntimeState(reason="mission-runtime-reset"){
   if(!S || typeof S !== "object") return;
+  S._soloTigerHitUntil=0;
   const now = Date.now();
   S.target = null;
   S.inBattle = false;
@@ -48262,9 +48265,11 @@ function startTigerFieldPounce(t, target, targetKind, now=Date.now()){
   if(Number(t._livingGlobalAttackSlot || 0) >= livingBalance.maxCoordinatedAttackers) return false;
   const d = dist(t.x, t.y, target.x, target.y);
   if(d > (targetKind === "player" ? 142 : 128)) return false;
+  if(targetKind==='player'&&typeof soloTigerAttackSlotAvailable==='function'&&!soloTigerAttackSlotAvailable(t,now))return false;
   t._fieldPounceTargetKind = targetKind;
   t._fieldPounceTargetId = targetKind === "civilian" ? target.id : 0;
-  const telegraphMs = TIGER_FIELD_POUNCE_TELEGRAPH_MS * livingBalance.warningMsMul;
+  const priorTelegraph=TIGER_FIELD_POUNCE_TELEGRAPH_MS * livingBalance.warningMsMul;
+  const telegraphMs=targetKind==='player'&&typeof soloTigerAttackWarningMs==='function'?Math.max(priorTelegraph,soloTigerAttackWarningMs('pounce',priorTelegraph)):priorTelegraph;
   t._fieldPounceResolveAt = now + telegraphMs;
   t._fieldPounceCooldownUntil = now + (TIGER_FIELD_POUNCE_COOLDOWN_MS + rand(300, 1500)) * livingBalance.pounceCooldownMul;
   t.attackTelegraphStart = now;
@@ -48301,6 +48306,7 @@ function resolveTigerFieldPounce(t, now=Date.now()){
       setTigerIntent(t, "Missed", 640);
       return;
     }
+    if(typeof soloTigerHitAllowed==='function'&&!soloTigerHitAllowed(now))return;
     const dmg = missionShelterDamage(tigerFieldPounceDamage(t, "player"),S.me,t);
     applyCombatKnockback(S.me, t.x, t.y, isBossTiger(t) ? 34 : 24, 16);
     triggerCombatInteraction("player_hit", { tiger:t, target:S.me, x:S.me.x, y:S.me.y - 8, label:"AMBUSH", heavy:isBossTiger(t) || t.type === "Alpha", damage:dmg });
@@ -49622,6 +49628,7 @@ function startCombat(){
   if(!t) return interactionFeedback("Move closer to the locked tiger and tap it again.", { warn:true });
   transitionCleanupSweep("battle-start");
   clearTransientCombatVisuals();
+  if(window.TigerEngagement?.beginnerSolo(S))for(const other of S.tigers||[]){if(other._fieldPounceTargetKind==='player'){other._fieldPounceResolveAt=0;other._fieldPounceTargetKind='';other.pounceWindupUntil=0;other.attackTelegraphUntil=0;}}
   S.inBattle = true;
   S.activeTigerId = t.id;
   S.lockedTigerId = t.id;
@@ -49764,7 +49771,8 @@ function drawObjectiveHighlight(now=Date.now()){
     const until=Number(tiger._fieldPounceResolveAt||0);
     if(until>now){
       const target=fieldPounceTarget(tiger);
-      if(target)window.TigerEncounters?.drawWarning(ctx,tiger,{x:target.x,y:target.y,startedAt:tiger.attackTelegraphStart,resolveAt:until},now,{view:{...cameraOffsetSnapshot(S),w:cv.width,h:cv.height}});
+      if(target&&tiger._fieldPounceTargetKind!=='player')window.TigerEncounters?.drawWarning(ctx,tiger,{x:target.x,y:target.y,startedAt:tiger.attackTelegraphStart,resolveAt:until},now,{view:{...cameraOffsetSnapshot(S),w:cv.width,h:cv.height}});
+      if(target&&tiger._fieldPounceTargetKind==='player')window.TigerCombatReactions?.drawWarning(ctx,tiger,{kind:'pounce',x:target.x,y:target.y,startedAt:tiger.attackTelegraphStart,resolveAt:until},now,combatComfortSettings(),{canRoll:true,countdown:true,uiScale:cv.width/Math.max(1,cv.getBoundingClientRect().width),view:{...cameraOffsetSnapshot(S),w:cv.width,h:cv.height}});
     }
     if(now<Number(tiger.rubberSlowUntil||0)){
       ctx.save();ctx.fillStyle='#bae6fd';ctx.font='900 11px system-ui';ctx.textAlign='center';ctx.fillText('RUBBER • SLOWED',tiger.x,tiger.y-75);ctx.restore();
@@ -50531,6 +50539,13 @@ function playerAction(action){
   }
 }
 
+function soloTigerAttackWarningMs(kind, fallback){
+  return window.TigerEngagement?.warningMs(S.mode,S.storyLevel,kind,fallback)??fallback;
+}
+function soloTigerAttackSlotAvailable(t,now){
+  return window.TigerEngagement?.attackSlotAvailable(S,t?.id,now)!==false;
+}
+function soloTigerHitAllowed(now){return window.TigerEngagement?.allowTigerHit(S,now)!==false;}
 function tigerTurn(t, softened=false, opts={}){
   if(!t.alive) return;
   const now = Date.now();
@@ -50539,7 +50554,9 @@ function tigerTurn(t, softened=false, opts={}){
     if(!S.inBattle || t._battleAttack || t.holdUntil > now) return 0;
     const kind=opts.kind||'strike';
     const visualKind=kind==='strike'?((t._strikeSequence=Number(t._strikeSequence||0)+1)%2?'claw':'bite'):kind;
-    const windup=kind==='charge'?700:kind==='pounce'?650:560;
+    if(typeof soloTigerAttackSlotAvailable==='function'&&!soloTigerAttackSlotAvailable(t,now))return 0;
+    const fallback=kind==='charge'?700:kind==='pounce'?650:560;
+    const windup=typeof soloTigerAttackWarningMs==='function'?soloTigerAttackWarningMs(kind,fallback):fallback;
     t._battleAttack={startedAt:now,resolveAt:now+windup,kind:visualKind,combatKind:kind,x:S.me.x,y:S.me.y,tigerX:t.x,tigerY:t.y,softened,damageMul:opts.dmgMul??1,maxRange:opts.maxRange??120};
     t.attackTelegraphStart=now;t.attackTelegraphUntil=now+windup;t.attackTelegraphKind=visualKind;
     setBattleMsg(`${visualKind.toUpperCase()} incoming—time one roll to dodge; two rolls within 3 seconds disengage.`);
@@ -50587,6 +50604,7 @@ function tigerTurn(t, softened=false, opts={}){
     return 0;
   }
 
+  if(typeof soloTigerHitAllowed==='function'&&!soloTigerHitAllowed(now))return 0;
   const diff=carcassDifficulty();
   const persona = tigerPersonalityProfile(t);
 
@@ -52552,7 +52570,7 @@ function renderFirstHuntCoach(target=null){
   }else if(S.inBattle){
     step = 4;
     title = "Weaken the tiger";
-    hint = "Use Rubber to weaken without killing. Roll when an attack is warned; Med heals and Armor restores protection.";
+    hint = "Use Rubber to weaken without killing. Watch the countdown and roll during its final 0.5 seconds; Med heals and Armor restores protection.";
   }else if(!state.moved){
     step = 1;
   }else if(!state.rescued){
@@ -52588,14 +52606,21 @@ function renderFieldAlert(target=null){
   if(!alert) return;
   let text = "";
   let kind = "";
+  let timedWarning=false;
   if(!(S.paused || S.gameOver || S.missionEnded)){
+    const now=Date.now(),focus=target||activeTiger();
+    const field=(S.tigers||[]).find(t=>t?.alive&&t._fieldPounceTargetKind==='player'&&Number(t._fieldPounceResolveAt)>now);
+    const attack=focus?._battleAttack|| (field?{kind:'pounce',x:S.me.x,y:S.me.y,startedAt:field.attackTelegraphStart,resolveAt:field._fieldPounceResolveAt}:null);
+    const warning=window.TigerCombatReactions?.warningState(attack,now,{canRoll:true,countdown:true});
     const captureReady = !!(target && target.alive && !target.lethalWounded && target.hp <= captureWindowHp(target) && target.hp >= captureWindowMinHp(target));
     const urgentBattle = S.inBattle && /incoming|pounce|charge|strike|attack|roll|shield/i.test(String(S.battleMsg || ""));
-    if(S.inBattle && captureReady){
+    if(warning){
+      text=warning.label;kind='danger';timedWarning=true;
+    }else if(S.inBattle && captureReady){
       text = "CAPTURE WINDOW OPEN — TAP CAPTURE";
       kind = "capture";
     }else if(urgentBattle){
-      text = "TIGER STRIKE INCOMING — ROLL OR USE ARMOR";
+      text = "TIGER ENGAGED — WATCH FOR ATTACK WARNINGS";
       kind = "danger";
     }else if(S.dangerCivId){
       text = "CIVILIAN UNDER ATTACK — INTERCEPT";
@@ -52607,7 +52632,8 @@ function renderFieldAlert(target=null){
       text = `TIGER #${target.id} LOCKED — TAP TO ENGAGE`;
     }
   }
-  alert.innerText = text;
+  if(alert.dataset)alert.dataset.warningActive=timedWarning?'1':'0';
+  if(alert.innerText!==text)alert.innerText = text;
   alert.className = `fieldAlert${text ? " active" : ""}${kind ? ` ${kind}` : ""}`;
 }
 
@@ -53216,6 +53242,11 @@ function renderHUD(){
 
 function maybeRenderHUD(force=false){
   const now = performance.now ? performance.now() : Date.now();
+  // The combat countdown must not inherit the 0.3–1s full-HUD throttle.
+  const alert=document.getElementById('fieldAlert');
+  if(S.mode==='Story'&&(S.inBattle||Date.now()<Number(S._fieldPounceThreatUntil||0)||alert?.dataset?.warningActive==='1')&&(force||now-__lastAttackWarningRender>=80)){
+    __lastAttackWarningRender=now;renderFieldAlert(activeTiger()||lockedTiger());
+  }
   const loadScore = frameActiveEntityLoadScore();
   const lagTier = frameLagTier();
   const mobile = isMobileViewport();
@@ -62884,14 +62915,14 @@ function drawEntities(){
   drawSafe('drawSharedWeaponImpacts',()=>soloCombatPresentation()?.draw(ctx,Date.now(),combatComfortSettings()));
   drawSafe('drawWildlifeTranqEffects',()=>{if(S.mode!=='Survival'&&window.TigerEliteArmory?.appearance().weapon==='wildlife_tranq'){wildlifeTranqPresentation()?.draw(ctx,Date.now(),combatComfortSettings());const target=S.inBattle?activeTiger():null;if(target?.alive)window.TigerWildlifeTranq.drawFeedback(ctx,target,fieldCaptureStatus(target));}});
   drawSafe('drawTigerStrike',()=>{
-    const comfort={...combatComfortSettings(),view:{...cameraOffsetSnapshot(S),w:cv.width,h:cv.height}};
+    const comfort={...combatComfortSettings(),countdown:true,uiScale:cv.width/Math.max(1,cv.getBoundingClientRect().width),view:{...cameraOffsetSnapshot(S),w:cv.width,h:cv.height}};
     for(const t of S.tigers||[]){if(!t.alive)continue;window.TigerCombatReactions?.drawStrike(ctx,t._battleAttack||t._lastBattleAttack,Date.now(),comfort);}
   });
   drawSafe('drawCombatTarget',()=>{
     const target=S.inBattle?activeTiger():tigerById(S.lockedTigerId);
     if(target?.alive&&!S.paused&&!baseHqActive())window.TigerCombatInterface?.drawAim(ctx,S.me,target,{range:equippedWeaponRange(),mode:selectedAmmoModeForWeapon(getWeapon(preferredAttackWeaponId())||equippedWeapon())});
     if(target?.alive)window.TigerCombatReactions?.drawTarget(ctx,target,fieldCaptureStatus(target),{
-      uiScale:cv.width/Math.max(1,cv.getBoundingClientRect().width),inRange:dist(S.me.x,S.me.y,target.x,target.y)<=equippedWeaponRange(),radius:isBossTiger(target)?52:38,view:{...cameraOffsetSnapshot(S),w:cv.width,h:cv.height}
+      hideLabel:Date.now()<Number(target._battleAttack?.resolveAt||target._fieldPounceResolveAt||0),uiScale:cv.width/Math.max(1,cv.getBoundingClientRect().width),inRange:dist(S.me.x,S.me.y,target.x,target.y)<=equippedWeaponRange(),radius:isBossTiger(target)?52:38,view:{...cameraOffsetSnapshot(S),w:cv.width,h:cv.height}
     });
   });
   drawSafe('drawSharedActionMoments',()=>soloCombatReactions()?.draw(ctx,Date.now(),combatComfortSettings(),{...cameraOffsetSnapshot(S),w:cv.width,h:cv.height}));
