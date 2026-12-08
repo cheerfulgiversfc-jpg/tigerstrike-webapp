@@ -48,7 +48,7 @@ test("Alpha and armored threats cannot appear in the opening waves", () => {
     assert(!["Alpha","Berserker"].includes(balanceContext.survivalTigerTypeForWave(4, roll, 0)));
   }
   assert.equal(balanceContext.survivalTigerTypeForWave(5, 0.2, 0), "Alpha");
-  assert(game.includes('disableMutation:S.mode==="Survival" && Math.max(1, Number(S.survivalWave || 1)) < 5'));
+  assert(game.includes('S.mode==="Survival" && Math.max(1, Number(S.survivalWave || 1)) < 5'));
 });
 
 test("every cleared wave guarantees money and one useful supply", () => {
@@ -92,7 +92,7 @@ test("Survival remains lethal-only with no capture shortcut", () => {
 });
 
 test("V11.4 cache bust reaches Telegram clients", () => {
-  assert(game.includes('const TS_BUILD = "5307"'));
+  assert(game.includes('const TS_BUILD = "5308"'));
   assert(html.includes("V13.0"));
-  assert(html.includes("game.js?v=5307-solo-warnings"));
+  assert(html.includes("game.js?v=5308-action-modes"));
 });

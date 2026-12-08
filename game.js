@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5307";
+const TS_BUILD = "5308";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -10766,7 +10766,7 @@ function arcadeCampaignMission(level){
   if(civMatch) cfg.civilians = clamp(parseInt(civMatch[1], 10) || cfg.civilians, 0, 14);
 
   const tigerNums = [...objective.matchAll(/(\d+)\s+tigers?/ig)].map((m)=>parseInt(m[1], 10)).filter(Number.isFinite);
-  if(tigerNums.length) cfg.tigers = clamp(Math.max(cfg.tigers, ...tigerNums), 1, 18);
+  if(tigerNums.length){cfg.tigers = clamp(Math.max(...tigerNums), 1, 18);cfg.tigersExact=true;}
 
   const capMatch = objective.match(/capture\s+(\d+)\s+tigers?/i);
   if(capMatch) cfg.captureRequired = clamp(parseInt(capMatch[1], 10) || 0, 0, 12);
@@ -10987,12 +10987,11 @@ function arcadeObjectiveProgressText(cfg){
   return bits.length ? ` • ${bits.join(" • ")}` : "";
 }
 
+function arcadeClockRunning(){return !S.paused&&!S.gameOver&&!S.missionEnded&&!document.hidden&&!startupLoadingGuardActive()&&!baseHqActive();}
 function arcadeMissionTimeLeftSec(){
-  const limit = Math.max(0, Math.floor(Number(S.arcadeMissionLimitSec || 0)));
-  const startAt = Math.max(0, Math.floor(Number(S.arcadeMissionStartAt || 0)));
-  if(limit <= 0 || startAt <= 0) return 0;
-  const elapsed = Math.floor((Date.now() - startAt) / 1000);
-  return Math.max(0, limit - Math.max(0, elapsed));
+  if(S.mode==='Arcade'&&window.TigerActionModes){const clock=window.TigerActionModes.arcadeClock(S,Date.now(),arcadeClockRunning());return clock?.remaining||0;}
+  const limit=Math.max(0,Number(S.arcadeMissionLimitSec)||0),start=Number(S.arcadeMissionStartAt)||0;
+  return start>0?Math.max(0,limit-Math.floor((Date.now()-start)/1000)):0;
 }
 
 function arcadeComboMultiplier(){
@@ -11001,15 +11000,8 @@ function arcadeComboMultiplier(){
 }
 
 function arcadeMissionMedal(){
-  const limit = Math.max(1, Math.floor(Number(S.arcadeMissionLimitSec || 1)));
-  const left = arcadeMissionTimeLeftSec();
-  const ratio = left / limit;
-  const peak = Math.max(0, Math.floor(Number(S.arcadeComboPeak || 0)));
-
-  if(ratio >= 0.52 && peak >= 8) return "Platinum";
-  if(ratio >= 0.34 && peak >= 5) return "Gold";
-  if(ratio >= 0.18 && peak >= 3) return "Silver";
-  return "Bronze";
+  const mission=activeArcadeMission(S),left=arcadeMissionTimeLeftSec(),limit=Math.max(1,Number(S.arcadeMissionLimitSec)||1),peak=Math.max(0,Number(S.arcadeComboPeak)||0);
+  return window.TigerActionModes?.medal(mission,left,limit,peak)||'Bronze';
 }
 
 const STORY_CAMPAIGN_CHAPTERS = [
@@ -15176,6 +15168,7 @@ function resetModeProgressToFreshStart(mode, state = S){
     state.survivalPendingWave = 0;
     state.survivalSupplyClaimed = false;
     state.survivalSupplyChoice = "";
+    state.survivalFieldRun=null;state.survivalUpgradePauseAt=0;
   }
 
   if(state.modeWallets && typeof state.modeWallets === "object"){
@@ -28543,6 +28536,7 @@ function openAbout(){
 function closeAbout(){ document.getElementById("aboutOverlay").style.display="none"; setPaused(false,null); }
 
 function setPaused(on, reason=null){
+  if(S.mode==='Arcade')window.TigerActionModes?.arcadeClock(S,Date.now(),!on&&!S.gameOver&&!S.missionEnded&&!document.hidden&&!startupLoadingGuardActive()&&!baseHqActive());
   if(S._debriefClock && window.TigerMissionDebrief)S._debriefClock=window.TigerMissionDebrief.clock(S._debriefClock,Date.now(),!on&&!S.missionEnded&&!S.gameOver&&!document.hidden);
   S.paused=on; S.pauseReason=reason;
   if(on) closeSquadCommandWheel();
@@ -39438,6 +39432,7 @@ function hardResetMissionRuntimeState(reason="mission-runtime-reset"){
   S._pressTick = 0;
   S._pressure = 0;
   S.survivalBreakActive = false;
+  S.survivalUpgradePauseAt = 0;
   S.survivalBreakUntil = 0;
   S.survivalPendingWave = 0;
   S.survivalSupplyClaimed = false;
@@ -41591,7 +41586,7 @@ function comboTick(){
 function arcadeModeTick(){
   if(window.__TUTORIAL_MODE__) return;
   if(S.mode!=="Arcade") return;
-  if(S.gameOver || S.missionEnded) return;
+  if(S.gameOver || S.missionEnded || S.paused || document.hidden || startupLoadingGuardActive()) return;
   const limit = Math.max(0, Math.floor(Number(S.arcadeMissionLimitSec || 0)));
   const started = Math.max(0, Math.floor(Number(S.arcadeMissionStartAt || 0)));
   if(limit <= 0 || started <= 0) return;
@@ -42227,6 +42222,8 @@ function survivalTigerTypeForWave(wave=S.survivalWave, roll=Math.random(), index
 function pickTigerType(){
   const r=Math.random();
 
+  if(S.mode==='Arcade'&&Number(S.arcadeLevel||1)<=3)return survivalTigerTypeForWave(Math.min(3,Number(S.arcadeLevel)||1),r,1);
+
   if(S.mode==="Survival"){
     return survivalTigerTypeForWave(S.survivalWave, r, 1);
   }
@@ -42383,6 +42380,7 @@ function pickTigerSpawnAwayFromEscort(seedX, seedY, opts={}){
     if(!pt) continue;
     const invalid = tigerSpawnTooCloseToEscort(pt.x, pt.y, opts);
     const meDist = dist(pt.x, pt.y, S.me.x, S.me.y);
+    if(Number(opts.maxPlayerDist)>0 && meDist>Number(opts.maxPlayerDist))continue;
     let nearestCiv = Infinity;
     if(S.mode !== "Survival"){
       for(const c of (S.civilians || [])){
@@ -42596,12 +42594,16 @@ function spawnTigers(){
     const radius = (targetPackSize <= 2 ? 54 : 66) + ((slot % 2) * 18);
     const initialVx = (Math.random()<0.5?-1:1)*def.spd*0.55;
     const initialVy = (Math.random()<0.5?-1:1)*def.spd*0.50;
+    const survivalAngle=i*Math.PI*2/Math.max(1,count),survivalRadius=300+(i%3)*55;
+    const waveAnchor=S.mode==='Survival'?{x:S.me.x+Math.cos(survivalAngle)*survivalRadius,y:S.me.y+Math.sin(survivalAngle)*survivalRadius}:null;
     const tigerSpawn = pickTigerSpawnAwayFromEscort(
-      clamp(Math.round(pack.x + Math.cos(theta) * radius + rand(-18,18)), 160, worldW - 110),
-      clamp(Math.round(pack.y + Math.sin(theta) * radius + rand(-18,18)), 110, worldH - 110),
+      clamp(Math.round(waveAnchor?.x??(pack.x + Math.cos(theta) * radius + rand(-18,18))), 160, worldW - 110),
+      clamp(Math.round(waveAnchor?.y??(pack.y + Math.sin(theta) * radius + rand(-18,18))), 110, worldH - 110),
       {
-        preferX: pack.x,
-        preferY: pack.y,
+        preferX: waveAnchor?.x??pack.x,
+        preferY: waveAnchor?.y??pack.y,
+        minPlayerDist:S.mode==='Survival'?240:undefined,
+        maxPlayerDist:S.mode==='Survival'?650:undefined,
         minTigerDist: 84,
         anchorTight: true
       }
@@ -42684,7 +42686,7 @@ function spawnTigers(){
     applyCinematicBossHuntTigerTraits(tigerObj);
     assignEliteTigerMutation(tigerObj, {
       mutationChanceBonus:(storyBoss && i < storyBossCount) ? 0.10 : 0,
-      disableMutation:S.mode==="Survival" && Math.max(1, Number(S.survivalWave || 1)) < 5
+      disableMutation:(S.mode==='Arcade'&&Number(S.arcadeLevel||1)<=3)||(S.mode==="Survival" && Math.max(1, Number(S.survivalWave || 1)) < 5)
     });
     S.tigers.push(tigerObj);
     tigerPackOnSpawn(tigerObj);
@@ -42735,6 +42737,7 @@ function applyTigerPackSpacing(state=S, opts={}){
 }
 
 function spawnRogueTiger(options={}){
+  if(S.mode==="Survival"&&(S.survivalBreakActive||Number(S.survivalWave||1)<5))return null;
   if(!Array.isArray(S.tigers)) S.tigers = [];
 
   const ignoreDirectorBudget = !!options.ignoreDirectorBudget;
@@ -42867,7 +42870,7 @@ function spawnRogueTiger(options={}){
   tiger.drawDir = tiger.vx >= 0 ? 1 : -1;
   assignEliteTigerMutation(tiger, {
     mutationChanceBonus:forcedType === "Alpha" ? 0.08 : 0,
-    disableMutation:S.mode==="Survival" && Math.max(1, Number(S.survivalWave || 1)) < 5
+    disableMutation:(S.mode==='Arcade'&&Number(S.arcadeLevel||1)<=3)||(S.mode==="Survival" && Math.max(1, Number(S.survivalWave || 1)) < 5)
   });
 
   S.tigers.push(tiger);
@@ -43090,6 +43093,7 @@ function deploy(opts={}){
   S._pressure = 0;
   S._pressTick = 0;
   S.survivalBreakActive = false;
+  S.survivalUpgradePauseAt = 0;
   S.survivalBreakUntil = 0;
   S.survivalPendingWave = 0;
   S.survivalSupplyClaimed = false;
@@ -43217,8 +43221,9 @@ function deploy(opts={}){
     if(mission.boss) timeLimitSec += mission.bossTwin ? 24 : 18;
     if(mission.finalBoss) timeLimitSec += 30;
     if(raidModeActive(S)) timeLimitSec += 20;
-    S.arcadeMissionLimitSec = clamp(Math.round(timeLimitSec), 90, 240);
+    S.arcadeMissionLimitSec = window.TigerActionModes?.routeBudget(mission,S,timeLimitSec)||clamp(Math.round(timeLimitSec),90,240);
     S.arcadeMissionStartAt = Date.now();
+    window.TigerActionModes?.resetArcadeClock(S,Date.now());
     if(mission.weeklySeed){
       S.arcadeWeeklyRunStartedAt = S.arcadeMissionStartAt;
       S.arcadeWeeklyRunId = `${mission.weeklySeedKey || weeklyChallengeWeekKey()}:${S.arcadeMissionStartAt}`;
@@ -44402,6 +44407,7 @@ function keyboardMoveTick(){
     S._sprintTicks--;
   }
   speed *= motionMul;
+  speed *= window.TigerActionModes?.multiplier(S,'speed')||1;
   speed *= waterSpeedMul("soldier", S.me.x, S.me.y, 12);
   speed *= dynamicWeather2Mods().playerSpeedMul * dynamicWeather2LocalMoveMul("soldier", S.me.x, S.me.y);
   speed *= liveOpsMissionModifierValue("playerSpeedMul", 1, S);
@@ -44458,6 +44464,7 @@ function movePlayer(){
   let sprinting = false;
   if(S._sprintTicks && S._sprintTicks>0){ speed=PLAYER_SPRINT_SPEED; sprinting = true; S._sprintTicks--; }
   speed *= motionMul;
+  speed *= window.TigerActionModes?.multiplier(S,'speed')||1;
   speed *= waterSpeedMul("soldier", S.me.x, S.me.y, 12);
   speed *= dynamicWeather2Mods().playerSpeedMul * dynamicWeather2LocalMoveMul("soldier", S.me.x, S.me.y);
   speed *= liveOpsMissionModifierValue("playerSpeedMul", 1, S);
@@ -47818,6 +47825,7 @@ function renderSurvivalSupplyBreak(){
   }else if(seconds > 3){
     __lastSurvivalCountdownSecond = seconds;
   }
+  window.TigerActionModes?.renderUpgrade(document.getElementById('survivalFieldUpgradePanel'),S,claimSurvivalFieldUpgrade);
   if(preview) preview.innerText = `Next: ${survivalTigerCountForWave(nextWave)} tigers • Danger ${survivalDangerLabelForWave(nextWave)} • ${survivalTigerBaseHpForWave(nextWave)} base HP`;
   if(status) status.innerText = S.survivalSupplyClaimed
     ? `Selected: ${survivalSupplyLabel(S.survivalSupplyChoice, clearedWave)}. You may visit the Shop while the timer is frozen.`
@@ -47835,6 +47843,7 @@ function renderSurvivalSupplyBreak(){
 }
 function openSurvivalBreakShop(){
   if(S.mode !== "Survival" || !S.survivalBreakActive) return toast("The Survival Shop is available during wave preparation.");
+  settleSurvivalUpgradePause();
   __survivalBreakShopRemainingMs = Math.max(1000, Number(S.survivalBreakUntil || 0) - Date.now());
   __returnToSurvivalBreakAfterShop = true;
   const overlay = document.getElementById("survivalSupplyOverlay");
@@ -47846,6 +47855,8 @@ function beginSurvivalWaveBreak(){
   if(S.mode !== "Survival" || S.survivalBreakActive || S.gameOver || S.missionEnded) return false;
   const clearedWave = Math.max(1, Math.floor(Number(S.survivalWave || 1)));
   const defenseReward = grantSettlementDefenseReward();
+  const fieldReward=window.TigerActionModes?.awardWave(S,clearedWave);
+  if(fieldReward?.fresh&&fieldReward.heal>0)S.hp=clamp(Number(S.hp||0)+fieldReward.heal,0,100);
   if(Math.floor(Number(S.survivalRewardedWave || 0)) < clearedWave){
     const cash = survivalWaveCashReward(clearedWave);
     S.funds += cash;
@@ -47870,6 +47881,8 @@ function beginSurvivalWaveBreak(){
 }
 function startNextSurvivalWave(){
   if(S.mode !== "Survival" || !S.survivalBreakActive || S.gameOver || S.missionEnded) return false;
+  if((window.TigerActionModes?.available(S)||0)>0)return false;
+  settleSurvivalUpgradePause();
   if(!S.survivalSupplyClaimed) claimSurvivalWaveSupply("ammo", { silent:true });
   const nextWave = Math.max(
     Math.floor(Number(S.survivalWave || 1)) + 1,
@@ -47877,6 +47890,7 @@ function startNextSurvivalWave(){
   );
   S.survivalWave = nextWave;
   S.survivalBreakActive = false;
+  S.survivalUpgradePauseAt = 0;
   S.survivalBreakUntil = 0;
   S.survivalPendingWave = 0;
   const chosenSupply = S.survivalSupplyChoice;
@@ -47902,10 +47916,24 @@ function startNextSurvivalWave(){
   save(true);
   return true;
 }
+function settleSurvivalUpgradePause(){
+  if(S.survivalUpgradePauseAt){S.survivalBreakUntil+=Math.max(0,Date.now()-S.survivalUpgradePauseAt);S.survivalUpgradePauseAt=0;}
+}
+function claimSurvivalFieldUpgrade(id){
+  if(S.mode!=='Survival'||!S.survivalBreakActive)return false;
+  settleSurvivalUpgradePause();
+  if(!window.TigerActionModes?.chooseUpgrade(S,id))return false;
+  renderSurvivalSupplyBreak();save(true);return true;
+}
 function survivalPreparationTick(){
   if(S.mode !== "Survival" || !S.survivalBreakActive) return;
   if(S.gameOver || S.missionEnded) return;
   if(__returnToSurvivalBreakAfterShop || document.getElementById("shopOverlay")?.style.display === "flex") return;
+  if((window.TigerActionModes?.available(S)||0)>0){
+    if(!S.survivalUpgradePauseAt)S.survivalUpgradePauseAt=Date.now();
+    const elapsed=Math.max(0,Date.now()-S.survivalUpgradePauseAt);S.survivalBreakUntil+=elapsed;S.survivalUpgradePauseAt=Date.now();renderSurvivalSupplyBreak();return;
+  }
+  settleSurvivalUpgradePause();
   renderSurvivalSupplyBreak();
   if(Date.now() >= Number(S.survivalBreakUntil || 0)) startNextSurvivalWave();
 }
@@ -47941,9 +47969,8 @@ function survivalPressureTick(){
   S._pressTick=(S._pressTick||0)+1;
   if(S._pressTick>=20){
     S._pressTick=0;
-    const dmg=Math.min(8, Math.round((S._pressure||0)));
+    // Proximity is pressure information, not an invisible extra tiger attack.
     S._pressure=0;
-    if(dmg>0) applyPlayerDamage(missionShelterDamage(dmg,S.me,null),true);
   }
 }
 
@@ -50426,6 +50453,7 @@ function playerAction(action){
     let dmg=rand(build.dmg[0],build.dmg[1]);
     dmg *= perkDamageMul();
     dmg *= arcadeBuildcraftMul("damageOutMul", 1);
+    dmg *= window.TigerActionModes?.multiplier(S,'damage')||1;
     dmg *= dynamicWeather2Mods().playerDamageMul;
     dmg *= liveOpsMissionModifierValue("playerDamageMul", 1, S);
     const crit=Math.random()<(eff.crit + perkCritBonus() + arcadeBuildcraftCritBonus() + build.critBonus);
@@ -50540,7 +50568,9 @@ function playerAction(action){
 }
 
 function soloTigerAttackWarningMs(kind, fallback){
-  return window.TigerEngagement?.warningMs(S.mode,S.storyLevel,kind,fallback)??fallback;
+  const level=S.mode==='Arcade'?S.arcadeLevel:S.mode==='Survival'?(Number(S.survivalWave||1)<=3?1:Number(S.survivalWave||1)<=9?11:31):S.storyLevel;
+  const mode=['Arcade','Survival'].includes(S.mode)?'Story':S.mode;
+  return window.TigerEngagement?.warningMs(mode,level,kind,fallback)??fallback;
 }
 function soloTigerAttackSlotAvailable(t,now){
   return window.TigerEngagement?.attackSlotAvailable(S,t?.id,now)!==false;
@@ -52023,6 +52053,7 @@ function checkMissionComplete(){
   const trapPlaceReady = !arcadeMission || (S.stats.trapsPlaced || 0) >= (arcadeMission.trapPlaceRequired || 0);
   const trapTriggerReady = !arcadeMission || (S.stats.trapsTriggered || 0) >= (arcadeMission.trapTriggerRequired || 0);
   const noKillReady = !arcadeMission || !arcadeMission.captureOnly || (S.stats.kills || 0) === 0;
+  if(arcadeMission&&!tAlive&&!trapTriggerReady&&!S.missionEnded)return gameOverChoice('No tigers remain to trigger the required traps. Retry and lure the required tigers into traps before clearing them.');
   const denRaidReady = !activeMission?.denRaid || tigerDenRaidObjectiveReady(S);
   const rivalObjectiveReady = !activeMission?.forceGovernmentResponse || !(S.rivalHunters || []).some((unit)=>unit?.alive);
   const mapTruthReady = !storyMission || missionMapTruthReady(S);
@@ -52042,7 +52073,7 @@ function checkMissionComplete(){
 
   if(arcadeMission?.captureOnly && (S.stats.kills||0) > 0 && !S._arcadeNoKillWarned){
     S._arcadeNoKillWarned = true;
-    toast("Mission rule failed: this mission requires captures only (no tiger kills).");
+    if(!S.missionEnded)return gameOverChoice("Capture-only rule broken. Retry this Arcade mission using Rubber rounds, then Capture. Your earlier mission unlocks remain.");
   }
 
   if(!tAlive && evacReady && captureReady && trapPlaceReady && trapTriggerReady && noKillReady && !denRaidReady){
@@ -52162,7 +52193,7 @@ function checkMissionComplete(){
         const missionClearSec = Math.max(
           1,
           Math.floor(
-            (Date.now() - Math.max(0, Number(S.arcadeWeeklyRunStartedAt || S.arcadeMissionStartAt || Date.now())))
+            (window.TigerActionModes?.arcadeClock(S,Date.now(),false)?.elapsedMs ?? (Date.now() - Math.max(0, Number(S.arcadeWeeklyRunStartedAt || S.arcadeMissionStartAt || Date.now()))))
             / 1000
           )
         );
@@ -52637,6 +52668,18 @@ function renderFieldAlert(target=null){
   alert.className = `fieldAlert${text ? " active" : ""}${kind ? ` ${kind}` : ""}`;
 }
 
+function renderActionModeStatus(){
+  const bar=document.getElementById('combatReadoutBar');if(!bar)return;
+  let panel=document.getElementById('actionModeStatus');if(!panel){panel=document.createElement('div');panel.id='actionModeStatus';panel.className='actionModeStatus';bar.appendChild(panel);}
+  panel.hidden=!['Arcade','Survival'].includes(S.mode);if(panel.hidden)return;
+  let text='';if(S.mode==='Arcade'){
+    const mission=activeArcadeMission(S),targets=window.TigerActionModes?.medalTargets(mission),clock=window.TigerActionModes?.arcadeClock(S,Date.now(),arcadeClockRunning());
+    text=`ARCADE • ${clock?.remaining||0}s • ${arcadeMissionMedal()} pace • Best chain ${S.arcadeComboPeak||0}/${targets?.Platinum||1} for Platinum • Rescue time +${clock?.bonusSec||0}s`;
+  }else{const run=window.TigerActionModes?.survivalRun(S),wave=Math.max(1,Number(S.survivalWave)||1),alive=(S.tigers||[]).filter(t=>t.alive).length;
+    text=`SURVIVAL • Wave ${wave} • ${alive} tigers remaining • Next Alpha: wave ${Math.ceil((wave+1)/5)*5} • Fire ${run?.ranks.assault||0}/3 · Speed ${run?.ranks.mobility||0}/3 · Recovery ${run?.ranks.recovery||0}/3`;
+  }
+  if(panel.textContent!==text)panel.textContent=text;
+}
 function renderHUD(){
   if(!window.__TUTORIAL_MODE__)window.TigerEliteArmory?.applyOwnership();
   try{
@@ -53144,7 +53187,7 @@ function renderHUD(){
       S.mode==="Arcade"
         ? (arcadeLeft <= 20 ? `Clock ${arcadeLeft}s` : `Combo x${Math.max(1, S.comboCount || 1)}`)
         : (S.mode==="Survival"
-          ? "Pressure High"
+          ? `Wave ${S.survivalWave||1} • ${survivalDangerLabelForWave(S.survivalWave)}`
           : (S._underAttack ? `Threat ${S._underAttack} attack` : "Threat Low"));
     mobileThreatChip.innerText = `${awarenessVisual.icon} ${awarenessVisual.label} • ${threatText} • ${directorPhaseLabel(directorPhase)} ${directorPressure}%`;
     mobileThreatChip.style.borderColor = awarenessVisual.color;
@@ -53188,6 +53231,7 @@ function renderHUD(){
   }
   renderFirstHuntCoach(t);
   renderFieldAlert(t);
+  renderActionModeStatus();
   renderPlayerExperience();
 
     const takeoverBtn = document.getElementById("escortTakeoverBtn");
@@ -53244,7 +53288,7 @@ function maybeRenderHUD(force=false){
   const now = performance.now ? performance.now() : Date.now();
   // The combat countdown must not inherit the 0.3–1s full-HUD throttle.
   const alert=document.getElementById('fieldAlert');
-  if(S.mode==='Story'&&(S.inBattle||Date.now()<Number(S._fieldPounceThreatUntil||0)||alert?.dataset?.warningActive==='1')&&(force||now-__lastAttackWarningRender>=80)){
+  if(['Story','Arcade','Survival'].includes(S.mode)&&(S.inBattle||Date.now()<Number(S._fieldPounceThreatUntil||0)||alert?.dataset?.warningActive==='1')&&(force||now-__lastAttackWarningRender>=80)){
     __lastAttackWarningRender=now;renderFieldAlert(activeTiger()||lockedTiger());
   }
   const loadScore = frameActiveEntityLoadScore();
@@ -65987,3 +66031,5 @@ function openRescueEventBoard(){
   const paused=S.paused,reason=S.pauseReason;let launching=false;resetTouchStick();setPaused(true,'rescue-event');
   return window.TigerRescueEventBoard.open({play:async mode=>{launching=true;try{await window.TigerLiveSquad.startRescueEvent(mode);}catch(e){launching=false;throw e;}},onClose:()=>{if(!launching)setPaused(paused,reason);}});
 }
+
+document.addEventListener("visibilitychange",()=>{if(S.mode==='Arcade')window.TigerActionModes?.arcadeClock(S,Date.now(),arcadeClockRunning());});
