@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5309";
+const TS_BUILD = "5310";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -54245,22 +54245,19 @@ function drawSharedStoryDistrictFoundation(w, h, heavy=false, view={x:0,y:0,w,h}
   terrain.addColorStop(1, "#204b35");
   ctx.fillStyle = terrain;
   ctx.fillRect(0, 0, w, h);
-  ctx.fillStyle = "rgba(91,139,81,.07)";
-  for(let y=Math.max(0,Math.floor(view.y/82)*82), row=Math.floor(Math.max(0,view.y)/82); y<Math.min(h,view.y+view.h+82); y+=82, row++){
-    for(let x=Math.max(0,Math.floor(view.x/100)*100); x<Math.min(w,view.x+view.w+100); x+=100){
-      ctx.fillRect(x + ((row % 2) * 24), y, 76, 58);
-    }
-  }
-  globalThis.TigerStrikeBattlefieldRenderer?.drawGroundTexture?.(ctx,view,{heavy});
+  const renderer=globalThis.TigerStrikeBattlefieldRenderer;
+  renderer?.drawGroundTexture(ctx,view,{heavy});
 
   for(let oy=Math.max(0,Math.floor((view.y-160)/1100)*1100); oy<Math.min(h,view.y+view.h+160); oy+=1100){
     for(let ox=Math.max(0,Math.floor((view.x-180)/1200)*1200); ox<Math.min(w,view.x+view.w+180); ox+=1200){
-      ctx.fillStyle = "#4b5563";
-      ctx.fillRect(ox, oy + 470, 1200, 132);
-      ctx.fillRect(ox + 540, oy, 132, 1100);
-      ctx.fillStyle = "#354052";
-      ctx.fillRect(ox, oy + 482, 1200, 108);
-      ctx.fillRect(ox + 552, oy, 108, 1100);
+      if(renderer?.drawTerrainPath){
+        const road={color:'#354052',edge:'#4b5563',edgeWidth:24,butt:true,heavy};
+        renderer.drawTerrainPath(ctx,[[ox,oy+536],[ox+1200,oy+536]],108,road);
+        renderer.drawTerrainPath(ctx,[[ox+606,oy],[ox+606,oy+1100]],108,road);
+      }else{
+        ctx.fillStyle='#4b5563';ctx.fillRect(ox,oy+470,1200,132);ctx.fillRect(ox+540,oy,132,1100);
+        ctx.fillStyle='#354052';ctx.fillRect(ox,oy+482,1200,108);ctx.fillRect(ox+552,oy,108,1100);
+      }
       // Keep real lane markings in the lightweight phone renderer too.
       ctx.strokeStyle = "rgba(250,204,21,.88)";
       ctx.lineWidth = heavy ? 4 : 5;
@@ -54884,7 +54881,7 @@ function drawMapScene(){
       const rot = zone.rot || 0;
 
       if(globalThis.TigerStrikeBattlefieldRenderer?.drawMapWater){
-        globalThis.TigerStrikeBattlefieldRenderer.drawMapWater(ctx,{x:zone.x,y:zone.y,rx,ry,rot},{view:{x:camSnap.x,y:camSnap.y,w:viewportW,h:viewportH},heavy:frameIsSlow()});
+        globalThis.TigerStrikeBattlefieldRenderer.drawMapWater(ctx,{...zone,rx,ry,rot},{view:{x:camSnap.x,y:camSnap.y,w:viewportW,h:viewportH},heavy:frameIsSlow()});
         continue;
       }
 

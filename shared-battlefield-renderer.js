@@ -5,7 +5,7 @@
 })(typeof globalThis!=="undefined"?globalThis:this,function(waterTerrain,chapterMaps,encounters,routes,fields,vehicleArt){
   "use strict";
 
-  const VERSION="18.1";
+  const VERSION="18.2";
   const TAU=Math.PI*2;
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,Number(value)||0));
 
@@ -545,26 +545,99 @@
     return value-Math.floor(value);
   }
 
-  // Shared map art only. These helpers never create terrain, collision or objectives.
+  function terrainDetailReduced(options){
+    return !!options.heavy||!!globalThis.TigerSmoothPlay?.policy().battery;
+  }
+
+  // Anchor each texture to a fixed world grid. The sampling rate can fall on
+  // slow frames without moving the remaining details along with the camera.
   function drawGroundTexture(ctx,view={},options={}){
-    if(globalThis.TigerSmoothPlay?.policy().battery)options={...options,heavy:true};
     const x=Number(view.x)||0,y=Number(view.y)||0,w=Math.max(1,Number(view.w)||1),h=Math.max(1,Number(view.h)||1);
-    const heavy=!!options.heavy,urban=/downtown|industrial/i.test(String(options.family||""));
-    const step=Math.max(heavy?96:56,Math.ceil(Math.sqrt(w*h/(heavy?100:220))/8)*8);
-    const x0=Math.floor(x/step)*step,y0=Math.floor(y/step)*step;
+    const heavy=terrainDetailReduced(options),urban=/downtown|industrial/i.test(String(options.family||""));
+    const patchSize=230;
+    const patchStride=Math.max(1,Math.ceil(Math.sqrt(w*h/(patchSize*patchSize*55))));
     ctx.save();
-    for(let py=y0;py<y+h+step;py+=step)for(let px=x0;px<x+w+step;px+=step){
-      const index=Math.floor(px/step)*173+Math.floor(py/step)*317;
-      const n=seeded(index,43),gx=px+n*step*.7,gy=py+seeded(index,71)*step*.7;
-      if(urban){
-        ctx.fillStyle=n>.5?"rgba(202,197,171,.12)":"rgba(2,12,18,.15)";ctx.fillRect(gx,gy,2+n*3,1);
-      }else{
-        ellipse(ctx,gx+3,gy+3,8+n*8,2+n*2,"rgba(12,39,26,.12)",-.3);
-        line(ctx,n>.5?"rgba(170,206,113,.26)":"rgba(59,119,67,.38)",.9,[[gx-3,gy+3],[gx-5,gy-3],[gx-6,gy-4]]);
-        line(ctx,"rgba(152,194,105,.24)",.9,[[gx,gy+3],[gx+1,gy-5],[gx+3,gy-7]]);
-        if(!heavy)line(ctx,"rgba(198,213,139,.19)",.7,[[gx+3,gy+3],[gx+6,gy-2]]);
+    for(let row=Math.floor((y-225)/patchSize);row<=Math.floor((y+h+225)/patchSize);row+=1){
+      if(row%patchStride)continue;
+      for(let col=Math.floor((x-270)/patchSize);col<=Math.floor((x+w+270)/patchSize);col+=1){
+        if(col%patchStride)continue;
+        const index=col*173+row*317,noise=seeded(index,27);
+        const cx=(col+seeded(index,16))*patchSize,cy=(row+seeded(index,42))*patchSize;
+        const radius=80+noise*115;
+        if(cx+radius<x||cx-radius>x+w||cy+radius*.65<y||cy-radius*.65>y+h)continue;
+        const soil=noise>.66;
+        const color=urban?(soil?'157,142,111':'5,19,27'):(soil?'168,122,72':noise>.28?'121,155,75':'8,46,32');
+        ctx.save();ctx.translate(cx,cy);ctx.scale(1,.65);
+        const patch=ctx.createRadialGradient(0,0,radius*.08,0,0,radius);
+        patch.addColorStop(0,`rgba(${color},${soil?.25:.20})`);
+        patch.addColorStop(.52,`rgba(${color},${soil?.13:.105})`);
+        patch.addColorStop(1,`rgba(${color},0)`);
+        ctx.fillStyle=patch;ctx.fillRect(-radius,-radius,radius*2,radius*2);ctx.restore();
       }
-      if(n>.72){ctx.fillStyle="rgba(225,219,164,.16)";ctx.fillRect(gx+12,gy+4,2,1);}
+    }
+    const cellSize=58;
+    const stride=Math.max(heavy?2:1,Math.ceil(Math.sqrt(w*h/(cellSize*cellSize*210))));
+    for(let row=Math.floor((y-20)/cellSize);row<=Math.floor((y+h+20)/cellSize);row+=1){
+      if(row%stride)continue;
+      for(let col=Math.floor((x-20)/cellSize);col<=Math.floor((x+w+20)/cellSize);col+=1){
+      if(col%stride)continue;
+        const index=col*173+row*317;
+        const n=seeded(index,43),gx=(col+n*.84)*cellSize,gy=(row+seeded(index,71)*.84)*cellSize;
+        if(urban){
+          ctx.fillStyle=n>.5?"rgba(202,197,171,.20)":"rgba(2,12,18,.25)";ctx.fillRect(gx,gy,2+n*3,1);
+        }else{
+          ellipse(ctx,gx+3,gy+3,8+n*8,2+n*2,"rgba(12,39,26,.12)",-.3);
+          ctx.strokeStyle=n>.5?"rgba(177,204,112,.42)":"rgba(117,160,86,.36)";
+          ctx.lineWidth=1.15;ctx.beginPath();ctx.moveTo(gx-3,gy+3);ctx.quadraticCurveTo(gx-4,gy-2,gx-8,gy-6);
+          ctx.moveTo(gx,gy+3);ctx.quadraticCurveTo(gx,gy-4,gx+3,gy-9-n*3);
+          if(!heavy){ctx.moveTo(gx+2,gy+2);ctx.quadraticCurveTo(gx+4,gy-3,gx+8,gy-5);}
+          ctx.stroke();
+        }
+        if(n>.61){ctx.fillStyle="rgba(208,185,132,.29)";ctx.fillRect(gx+12,gy+4,2+n*2,1.4);}
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawTerrainPath(ctx,points,width,options={}){
+    if(points.length<2)return;
+    const dirt=options.surface==='dirt',heavy=terrainDetailReduced(options);
+    ctx.save();ctx.lineCap=options.butt?'butt':'round';ctx.lineJoin='round';
+    const paint=(color,size)=>{
+      ctx.strokeStyle=color;ctx.lineWidth=size;
+      ctx.beginPath();ctx.moveTo(...points[0]);
+      for(let i=1;i<points.length;i++)ctx.lineTo(...points[i]);
+      ctx.stroke();
+    };
+    if(dirt){
+      paint('rgba(149,118,71,.15)',width+40);
+      paint('rgba(159,126,78,.25)',width+25);
+      paint('rgba(83,66,46,.44)',width+12);
+    }else{
+      paint('rgba(140,133,99,.17)',width+26);
+      paint(options.edge||'#34434a',width+(options.edgeWidth??12));
+    }
+    paint(options.color||(dirt?'#806345':'#414d5a'),width);
+    paint(dirt?'rgba(217,179,123,.14)':'rgba(187,196,199,.052)',width*.64);
+    if(!heavy&&dirt){
+      const view=options.view;
+      const step=32;
+      ctx.fillStyle='rgba(230,194,138,.24)';
+      for(let i=1;i<points.length;i++){
+        const [x,y]=points[i-1],dx=points[i][0]-x,dy=points[i][1]-y;
+        const length=Math.hypot(dx,dy);
+        if(!length)continue;
+        const ux=dx/length,uy=dy/length;
+        const middle=view?((view.x+view.w/2-x)*ux+(view.y+view.h/2-y)*uy):length/2;
+        const range=view?Math.hypot(view.w,view.h)/2+width:length/2;
+        const first=Math.max(1,Math.floor((middle-range)/step));
+        const end=Math.min(Math.floor(length/step),Math.ceil((middle+range)/step));
+        for(let sample=first;sample<end;sample++){
+          const noise=seeded(sample+i*97,29);
+          const along=(sample+noise*.5)*step,side=(seeded(sample+i*97,38)-.5)*width*.9;
+          ctx.fillRect(x+ux*along-uy*side,y+uy*along+ux*side,1+noise*2,1.4);
+        }
+      }
     }
     ctx.restore();
   }
@@ -634,22 +707,43 @@
     }
     ctx.restore();
   }
+  function traceTerrainPolygon(ctx,points){
+    ctx.beginPath();ctx.moveTo(...points[0]);
+    for(let i=1;i<points.length;i++)ctx.lineTo(...points[i]);
+    ctx.closePath();
+  }
+
   function drawMapWaterSurface(ctx,trace,bounds={},options={}){
-    if(globalThis.TigerSmoothPlay?.policy().battery)options={...options,heavy:true};
+    const heavy=terrainDetailReduced(options);
     const x=Number(bounds.x)||0,y=Number(bounds.y)||0,w=Math.max(1,Number(bounds.w)||1),h=Math.max(1,Number(bounds.h)||1);
     ctx.save();
-    trace(ctx);ctx.strokeStyle="#756f4d";ctx.lineWidth=12;ctx.stroke();
+    trace(ctx);ctx.lineJoin='round';ctx.strokeStyle='rgba(163,134,84,.20)';ctx.lineWidth=35;ctx.stroke();
+    ctx.strokeStyle='rgba(146,120,82,.68)';ctx.lineWidth=18;ctx.stroke();
+    ctx.strokeStyle='#6d6e50';ctx.lineWidth=8;ctx.stroke();
     const water=ctx.createLinearGradient(x,y,x+w*.4,y+h);
-    water.addColorStop(0,"#5dada6");water.addColorStop(.18,"#338f96");water.addColorStop(1,options.deepColor||"#205867");
-    ctx.fillStyle=water;trace(ctx);ctx.fill();
-    ctx.save();trace(ctx);ctx.clip();
-    ctx.strokeStyle="rgba(173,218,176,.55)";ctx.lineWidth=6;trace(ctx);ctx.stroke();
-    ctx.strokeStyle="rgba(214,240,217,.40)";ctx.lineWidth=1.3;trace(ctx);ctx.stroke();
+    if(options.depthContours){
+      water.addColorStop(0,'#6bada0');water.addColorStop(1,'#478b82');
+    }else{
+      water.addColorStop(0,'#64a59b');water.addColorStop(.38,'#317f86');water.addColorStop(1,options.deepColor||'#205867');
+    }
+    ctx.fillStyle=water;ctx.fill();
+    ctx.save();ctx.clip();
+    if(options.depthContours){
+      // Shelves and the deeper channel follow the same contour as the swim check.
+      const shades=['rgba(12,79,94,.22)','rgba(14,78,96,.25)','rgba(14,71,94,.27)','rgba(16,58,82,.25)'];
+      options.depthContours.forEach((points,i)=>{
+        traceTerrainPolygon(ctx,points);
+        ctx.fillStyle=shades[i];ctx.fill();
+      });
+    }
+    trace(ctx);
+    ctx.strokeStyle="rgba(173,218,176,.44)";ctx.lineWidth=5;ctx.stroke();
+    ctx.strokeStyle="rgba(229,237,197,.38)";ctx.lineWidth=1.3;ctx.stroke();
     const visible=options.view||{x,y,w,h};
     const fromY=Math.max(y,Number(visible.y)||0),toY=Math.min(y+h,(Number(visible.y)||0)+(Number(visible.h)||h));
     const fromX=Math.max(x,Number(visible.x)||0),toX=Math.min(x+w,(Number(visible.x)||0)+(Number(visible.w)||w));
     const now=Number(options.now??Date.now()),flow=(now*.025)%120;
-    const gap=options.heavy?46:28;
+    const gap=heavy?46:28;
     for(let py=Math.floor(fromY/gap)*gap;py<toY+gap;py+=gap)for(let px=Math.floor(fromX/120)*120;px<toX+120;px+=120){
       const n=seeded(Math.floor(px/120)*37+Math.floor(py/gap)*61,19);
       const sx=px+flow,sy=py+Math.sin(now/900+px*.01)*2;
@@ -658,7 +752,7 @@
     // Small fish schools and drifting highlights stay clipped beneath water.
     if(options.fish!==false)for(let py=Math.floor(fromY/180)*180;py<toY+180;py+=180)for(let px=Math.floor(fromX/260)*260;px<toX+260;px+=260){
       const n=seeded(Math.floor(px/260)*13+Math.floor(py/180)*7,38),fx=px+40+((now*.012+n*170)%190),fy=py+70+Math.sin(now/1600+n*6)*12;
-      for(let f=0;f<(options.heavy?1:3);f++){
+      for(let f=0;f<(heavy?1:3);f++){
         const xx=fx-f*13,yy=fy+f*7;ellipse(ctx,xx,yy,5,1.8,'rgba(13,61,67,.50)');
         line(ctx,'rgba(113,173,158,.55)',1,[[xx-4,yy],[xx-8,yy-3],[xx-8,yy+3],[xx-4,yy]]);
       }
@@ -668,11 +762,20 @@
   function drawMapWater(ctx,zone={},options={}){
     const x=Number(zone.x)||0,y=Number(zone.y)||0,rx=Math.max(1,Number(zone.rx)||180),ry=Math.max(1,Number(zone.ry)||90),rot=Number(zone.rot)||0;
     const ex=Math.hypot(rx*Math.cos(rot),ry*Math.sin(rot)),ey=Math.hypot(rx*Math.sin(rot),ry*Math.cos(rot)),v=options.view;
-    if(v&&(x+ex*1.12<v.x||x-ex*1.12>v.x+v.w||y+ey*1.8<v.y||y-ey*1.8>v.y+v.h))return;
-    const points=waterTerrain.outline({...zone,x,y,rx,ry,rot},options.view);
-    const trace=c=>{c.beginPath();c.moveTo(points[0][0],points[0][1]);for(const p of points.slice(1))c.lineTo(p[0],p[1]);c.closePath();};
+    if(v&&(x+ex*1.12+20<v.x||x-ex*1.12-20>v.x+v.w||y+ey*1.8+20<v.y||y-ey*1.8-20>v.y+v.h))return;
+    const geometry={...zone,x,y,rx,ry,rot};
+    const points=waterTerrain.outline(geometry,options.view);
+    if(!points.length)return;
+    const trace=c=>traceTerrainPolygon(c,points);
+    const isRiver=geometry.kind==='river';
+    const centers=isRiver?points.map(([px])=>waterTerrain.banks(geometry,px).center):null;
+    const levels=terrainDetailReduced(options)?[.18,.48,.69]:[.10,.18,.38,.64];
+    const depthContours=levels.map(depth=>points.map(([px,py],idx)=>{
+      if(isRiver)return [px,py+(centers[idx]-py)*depth];
+      return [px+(x-px)*depth,py+(y-py)*depth];
+    }));
     // Both rendering and swim/depth checks use this same natural shoreline.
-    drawMapWaterSurface(ctx,trace,{x:x-ex*1.12,y:y-ey*1.8,w:ex*2.24,h:ey*3.6},options);
+    drawMapWaterSurface(ctx,trace,{x:x-ex*1.12,y:y-ey*1.8,w:ex*2.24,h:ey*3.6},{...options,depthContours});
   }
   function drawWaterBridges(ctx,zones=[],options={}){
     for(const zone of zones)for(const b of zone.bridges||[]){
@@ -756,8 +859,8 @@
       roadSegments.push([points,width]);
       ctx.save();
       for(const zone of options.waterZones||[]){const bank=waterTerrain.outline(zone,view);ctx.beginPath();ctx.rect(view.x-200,view.y-200,view.w+400,view.h+400);ctx.moveTo(...bank[0]);for(const p of bank.slice(1))ctx.lineTo(...p);ctx.closePath();ctx.clip('evenodd');}
-      ctx.lineCap="round";ctx.lineJoin="round";ctx.strokeStyle=edge;ctx.lineWidth=width+14;ctx.beginPath();ctx.moveTo(points[0][0],points[0][1]);for(const p of points.slice(1))ctx.lineTo(p[0],p[1]);ctx.stroke();
-      ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();ctx.moveTo(points[0][0],points[0][1]);for(const p of points.slice(1))ctx.lineTo(p[0],p[1]);ctx.stroke();
+      drawTerrainPath(ctx,points,width,{surface:dash?'dirt':'paved',color,edge,view,heavy:options.heavy});
+      ctx.lineCap="round";ctx.lineJoin="round";
       ctx.strokeStyle=family==="forest"?"rgba(214,180,125,.36)":"rgba(250,204,21,.78)";ctx.lineWidth=Math.max(3,width*.055);ctx.setLineDash(dash?[22,24]:[36,30]);ctx.beginPath();ctx.moveTo(points[0][0],points[0][1]);for(const p of points.slice(1))ctx.lineTo(p[0],p[1]);ctx.stroke();ctx.setLineDash([]);ctx.restore();
     };
     const tree=(x,y,s=1)=>{if(visible(x,y,58*s)&&!onRoad(x,y,20*s)&&!wet(x,y,16*s))drawMapTree(ctx,x,y,s,{heavy:options.heavy,clearZones:options.clearZones});};
@@ -771,7 +874,6 @@
 
     const palettes={forest:["#17492e","#0f2f20"],suburbs:["#276641","#174b31"],downtown:["#26394a","#172534"],industrial:["#4a463d","#292b2d"]};
     const colors=options.mountain?['#426f56','#234c40']:chapterMap?.palette||palettes[family]||palettes.forest,g=ctx.createLinearGradient(0,0,0,worldH);g.addColorStop(0,colors[0]);g.addColorStop(1,colors[1]);ctx.fillStyle=g;ctx.fillRect(view.x,view.y,view.w,view.h);
-    const tile=96,startX=Math.floor(view.x/tile)*tile,startY=Math.floor(view.y/tile)*tile;for(let y=startY;y<view.y+view.h+tile;y+=tile)for(let x=startX;x<view.x+view.w+tile;x+=tile){ctx.fillStyle=(Math.floor(x/tile)+Math.floor(y/tile))%2?"rgba(255,255,255,.025)":"rgba(2,6,23,.035)";ctx.fillRect(x,y,tile,tile);}
     drawGroundTexture(ctx,view,{family,heavy:options.heavy});
     // Ground clues belong below water, roads and scenery; never paint a paw
     // print over a roof or bridge. Anchors come from real tiger territories.
@@ -908,5 +1010,5 @@
     ctx.restore();
   }
 
-  return Object.freeze({VERSION,contactStep,drawGroundShadow,drawMountainRock,drawRescueDevice,drawCaptureCageFinish,drawCommanderBanner,drawWildlifeRifle,drawMedDrone,drawSoldierPortrait,drawVehicle,drawCaptureCage,sceneryOpacity,routeBlockers,drawCollisionBoundary,drawObjectiveBeacon,storyFamilyForLevel,drawGroundTexture,drawMapTree,drawMapHouse,drawMapWaterSurface,drawMapWater,drawWaterBridges,drawRainPuddles,drawMapLighting,territorySites,drawTerritoryClues,drawStoryMapFoundation,drawSoldier,drawCivilian,tigerVisualState,drawTiger,drawBattlefieldFinish});
+  return Object.freeze({VERSION,contactStep,drawGroundShadow,drawMountainRock,drawRescueDevice,drawCaptureCageFinish,drawCommanderBanner,drawWildlifeRifle,drawMedDrone,drawSoldierPortrait,drawVehicle,drawCaptureCage,sceneryOpacity,routeBlockers,drawCollisionBoundary,drawObjectiveBeacon,storyFamilyForLevel,drawGroundTexture,drawTerrainPath,drawMapTree,drawMapHouse,drawMapWaterSurface,drawMapWater,drawWaterBridges,drawRainPuddles,drawMapLighting,territorySites,drawTerritoryClues,drawStoryMapFoundation,drawSoldier,drawCivilian,tigerVisualState,drawTiger,drawBattlefieldFinish});
 });

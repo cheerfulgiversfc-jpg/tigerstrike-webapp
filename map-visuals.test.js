@@ -10,8 +10,11 @@ function solo(ctx,renderer=art){const scope={ctx,TigerWaterTerrain:waterTerrain,
 test('ground texture is deterministic, world anchored and input-only',()=>{
   const view=Object.freeze({x:250,y:340,w:900,h:700}),options=Object.freeze({family:'forest'}),a=canvas(),b=canvas();
   art.drawGroundTexture(a.ctx,view,options);art.drawGroundTexture(b.ctx,view,options);
-  assert.deepEqual(a.calls,b.calls);assert(a.calls.some(c=>c[0]==='lineTo'));assert(a.calls.length<8000);
+  assert.deepEqual(a.calls,b.calls);assert(a.calls.some(c=>c[0]==='quadraticCurveTo'));assert(a.calls.some(c=>c[0]==='createRadialGradient'));assert(a.calls.length<8000);
   const light=canvas();art.drawGroundTexture(light.ctx,view,{heavy:true});assert(light.calls.length<a.calls.length);
+  const panned=canvas();art.drawGroundTexture(panned.ctx,{...view,x:view.x+17},options);
+  const tufts=draw=>draw.calls.filter(c=>c[0]==='quadraticCurveTo'&&c[3]>view.x+50&&c[3]<view.x+view.w-50);
+  assert.deepEqual(tufts(a),tufts(panned));
 });
 test('shared scenery has finite geometry, isolated canvas state and lighter phone foliage',()=>{
   for(const draw of [c=>art.drawMapTree(c,160,200,1),c=>art.drawMapHouse(c,100,150,150,94,{roof:'#945a3c'}),c=>art.drawMapWater(c,{x:200,y:300,rx:160,ry:80,rot:.45}),c=>art.drawMapLighting(c,{x:100,y:200,w:900,h:700})]){
@@ -68,4 +71,14 @@ test('decorative Co-op trees and homes respect actual water keepouts without tou
   art.drawStoryMapFoundation(c.ctx,{family:'suburbs',worldW:2400,worldH:2200,view:{x:0,y:0,w:2400,h:2200},waterZones});
   assert(!c.calls.some(row=>row[0]==='colorStop'&&['#eddfba','#66a953'].includes(row[2])),'no decorative house or canopy should be planted in a water zone');
   assert.equal(zone.rx,10000);assert.equal(waterZones.length,1);
+});
+
+test('river shallows follow the existing swim-depth boundary across a camera pan',()=>{
+  const zone=Object.freeze({kind:'river',x:1000,y:850,rx:1000,ry:90,wavelength:1700,bridges:Object.freeze([])});
+  for(const x of [250,283]){
+    const {ctx,calls}=canvas();
+    art.drawMapWater(ctx,zone,{view:{x,y:650,w:850,h:380},now:1000});
+    const shelfSamples=calls.filter(([op,px,py])=>op==='lineTo'&&px>x&&px<x+850&&Math.abs(waterTerrain.depth(zone,px,py)-.18)<1e-8);
+    assert(shelfSamples.length>20,'both banks must show a shallow shelf at the swimming threshold');
+  }
 });

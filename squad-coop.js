@@ -2929,26 +2929,33 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     if(tigerKingChapter){ctx.fillStyle="rgba(120,53,15,.18)";ctx.fillRect(view.x,view.y,view.w,view.h);}
     if(hiddenJungleChapter){ctx.fillStyle="rgba(20,83,45,.26)";ctx.fillRect(view.x,view.y,view.w,view.h);ctx.fillStyle="rgba(99,102,241,.07)";ctx.fillRect(view.x,view.y,view.w,view.h);}
     if(ancientGuardianChapter){ctx.fillStyle="rgba(21,128,61,.22)";ctx.fillRect(view.x,view.y,view.w,view.h);ctx.fillStyle="rgba(250,204,21,.07)";ctx.fillRect(view.x,view.y,view.w,view.h);}
-    ctx.fillStyle=endlessSurvival?"rgba(249,115,22,.13)":(denAssault?"rgba(168,139,92,.16)":(villageSiege?"rgba(190,228,125,.19)":(convoyRescue?"rgba(217,168,91,.17)":(alphaHunt?"rgba(147,197,253,.12)":(stormExtraction?"rgba(125,211,252,.13)":"rgba(102,164,91,.20)")))));
-    const tileW=132,tileH=96,startX=Math.floor(view.x/tileW)*tileW,startY=Math.floor(view.y/tileH)*tileH;
-    for(let y=startY;y<view.y+view.h+tileH;y+=tileH){for(let x=startX;x<view.x+view.w+tileW;x+=tileW){ctx.fillRect(x+(((y/tileH)|0)%2)*28,y,96,68);}}
     if(!sharedStoryFoundation)drawPremiumDistrictTexture(ctx,view,worldW,worldH,Number(snap.serverNow||Date.now()));
 
     // Water is supplied by the snapshot, not an unrelated decorative sea band.
+    const roadColor=endlessSurvival?'#352f3f':denAssault?'#49443b':villageSiege?'#455267':convoyRescue?'#3f4654':alphaHunt?'#374151':stormExtraction?'#334155':'#4b5563';
+    const drawTerrainPath=window.TigerStrikeBattlefieldRenderer?.drawTerrainPath;
+    if(!sharedStoryFoundation&&drawTerrainPath){
+      const road={surface:denAssault?'dirt':'paved',color:roadColor,butt:true,view};
+      for(const y of horizontalRoads)if(y>=view.y-roadW&&y<=view.y+view.h+roadW)drawTerrainPath(ctx,[[0,y],[worldW,y]],roadW,road);
+      for(const x of verticalRoads)if(x>=view.x-roadW&&x<=view.x+view.w+roadW)drawTerrainPath(ctx,[[x,0],[x,worldH]],roadW,road);
+    }else if(!sharedStoryFoundation){
+      ctx.fillStyle=roadColor;
+      for(const y of horizontalRoads)ctx.fillRect(0,y-roadW/2,worldW,roadW);
+      for(const x of verticalRoads)ctx.fillRect(x-roadW/2,0,roadW,worldH);
+    }
+    if(!sharedStoryFoundation){
+      ctx.strokeStyle=denAssault?"rgba(214,180,125,.42)":(villageSiege?"rgba(248,250,252,.78)":(convoyRescue?"rgba(226,232,240,.74)":(alphaHunt?"rgba(191,219,254,.62)":(stormExtraction?"rgba(186,230,253,.72)":"rgba(241,245,249,.58)"))));ctx.lineWidth=4;
+      for(const y of horizontalRoads){ctx.beginPath();ctx.moveTo(0,y-roadW/2+8);ctx.lineTo(worldW,y-roadW/2+8);ctx.moveTo(0,y+roadW/2-8);ctx.lineTo(worldW,y+roadW/2-8);ctx.stroke();}
+      for(const x of verticalRoads){ctx.beginPath();ctx.moveTo(x-roadW/2+8,0);ctx.lineTo(x-roadW/2+8,worldH);ctx.moveTo(x+roadW/2-8,0);ctx.lineTo(x+roadW/2-8,worldH);ctx.stroke();}
+      ctx.strokeStyle=denAssault?"rgba(251,146,60,.62)":(villageSiege?"rgba(253,224,71,.92)":(convoyRescue?"rgba(250,204,21,.96)":(alphaHunt?"rgba(165,180,252,.80)":(stormExtraction?"rgba(125,211,252,.88)":"rgba(250,204,21,.78)"))));ctx.lineWidth=5;ctx.setLineDash(denAssault?[18,34]:[34,28]);
+      for(const y of horizontalRoads){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(worldW,y);ctx.stroke();}
+      for(const x of verticalRoads){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,worldH);ctx.stroke();}
+      ctx.setLineDash([]);
+      ctx.fillStyle="rgba(254,240,138,.72)";
+      for(const y of horizontalRoads){for(let x=34;x<worldW;x+=92){roundRect(ctx,x,y-3,38,6,3);ctx.fill();}}
+      for(const x of verticalRoads){for(let y=34;y<worldH;y+=92){roundRect(ctx,x-3,y,6,38,3);ctx.fill();}}
 
-    ctx.fillStyle=endlessSurvival?"#352f3f":(denAssault?"#49443b":(villageSiege?"#455267":(convoyRescue?"#3f4654":(alphaHunt?"#374151":(stormExtraction?"#334155":"#4b5563")))));
-    for(const y of horizontalRoads) ctx.fillRect(0,y-roadW/2,worldW,roadW);
-    for(const x of verticalRoads) ctx.fillRect(x-roadW/2,0,roadW,worldH);
-    ctx.strokeStyle=denAssault?"rgba(214,180,125,.42)":(villageSiege?"rgba(248,250,252,.78)":(convoyRescue?"rgba(226,232,240,.74)":(alphaHunt?"rgba(191,219,254,.62)":(stormExtraction?"rgba(186,230,253,.72)":"rgba(241,245,249,.58)"))));ctx.lineWidth=4;
-    for(const y of horizontalRoads){ctx.beginPath();ctx.moveTo(0,y-roadW/2+8);ctx.lineTo(worldW,y-roadW/2+8);ctx.moveTo(0,y+roadW/2-8);ctx.lineTo(worldW,y+roadW/2-8);ctx.stroke();}
-    for(const x of verticalRoads){ctx.beginPath();ctx.moveTo(x-roadW/2+8,0);ctx.lineTo(x-roadW/2+8,worldH);ctx.moveTo(x+roadW/2-8,0);ctx.lineTo(x+roadW/2-8,worldH);ctx.stroke();}
-    ctx.strokeStyle=denAssault?"rgba(251,146,60,.62)":(villageSiege?"rgba(253,224,71,.92)":(convoyRescue?"rgba(250,204,21,.96)":(alphaHunt?"rgba(165,180,252,.80)":(stormExtraction?"rgba(125,211,252,.88)":"rgba(250,204,21,.78)"))));ctx.lineWidth=5;ctx.setLineDash(denAssault?[18,34]:[34,28]);
-    for(const y of horizontalRoads){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(worldW,y);ctx.stroke();}
-    for(const x of verticalRoads){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,worldH);ctx.stroke();}
-    ctx.setLineDash([]);
-    ctx.fillStyle="rgba(254,240,138,.72)";
-    for(const y of horizontalRoads){for(let x=34;x<worldW;x+=92){roundRect(ctx,x,y-3,38,6,3);ctx.fill();}}
-    for(const x of verticalRoads){for(let y=34;y<worldH;y+=92){roundRect(ctx,x-3,y,6,38,3);ctx.fill();}}
+    }
 
     const drawCoopWaterZones=()=>{for(const water of (snap.waterZones||[])){
       if(!visible(water.x,water.y,Math.max(Number(water.rx||0),Number(water.ry||0))+90))continue;
