@@ -108,3 +108,25 @@ test('world daylight gradient stays put when the camera pans or resizes',()=>{
   art.drawMapLighting(next.ctx,{x:380,y:560,w:760,h:1120},world);
   assert.deepEqual(first.calls.find(op=>op[0]==='createLinearGradient'),next.calls.find(op=>op[0]==='createLinearGradient'));
 });
+
+test('the new porch steps respect objective clearance below the original wall',()=>{
+  const x=120,y=180,w=150,h=94,baseY=y+h;
+  const normal=canvas(),protectedView=canvas();
+  art.drawMapHouse(normal.ctx,x,y,w,h,{weathered:true});
+  assert(normal.calls.some(([op,left,top])=>op==='fillRect'&&left>x&&top>baseY));
+  const objective=Object.freeze({x:x+w*.51,y:baseY+9,r:1,objective:true});
+  art.drawMapHouse(protectedView.ctx,x,y,w,h,{weathered:true,clearZones:[objective]});
+  assert.equal(protectedView.calls.length,0);
+});
+
+test('bridge supports appear only for real crossings and keep the depth geometry intact',()=>{
+  const river=waterTerrain.river(2400,1600,[1200]),bridge=Object.freeze(river.bridges[0]);
+  Object.freeze(river.bridges);Object.freeze(river);
+  const before=JSON.stringify(river),open=canvas(),closed=canvas();
+  const view={x:800,y:950,w:900,h:650};
+  art.drawWaterBridges(open.ctx,[river],{view,heavy:true});
+  assert.equal(open.calls.filter(([op,x])=>op==='ellipse'&&x>bridge.x+bridge.w).length,3);
+  art.drawWaterBridges(closed.ctx,[{...river,bridges:[]}],{view});
+  assert.equal(closed.calls.length,0);
+  assert.equal(JSON.stringify(river),before);
+});

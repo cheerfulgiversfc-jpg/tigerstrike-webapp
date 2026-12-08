@@ -2323,9 +2323,9 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     ctx.fillStyle="rgba(187,247,208,.25)";ctx.beginPath();ctx.ellipse(x-10*size,y-24*size,10*size,6*size,-.4,0,Math.PI*2);ctx.fill();ctx.restore();
   }
 
-  function drawStoryBuilding(ctx,x,y,w,h,roof="#9a5c38",decorative=false){
+  function drawStoryBuilding(ctx,x,y,w,h,roof="#9a5c38",decorative=false,weathered=false){
     // Authored mission buildings are objectives, not clutter to clear away.
-    if(window.TigerStrikeBattlefieldRenderer?.drawMapHouse)return window.TigerStrikeBattlefieldRenderer.drawMapHouse(ctx,x,y,w,h,{roof,clearZones:decorative?sceneryClearZones:[]});
+    if(window.TigerStrikeBattlefieldRenderer?.drawMapHouse)return window.TigerStrikeBattlefieldRenderer.drawMapHouse(ctx,x,y,w,h,{roof,weathered,clearZones:decorative?sceneryClearZones:[]});
     ctx.save();ctx.fillStyle="rgba(2,6,23,.34)";roundRect(ctx,x+11,y+13,w,h,9);ctx.fill();
     const wall=ctx.createLinearGradient(x,y,x,y+h);wall.addColorStop(0,"#ead9b8");wall.addColorStop(1,"#ae9875");ctx.fillStyle=wall;roundRect(ctx,x,y,w,h,8);ctx.fill();ctx.strokeStyle="rgba(255,248,220,.44)";ctx.lineWidth=3;ctx.stroke();
     ctx.fillStyle=roof;ctx.beginPath();ctx.moveTo(x-8,y+6);ctx.lineTo(x+w*.5,y-28);ctx.lineTo(x+w+8,y+6);ctx.closePath();ctx.fill();
@@ -2987,7 +2987,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       const x=100+((i*421+160)%Math.max(140,Math.floor(worldW-280)));
       const y=110+((i*263+120)%Math.max(140,Math.floor(riverTop-260)));
       if(!visible(x,y,210)||nearRoad(x+80,y+52,125)||inWaterZone(x+80,y+52,110)) continue;
-      drawStoryBuilding(ctx,x,y,142+(i%3)*14,88+(i%2)*12,roofColors[i%roofColors.length],true);
+      drawStoryBuilding(ctx,x,y,142+(i%3)*14,88+(i%2)*12,roofColors[i%roofColors.length],true,(stormExtraction||denAssault)&&i%3===0);
     }
     if(sharedStoryFoundation){
       const family=window.TigerStrikeBattlefieldRenderer.storyFamilyForLevel(storyLevel);
