@@ -8,7 +8,7 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <title>Tiger Strike 🐅 — V18.2 (Living Battlefield — Richer Terrain)</title>
+  <title>Tiger Strike 🐅 — V18.3 (Living Battlefield — Better Lighting)</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="stylesheet" href="./squad-coop.css?v=5288-rescue-partners">
   <link rel="stylesheet" href="./touch-layout.css?v=5304-device-play">
@@ -2599,16 +2599,17 @@
 </style>
 <style>.soloFieldRadio{border:1px solid #467d78;border-radius:12px;padding:8px;font-size:12px;background:#0c2629;color:#e0f2fe}.soloFieldRadio summary{cursor:pointer;min-height:28px;font-weight:850}.radioCommands{display:flex;flex-wrap:wrap;gap:5px}.missionExperience .radioCommands button{width:auto;flex:1 1 110px}.soloFieldRadio [role=status]{margin-top:6px}</style>
   <link rel="stylesheet" href="./elite-armory.css?v=5288-rescue-partners">
-<link rel="stylesheet" href="./action-modes.css?v=5310-richer-terrain">
-<link rel="stylesheet" href="./device-play.css?v=5310-richer-terrain">
+<link rel="stylesheet" href="./action-modes.css?v=5311-battlefield-lighting">
+<link rel="stylesheet" href="./device-play.css?v=5311-battlefield-lighting">
 </head>
 
 <body>
 <div class="wrap">
   <div class="top">
     <div>
-      <div class="title">Tiger Strike 🐅 <span class="tag">V18.2</span> <span class="tag">Living Battlefield — Richer Terrain</span></div>
+      <div class="title">Tiger Strike 🐅 <span class="tag">V18.3</span> <span class="tag">Living Battlefield — Better Lighting</span></div>
       <div class="sub">
+        V18.3 — Better Lighting. Characters, trees, buildings and vehicles cast shadows in the same direction in every mode. Bridge shadows reach across the water, and an ascending helicopter casts a softer shadow at ground level. Daylight stays fixed to the map as the camera moves, and overcast maps use softer ambient light. Battery Saver uses simpler scenery shadow fills.<br>
         V18.2 — Richer Terrain. Grass blends into exposed soil, dirt paths have worn shoulders, and paved routes keep their lane markings. Riverbanks and pools use lighter shallows and darker water toward the center. The terrain art is shared across Story, Arcade, Survival, Squad, Special Operations and Expeditions. Battery Saver draws fewer small details. The artwork uses the existing crossing, swimming and objective geometry.<br>
         V18.1 — Living Battlefield, first pass: Story, Arcade, Survival, Shared Story, Special Operations and Expeditions use the same upgraded character renderer. Soldiers and tigers have grounded stance/swing steps, boot/paw contact shading, small touchdown wisps and softer body motion. Character cast shadows share the map sun direction regardless of facing. Solo and Squad tiger gait follows actual displacement; idle, held and teleporting actors do not accumulate walking cycles. Swimming wakes follow travel direction. Battery Saver omits touchdown wisps. Mission rules, damage, equipment, ownership and music are unchanged. Terrain and building artwork are not revised in this first pass.<br>
         V18.0 — Arcade & Survival Reloaded: Arcade has pause-safe active-play time, a route-aware time budget, bounded rescue/capture time bonuses and achievable mission-sized medal targets. Explicit opening tiger counts match their mission descriptions. Survival earns one capped run-only field upgrade every three cleared waves: weapon damage, movement speed or between-wave recovery. The countdown waits while a field upgrade is pending; the 12-second supply break and Shop stay available. Waves spawn around the current field position using existing collision-aware placement, rather than distant Story rescue sites. A compact mode readout shows actual timer/medal or wave/upgrade progress. Opening Survival waves also block unscheduled reinforcements, and no reinforcements spawn during preparation. Opening Arcade missions avoid heavy tiger types and mutations; Arcade and Survival gain tiered readable attack warnings. Survival proximity pressure no longer inflicts invisible extra damage. Broken capture-only or impossible trap objectives offer a clear retry instead of leaving an unwinnable Arcade mission running. Survival remains Real-only with no capture; Story, Squad, purchased ownership and music are unchanged.<br>
@@ -3730,11 +3731,11 @@
 
 <!-- IMPORTANT: load extraction geometry, then game (defines window.S and functions), then tutorial -->
   <script src="./water-terrain.js?v=5288-rescue-partners"></script>
-  <script src="./action-modes.js?v=5310-richer-terrain"></script>
-  <script src="./engagement-rules.js?v=5310-richer-terrain"></script>
+  <script src="./action-modes.js?v=5311-battlefield-lighting"></script>
+  <script src="./engagement-rules.js?v=5311-battlefield-lighting"></script>
   <script src="./smooth-play.js?v=5288-rescue-partners"></script>
   <script src="./combat-feel.js?v=5288-rescue-partners"></script>
-  <script src="./combat-reactions.js?v=5310-richer-terrain"></script>
+  <script src="./combat-reactions.js?v=5311-battlefield-lighting"></script>
   <script src="./chapter-maps.js?v=5288-rescue-partners"></script>
   <script src="./mission-routes.js?v=5288-rescue-partners"></script>
   <script src="./field-operations.js?v=5288-rescue-partners"></script>
@@ -3757,15 +3758,15 @@
   <script src="./chapter-milestones.js?v=5288-rescue-partners"></script>
   <script src="./mission-debrief.js?v=5288-rescue-partners"></script>
   <script src="./mastery-rewards.js?v=5303-mission-completion"></script>
-  <script src="./vehicle-art.js?v=5302-field-detail"></script>
-  <script src="./soldier-motion.js?v=5310-richer-terrain"></script>
-  <script src="./shared-battlefield-renderer.js?v=5310-richer-terrain"></script>
-  <script src="./combat-interface.js?v=5310-richer-terrain"></script>
-  <script src="./device-play.js?v=5310-richer-terrain"></script>
-  <script src="./touch-layout.js?v=5310-richer-terrain"></script>
+  <script src="./vehicle-art.js?v=5311-battlefield-lighting"></script>
+  <script src="./soldier-motion.js?v=5311-battlefield-lighting"></script>
+  <script src="./shared-battlefield-renderer.js?v=5311-battlefield-lighting"></script>
+  <script src="./combat-interface.js?v=5311-battlefield-lighting"></script>
+  <script src="./device-play.js?v=5311-battlefield-lighting"></script>
+  <script src="./touch-layout.js?v=5311-battlefield-lighting"></script>
   <script src="./elite-catalog.js?v=5288-rescue-partners"></script>
   <script src="./wildlife-tranq.js?v=5288-rescue-partners"></script>
-  <script src="./showcase-scene.js?v=5288-rescue-partners"></script>
+  <script src="./showcase-scene.js?v=5311-battlefield-lighting"></script>
   <script src="./commander-celebration.js?v=5288-rescue-partners"></script>
   <script src="./armory-organizer.js?v=5288-rescue-partners"></script>
   <script src="./personal-rescue-hq.js?v=5288-rescue-partners"></script>
@@ -3787,16 +3788,16 @@
   <link rel="stylesheet" href="./rescue-command.css?v=5299">
   <script src="./rescue-command.js?v=5301"></script>
   <script src="./rescue-expedition-hub.js?v=5301"></script>
-  <script src="./game.js?v=5310-richer-terrain"></script>
-  <script src="./story-cinematics.js?v=5288-rescue-partners"></script>
+  <script src="./game.js?v=5311-battlefield-lighting"></script>
+  <script src="./story-cinematics.js?v=5311-battlefield-lighting"></script>
   <script src="./field-systems.js?v=5288-rescue-partners"></script>
-  <script src="./tutorial.js?v=5310-richer-terrain"></script>
+  <script src="./tutorial.js?v=5311-battlefield-lighting"></script>
   <script src="./squad-motion.js?v=5288-rescue-partners"></script>
   <script src="./character-voice.js?v=5288-rescue-partners"></script>
   <script src="./elite-armory.js?v=5288-rescue-partners"></script>
   <link rel="stylesheet" href="./waiting-practice.css?v=5288-rescue-partners">
   <script src="./waiting-practice.js?v=5288-rescue-partners"></script>
-  <script src="./squad-coop.js?v=5310-richer-terrain"></script>
+  <script src="./squad-coop.js?v=5311-battlefield-lighting"></script>
   <script src="./extraction-qa.js?v=5288-rescue-partners"></script>
 <script>
 (() => {

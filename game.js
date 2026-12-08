@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5310";
+const TS_BUILD = "5311";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -51706,15 +51706,6 @@ function extractionSequenceTick(now=Date.now()){
     setEventText(inside ? `${ex.icon} Hold position: ${holdLeft}s` : `${ex.icon} Reach ${ex.label}: ${Math.round(dist(S.me.x,S.me.y,ex.x,ex.y))}m • ${left}s remaining`, 2.2);
   }
 }
-function drawSoftEllipse(x, y, rx, ry, color="rgba(0,0,0,.25)", alpha=1){
-  ctx.save();
-  ctx.globalAlpha *= alpha;
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-}
 function drawVehicleBeacon(x, y, color="rgba(251,191,36,.96)", now=Date.now()){
   const flash = 0.45 + ((Math.sin(now / 105) + 1) * 0.28);
   ctx.save();
@@ -51876,7 +51867,8 @@ function drawExtractionVehicle(ex, now=Date.now()){
     ? clamp((now - ex.departStartedAt) / Math.max(1, ex.departUntil - ex.departStartedAt), 0, 1)
     : 0;
   let x = Number(ex.vehicleX || ex.x);
-  let y = Number(ex.vehicleY || ex.y);
+  const launchY = Number(ex.vehicleY || ex.y);
+  let y = launchY;
   let angle = Number(ex.vehicleAngle || 0);
   let vehicleScale = 1;
   const motion = window.TigerExtractionGeometry?.departureMotion?.(ex.key, departPct, angle);
@@ -51906,7 +51898,7 @@ function drawExtractionVehicle(ex, now=Date.now()){
   drawEvacCinematicWash(x, y, ex.key, angle, departPct, now);
   drawPremiumEvacDepartureBurst(x, y, ex.key, angle, departPct, now);
   ctx.save();
-  drawSoftEllipse(x, y + 18, ex.key === "helicopter" ? 42 : 48, ex.key === "boat" ? 14 : 18, "rgba(0,0,0,.30)", 1 - departPct * 0.35);
+  window.TigerStrikeBattlefieldRenderer.drawVehicleShadow(ctx,{type:ex.key,x,y},{scale:.62*vehicleScale,groundY:launchY,shadowAlpha:1-departPct*.35});
   ctx.translate(x, y);
   ctx.scale(vehicleScale, vehicleScale);
   ctx.globalAlpha = 0.98 - (departPct * 0.34);
@@ -54280,14 +54272,14 @@ function drawSharedStoryDistrictFoundation(w, h, heavy=false, view={x:0,y:0,w,h}
   }
   // One continuous river is drawn before scenery; bridges alone cover water.
   for(const zone of waterZones)globalThis.TigerStrikeBattlefieldRenderer?.drawMapWater?.(ctx,zone,{heavy,view,now:terrainOptions.now});
-  globalThis.TigerStrikeBattlefieldRenderer?.drawWaterBridges?.(ctx,waterZones,{view});
+  globalThis.TigerStrikeBattlefieldRenderer?.drawWaterBridges?.(ctx,waterZones,{view,heavy});
   const houseRects=[];
   for(let oy=Math.max(0,Math.floor((view.y-160)/1100)*1100);oy<Math.min(h,view.y+view.h+160);oy+=1100)for(let ox=Math.max(0,Math.floor((view.x-180)/1200)*1200);ox<Math.min(w,view.x+view.w+180);ox+=1200){
     for(const [x,y,ww,hh] of [[68,86,150,94],[930,82,165,100],[82,650,154,102],[735,700,142,94],[980,855,156,104],[335,730,138,90]])houseRects.push({x:ox+x-12,y:oy+y-30,w:ww+26,h:hh+45});
   }
   globalThis.TigerStrikeBattlefieldRenderer?.drawRainPuddles?.(ctx,view,{weather:terrainOptions.weather,now:terrainOptions.now,waterZones,blockedRects:houseRects});
   for(let oy=Math.max(0,Math.floor((view.y-160)/1100)*1100);oy<Math.min(h,view.y+view.h+160);oy+=1100)for(let ox=Math.max(0,Math.floor((view.x-180)/1200)*1200);ox<Math.min(w,view.x+view.w+180);ox+=1200)drawSharedStoryDistrictScenery(ox,oy,heavy,view,clearZones,waterZones);
-  globalThis.TigerStrikeBattlefieldRenderer?.drawMapLighting?.(ctx,view);
+  globalThis.TigerStrikeBattlefieldRenderer?.drawMapLighting?.(ctx,view,{worldW:w,worldH:h,weather:terrainOptions.weather});
 }
 
 function drawMissionMapTruthOverlay(opts={}){

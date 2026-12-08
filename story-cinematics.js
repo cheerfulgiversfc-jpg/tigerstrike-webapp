@@ -88,7 +88,7 @@
     root.TigerStrikeBattlefieldRenderer.drawTiger(c,{id:'intro-tiger',x,y,face:direction<0?Math.PI:0,hp:100,hpMax:100},{scale:scale*1.4,facing:direction,walking:true,phase:step,now:step*130});
   }
   function drawHelicopter(c,x,y,scale=1){
-    root.TigerStrikeBattlefieldRenderer.drawVehicle(c,{type:'helicopter',x,y},{scale:scale*1.25,now:typeof performance==='object'?performance.now():Date.now(),livery:root.TigerEliteArmory?.appearance().extraction});
+    root.TigerStrikeBattlefieldRenderer.drawVehicle(c,{type:'helicopter',x,y},{scale:scale*1.25,groundY:375,now:typeof performance==='object'?performance.now():Date.now(),livery:root.TigerEliteArmory?.appearance().extraction});
   }
   function drawScene(context,elapsed){
     const c=context,w=c.canvas.width,h=c.canvas.height,scene=sceneAt(elapsed),p=sceneProgress(scene,elapsed);c.clearRect(0,0,w,h);

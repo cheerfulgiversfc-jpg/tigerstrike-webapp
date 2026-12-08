@@ -22,7 +22,7 @@
       if(type==='boat'){const zone=maps.forMission(1).waterZones[0],wx=view.x+x*2,b=water.banks(zone,wx);y=(b.center-view.y)/2;angle=Math.atan2(water.banks(zone,wx+4).center-b.center,4);}
       else if(type==='truck'){const path=routeAt(view.x+x*2);y=(path.y-view.y)/2-23*1.65;angle=path.angle;}
       else y=190-Math.sin(p*Math.PI)*90;
-      R.drawVehicle(c,{type,x,y,angle},{now,scale:type==='helicopter'?1.9:1.65,moving:true,livery:'extraction'});
+      R.drawVehicle(c,{type,x,y,angle},{now,scale:type==='helicopter'?1.9:1.65,groundY:type==='helicopter'?190:undefined,moving:true,livery:'extraction'});
       c.restore();return {type,x,y};
     }
     const sx=practice?pos.x:190,sy=(practice?pos.y:185)+35,tx=471,ty=195;
@@ -48,7 +48,7 @@
     const now=Number(options.now)||0,a={soldier:'crimson_commander',weapon:'guardian',equipment:'rescue_equipment',extraction:'extraction'};
     c.save();c.clearRect(0,0,c.canvas.width,c.canvas.height);c.scale(c.canvas.width/600,c.canvas.height/360);
     backdrop(c,{now,clear:[{x:160,y:230,r:80},{x:430,y:210,r:100}]});
-    R.drawVehicle(c,{type:'helicopter',x:425,y:95,angle:0},{now,scale:1.45,moving:true,livery:'extraction'});
+    R.drawVehicle(c,{type:'helicopter',x:425,y:95,angle:0},{now,scale:1.45,groundY:205,moving:true,livery:'extraction'});
     R.drawCaptureCage(c,440,232,1.1,{now,livery:'rescue_equipment'});
     R.drawMedDrone(c,{x:290,y:155+Math.sin(now/700)*5},{now,scale:1.7,variant:'rescue_equipment'});
     R.drawSoldier(c,{x:150,y:240,face:0,eliteAppearance:a},{now,scale:2.4,walking:false,shotKick:Math.sin(now/750)>0.96?0.4:0,showMarker:false});

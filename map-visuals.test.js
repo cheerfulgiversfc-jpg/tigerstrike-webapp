@@ -82,3 +82,29 @@ test('river shallows follow the existing swim-depth boundary across a camera pan
     assert(shelfSamples.length>20,'both banks must show a shallow shelf at the swimming threshold');
   }
 });
+
+test('bridge shadow clips to the water and paints before the unchanged crossing deck',()=>{
+  const river=waterTerrain.river(2400,1600,[1200]),bridge=river.bridges[0],{ctx,calls}=canvas();
+  art.drawWaterBridges(ctx,[river],{view:{x:800,y:950,w:900,h:650}});
+  const clip=calls.findIndex(op=>op[0]==='clip');
+  const cast=calls.findIndex(([op,x],index)=>index>clip&&op==='lineTo'&&x>bridge.x+bridge.w);
+  const deck=calls.findIndex(([op,x,y,w,h])=>op==='fillRect'&&x===bridge.x&&y===bridge.y&&w===bridge.w&&h===bridge.h);
+  assert(clip>=0&&clip<cast&&cast<deck);
+  assert(!waterTerrain.swimming([river],1200,waterTerrain.banks(river,1200).center));
+});
+
+test('the helicopter shadow stays on the landing plane and softens as it climbs',()=>{
+  const render=(y,angle)=>{const {ctx,calls}=canvas();art.drawVehicleShadow(ctx,{type:'helicopter',x:100,y,angle},{groundY:400});return calls.filter(op=>op[0]==='ellipse');};
+  const parked=render(400,0),airborne=render(260,0);
+  assert.deepEqual(airborne,render(260,Math.PI));
+  assert(airborne[0][1]>parked[0][1]&&airborne[0][2]>parked[0][2],'projection follows the world sun');
+  assert(airborne[0][3]>parked[0][3]&&airborne[0][4]>parked[0][4],'a flying aircraft has a more diffuse shadow');
+  assert.equal(parked.length,3);assert.equal(airborne.length,2);
+});
+
+test('world daylight gradient stays put when the camera pans or resizes',()=>{
+  const first=canvas(),next=canvas(),world={worldW:4800,worldH:2800};
+  art.drawMapLighting(first.ctx,{x:5,y:15,w:900,h:700},world);
+  art.drawMapLighting(next.ctx,{x:380,y:560,w:760,h:1120},world);
+  assert.deepEqual(first.calls.find(op=>op[0]==='createLinearGradient'),next.calls.find(op=>op[0]==='createLinearGradient'));
+});
