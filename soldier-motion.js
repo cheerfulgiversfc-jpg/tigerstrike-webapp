@@ -1,7 +1,7 @@
 // Shared presentation-only gait. Actual position, speed and combat aim stay authoritative.
 (function(root){
   'use strict';
-  const TAU=Math.PI*2,STRIDE_DISTANCE=110;
+  const TAU=Math.PI*2,STRIDE_DISTANCE=96;
   const tracks=new WeakMap();
   const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
   function sample(previous,point,at){
@@ -17,7 +17,10 @@
     const horizontal=Math.cos(face);
     // A small dead band prevents a noisy vertical joystick from mirroring the whole body.
     const facing=horizontal<-.16?-1:horizontal>.16?1:previous?.facing||1;
-    return {x,y,at,phase:((previous?.phase||0)+travel*TAU/STRIDE_DISTANCE)%TAU,blend,facing};
+    const moveX=travel>.001?(x-previous.x)/travel:previous?.moveX??1;
+    const moveY=travel>.001?(y-previous.y)/travel:previous?.moveY??0;
+    const stride=clamp(Number(point.strideDistance)||STRIDE_DISTANCE,70,180);
+    return {x,y,at,phase:((previous?.phase||0)+travel*TAU/stride)%TAU,blend,facing,moveX,moveY};
   }
   function track(entity,point,at){const next=sample(tracks.get(entity),point,at);tracks.set(entity,next);return next;}
   const api={sample,track,STRIDE_DISTANCE};

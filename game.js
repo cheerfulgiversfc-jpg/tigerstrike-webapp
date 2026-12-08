@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5308";
+const TS_BUILD = "5309";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -59005,7 +59005,7 @@ function drawSoldierModelOnContext(ctx,entity,x,y,opts={}){
   const blend=clamp(Number(opts.gait?.blend??opts.blend??premiumGaitBlend(entity,opts.topSpeed||2.8)),0,1);
   // Adapt only presentation: never write position, velocity, equipment or aim state.
   return renderer.drawSoldier(ctx,{...entity,x,y,face:opts.face??entity.face,role:opts.role||entity.role},{
-    blend,phase:opts.gait?.phase??((Number(entity.step)||0)*3.25+Number(opts.phase||0)),facing:opts.gait?.facing,
+    moveX:opts.gait?.moveX,moveY:opts.gait?.moveY,blend,phase:opts.gait?.phase??((Number(entity.step)||0)*3.25+Number(opts.phase||0)),facing:opts.gait?.facing,
     scale:opts.scale||1,mine:true,showMarker:opts.role==="player",
     eliteAppearance:opts.role==='player'?window.TigerWildlifeTranq.presentation(window.TigerEliteArmory?.appearance()||{},{survival:S.mode==='Survival',tranq:equippedWeapon().type==='tranq'||Date.now()<Number(S._wildlifeTranqPoseUntil||0),ammoMode:selectedAmmoModeForWeapon(equippedWeapon())}):undefined,uniformPalette:opts.uniformPalette,shotKick:opts.shotKick,swimming:typeof fieldSwimmingAt==='function'&&fieldSwimmingAt(x,y),
     reaction:typeof soloCombatReactions==='function'?soloCombatReactions()?.pose('soldier',opts.role==='player'?'solo':`support:${entity.id}`,Date.now(),combatComfortSettings())||0:0
@@ -59859,8 +59859,7 @@ function drawSoldier(){
   ctx.globalAlpha = 0.34;
   ctx.fillStyle = "rgba(5,8,14,.95)";
   ctx.beginPath();
-  ctx.ellipse(x, y + 19, 20.5, 8.2, 0, 0, Math.PI * 2);
-  ctx.fill();
+  if(!globalThis.TigerStrikeBattlefieldRenderer?.drawSoldier){ctx.ellipse(x, y + 19, 20.5, 8.2, 0, 0, Math.PI * 2);ctx.fill();}
   if(DECORATIVE_UNIT_RINGS_ENABLED){
     ctx.globalAlpha = 0.66;
     ctx.strokeStyle = S.inBattle ? "rgba(56,189,248,.98)" : "rgba(226,232,240,.92)";
@@ -61731,9 +61730,10 @@ function drawSharedMissionTiger(t,x,y,scale,colors,behavior={},now=Date.now()){
   const speed=Math.hypot(Number(t.vx)||0,Number(t.vy)||0);
   const focused=typeof S==='object'&&S.inBattle&&S.activeTigerId===t.id;
   const facing=focused?(S.me.x>=x?1:-1):Number.isFinite(t.drawDir)?(t.drawDir<0?-1:1):(Math.cos(t.heading||0)<0?-1:1);
+  const gait=globalThis.TigerSoldierMotion?.track(t,{x,y,face:facing<0?Math.PI:0,strideDistance:110},performance.now());
   return globalThis.TigerStrikeBattlefieldRenderer.drawTiger(ctx,{...t,x,y,boss:isBossTiger(t)},{
-    facing,scale,palette:colors,now,walking:speed>.15,swimming:typeof fieldSwimmingAt==='function'&&fieldSwimmingAt(x,y),
-    running:speed>2.1,gait:t.gaitState,phase:(Number(t.step)||0)*2.18,
+    facing,scale,palette:colors,now,blend:gait?.blend,moveX:gait?.moveX,moveY:gait?.moveY,walking:gait?gait.blend>.04:speed>.15,swimming:typeof fieldSwimmingAt==='function'&&fieldSwimmingAt(x,y),
+    running:speed>2.1,gait:t.gaitState,phase:gait?.phase??(Number(t.step)||0)*2.18,
     pouncing:!!behavior.pounce,crouching:!!behavior.crouch,roaring:!!behavior.roaring,
     attack:t._battleAttack||t._lastBattleAttack,
     reaction:typeof soloCombatReactions==='function'?soloCombatReactions()?.pose('tiger',String(t.id),now,combatComfortSettings())||0:0
