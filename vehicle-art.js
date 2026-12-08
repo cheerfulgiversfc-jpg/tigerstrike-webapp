@@ -17,7 +17,88 @@
   }
   function rivets(c,x,y,count,step=10){for(let i=0;i<count;i++){oval(c,x+i*step,y,1,1,'#a9bab4');oval(c,x+i*step,y+.5,.45,.45,'#263f45');}}
   function tire(c,x,y,phase=0,r=9){oval(c,x+1,y+2,r+1,r,'#15232b');oval(c,x,y,r,r,'#0e1b21');oval(c,x,y,r*.66,r*.66,'#485b64');oval(c,x,y,r*.42,r*.42,'#91a5a8');oval(c,x,y,2,2,'#2c424b');for(let i=0;i<6;i++){const a=i*TAU/6+phase;line(c,[[x+Math.cos(a)*r*.47,y+Math.sin(a)*r*.47],[x+Math.cos(a)*r*.64,y+Math.sin(a)*r*.64]],'#c3ceca',.8);}for(let i=0;i<10;i++){const a=i*TAU/10;line(c,[[x+Math.cos(a)*r*.88,y+Math.sin(a)*r*.88],[x+Math.cos(a)*r,y+Math.sin(a)*r]],'#33464d',1);}}
-  function livery(c,kind,premium){const teal=premium?'#27bcb4':'#d9e9d8',gold=premium?'#f4d18a':'#7a9988';const y=kind==='boat'?4:kind==='helicopter'?0:-5,w=kind==='truck'?94:44;box(c,-w/2,y,w,5,teal,1);line(c,[[-w/2,y+6],[w/2,y+6]],gold,1.5);box(c,-4,y-5,8,8,'#e7e8d1',1);line(c,[[-2,y-1],[0,y+1],[3,y-3]],'#346d66',1.4);}
+  function livery(c,kind,premium){const teal=premium?'#27bcb4':'#d9e9d8',gold=premium?'#f4d18a':'#7a9988';const y=kind==='helicopter'?0:-5,w=kind==='truck'?94:44;box(c,-w/2,y,w,5,teal,1);line(c,[[-w/2,y+6],[w/2,y+6]],gold,1.5);box(c,-4,y-5,8,8,'#e7e8d1',1);line(c,[[-2,y-1],[0,y+1],[3,y-3]],'#346d66',1.4);}
+
+  function drawRescueCraft(c,{now,moving,quiet,premium,color,wake,detail}){
+    const stripe=color||(premium?'#269995':'#d56835');
+    const rail='#bfcfc9';
+    if(wake){
+      // The fairing meets the water at y=14. Only a running motor leaves a trail.
+      c.save();c.lineCap='round';
+      c.strokeStyle='rgba(184,228,224,.32)';c.lineWidth=1.4;
+      c.beginPath();c.moveTo(-65,15);c.quadraticCurveTo(-17,21,35,17);c.quadraticCurveTo(55,17,69,6);c.stroke();
+      if(moving){
+        for(let i=0;i<3;i++){
+          const drift=quiet?i/3:((now/600+i/3)%1+1)%1;
+          const back=-65-50*drift;
+          c.strokeStyle=`rgba(211,240,233,${.52*(1-drift)})`;
+          c.lineWidth=1.2;
+          c.beginPath();c.moveTo(back,9-drift*9);c.quadraticCurveTo(back-9,6-drift*12,back-23,3-drift*15);
+          c.moveTo(back,16+drift*6);c.quadraticCurveTo(back-9,18+drift*9,back-23,20+drift*13);c.stroke();
+        }
+        c.strokeStyle='rgba(219,244,236,.54)';c.lineWidth=1.55;
+        c.beginPath();c.moveTo(67,6);c.quadraticCurveTo(64,16,48,23);c.stroke();
+      }
+      c.restore();
+    }
+
+    // Twin outboards and the exposed stern platform.
+    for(const [x,y] of [[-68,-14],[-74,-8]]){
+      box(c,x+4,y+5,7,19,'#24353c',2);
+      metal(c,x,y,13,12,'#445a62','#92a9ab');
+      line(c,[[x+2,y+8],[x+9,y+8]],stripe,1.3);
+    }
+    path(c,[[-61,-10],[-54,-20],[-16,-19],[-13,-3],[-56,3]],'#304b4f','#526e70',1);
+    for(const x of [-53,-46,-39,-32,-25])line(c,[[x,-14],[x-2,-6]],'#73888a',.75);
+    box(c,-51,-20,19,6,'#536d6e',2);
+    box(c,-52,-23,20,5,'#889993',2);
+
+    // Wheelhouse has a raked front and a separate glass face.
+    const cabin=c.createLinearGradient(-26,-40,39,0);
+    cabin.addColorStop(0,'#e1e7dd');cabin.addColorStop(.45,'#aebfbb');cabin.addColorStop(1,'#657e82');
+    path(c,[[-25,-10],[-22,-37],[14,-39],[34,-29],[40,-10]],cabin,'#243940',1.3);
+    const glazing=c.createLinearGradient(0,-36,5,-16);
+    glazing.addColorStop(0,'#95c4cb');glazing.addColorStop(.26,'#487d90');glazing.addColorStop(1,'#193944');
+    path(c,[[-19,-33],[12,-34],[20,-20],[-19,-20]],glazing,'#263e46',1.65);
+    path(c,[[16,-34],[30,-27],[35,-17],[23,-20]],glazing,'#263e46',1.65);
+    line(c,[[-4,-33],[-4,-20]],'#8ca4a4',1.25);
+    line(c,[[-16,-22],[-9,-31],[3,-33]],'rgba(219,248,240,.62)',1.25);
+    line(c,[[25,-21],[29,-25]],'rgba(219,248,240,.58)',1.1);
+    line(c,[[-20,-30],[-21,-10],[-5,-10]],'#5a767a',1);
+    box(c,-12,-16,5,1.5,'#e3e5d8',.7);
+    path(c,[[-26,-35],[-26,-40],[10,-43],[23,-37],[15,-34]],'#d8dfd5','#426168',1.1);
+    line(c,[[-12,-42],[-12,-49],[1,-49]],'#a4bab8',1.4);
+    line(c,[[7,-41],[9,-52]],'#5f7c81',1.1);
+    box(c,-5,-45,10,3,'#e0a851',1);
+
+    // The near hull sweeps upward to the bow. The dark chine sits at the waterline.
+    const hull=c.createLinearGradient(0,-13,0,19);
+    hull.addColorStop(0,'#d1dbd4');hull.addColorStop(.24,'#9db5b6');
+    hull.addColorStop(.62,'#527583');hull.addColorStop(1,'#223f4c');
+    c.beginPath();c.moveTo(-61,-10);c.bezierCurveTo(-31,-10,38,-9,68,-14);
+    c.bezierCurveTo(63,-2,53,9,39,13);c.bezierCurveTo(14,19,-33,18,-57,14);c.closePath();
+    c.fillStyle=hull;c.fill();c.strokeStyle='#203b43';c.lineWidth=1.35;c.stroke();
+    c.save();c.clip();
+    c.beginPath();c.moveTo(-62,-6);c.bezierCurveTo(-23,-4,39,-3,69,-10);
+    c.bezierCurveTo(61,1,38,7,12,8);c.lineTo(-59,7);c.closePath();c.fillStyle=stripe;c.fill();
+    line(c,[[-61,10],[-34,11],[21,11],[44,8],[57,3]],premium?'#efc881':'#dce5d7',1.15);
+    if(detail){
+      c.fillStyle='#fff5db';c.font='bold 7px system-ui';c.textAlign='left';
+      c.fillText('RIVER RESCUE',-19,4);
+      rivets(c,-47,11,6,11);
+    }
+    c.restore();
+
+    line(c,[[-60,-10],[-37,-9],[33,-9],[53,-11],[67,-14]],'#e5e9dc',1.35);
+    line(c,[[36,-10],[36,-17],[51,-20],[61,-18],[61,-13]],rail,1.35);
+    line(c,[[47,-19],[47,-11],[56,-11],[56,-18]],'#839b9f',1);
+    line(c,[[-58,-11],[-58,-19],[-36,-18],[-36,-10]],rail,1.2);
+    for(const x of [-39,24])box(c,x,4,3,9,'#253e49',1.4);
+    oval(c,-34,-12,5.3,5.3,'#f79452');oval(c,-34,-12,2.65,2.65,'#465f64');
+    line(c,[[-38,-12],[-36,-12]],'#f8ecdb',1.2);
+    line(c,[[-32,-12],[-30,-12]],'#f8ecdb',1.2);
+    box(c,59,-12,3,2,'#d4ebca',.75);
+  }
   function draw(c,entity={},options={}){
     if(!c)return;const kind=kindOf(entity);
     const now=Number(options.now??Date.now()),phase=options.moving?now/110:0,scale=Math.max(.1,Math.min(4,Number(options.scale)||1)),heading=Number(entity.angle)||0,premium=options.livery==='extraction',base=options.color||(premium?'#296d72':'#466553');
@@ -42,18 +123,7 @@
       const rx=Math.cos(rotor)*85,ry=Math.sin(rotor)*9;line(c,[[-rx,-40-ry],[rx,-40+ry]],'#d1ded6',3.5);line(c,[[-rx*.55,-40+ry*.55],[rx*.55,-40-ry*.55]],'#66858a',2);oval(c,0,-40,5,3,'#324e54');
       box(c,45,5,6,3,'#e9e3bb',1);box(c,-34,-15,3,3,'#e7a284',1);
     }else if(kind==='boat'){
-      if(options.wake!==false){c.save();c.globalAlpha=options.moving?.65:.28;for(let i=0;i<4;i++){const drift=quiet?0:(now/90+i*9)%20;line(c,[[-58-drift-i*9,3-i*5],[-34-i*9,8-i*4]],'#b7e5df',1.6);line(c,[[-58-drift-i*9,15+i*5],[-34-i*9,10+i*4]],'#5ab7c0',1.4);}c.restore();}
-      const hull=c.createLinearGradient(0,-17,0,25);hull.addColorStop(0,'#bdcebf');hull.addColorStop(.35,base);hull.addColorStop(1,'#142e3a');
-      path(c,[[-62,-13],[35,-16],[66,0],[39,20],[-55,20],[-67,7]],hull,'#a9c6c3',2);
-      path(c,[[-52,-9],[31,-11],[50,0],[29,11],[-48,11]],'#7b958c','#c0cfc1',1);
-      metal(c,-22,-33,44,30,'#d2d7c4','#f1efda');glass(c,2,-29,16,14);crew(c,2,-29,16,14);glass(c,-17,-29,14,14);box(c,-11,-11,23,14,'#2f5058',2);
-      for(const x of[-43,-31]){box(c,x,-7,8,14,'#365a5e',2);line(c,[[x+2,-5],[x+6,-5]],'#87a7a0',1);}
-      box(c,-69,-5,9,15,'#253d46',2);box(c,-67,-7,6,4,'#9bb6b6',1);
-      line(c,[[-54,-15],[-54,-22],[34,-23],[52,-9]],'#d0d8c6',1.5);for(const x of[-43,-21,4,29])line(c,[[x,-21],[x,-12]],'#b9cec3',1);
-      line(c,[[8,-34],[8,-48]],'#4a666c',2);line(c,[[2,-48],[20,-48]],'#aacac7',1.5);box(c,-6,-39,15,3,'#d2c989',1);
-      for(const x of[-40,35]){line(c,[[x,0],[x,9]],'#ccd9c9',1);box(c,x-3,8,6,13,'#193540',3);line(c,[[x-1,10],[x-1,17]],'#577a82',1);}livery(c,kind,premium);
-      oval(c,31,2,6,6,'#ccbd84');oval(c,31,2,3.2,3.2,base);line(c,[[28,-2],[34,6]],'#f0e5c2',.7);
-      line(c,[[40,9],[52,2]],'#e7e7d1',1);rivets(c,-45,18,8,10);
+      drawRescueCraft(c,{now,moving:!!options.moving,quiet,premium,color:options.color,wake:options.wake!==false,detail:scale>=.8&&!globalThis.TigerSmoothPlay?.policy().battery});
     }else if(kind==='plane'){
       path(c,[[-85,-6],[-12,-12],[53,-10],[84,0],[53,11],[-70,9]],'#b6c8c1');path(c,[[-7,-7],[-39,-53],[-16,-48],[22,-7]],'#738e8e');path(c,[[-7,7],[-39,49],[-17,45],[22,7]],'#718b8d');path(c,[[-71,-4],[-91,-30],[-72,-28],[-51,-4]],base);glass(c,47,-7,20,8);for(let i=0;i<7;i++)glass(c,-33+i*10,-7,5,4);livery(c,kind,premium);line(c,[[-35,-31],[-35,-60]],'#d2ddd1',2);line(c,[[-35,29],[-35,58]],'#d2ddd1',2);
     }else{

@@ -99,8 +99,8 @@ test("Shared Story keeps a separate server-backed sanctuary and read-only leader
 });
 
 test("V11.4 cache key reaches every gameplay asset",()=>{
-  assert(html.includes("V18.3 (Living Battlefield — Better Lighting)"));
+  assert(html.includes("V18.3.1 (Living Battlefield — Rescue Boat)"));
   for(const file of ["extraction-geometry.js","ammo-modes.js","government-policy.js","tiger-intelligence.js","living-world.js","mission-map-truth.js","post-campaign.js","sanctuary.js","game.js","story-cinematics.js","field-systems.js","tutorial.js","squad-motion.js","shared-battlefield-renderer.js","squad-coop.js","extraction-qa.js","squad-coop.css"]){
-    assert(html.includes(`${file}?v=${["game.js","squad-coop.js","story-cinematics.js"].includes(file) ? "5311-battlefield-lighting" : file === "tutorial.js" ? "5311-battlefield-lighting" : file === "field-radio.js" ? "5301-wildlife-corridor" : file === "shared-battlefield-renderer.js" ? "5311-battlefield-lighting" : file === "vehicle-art.js" ? "5311-battlefield-lighting" : "5288-rescue-partners"}`),`stale cache key for ${file}`);
+    assert(html.includes(`${file}?v=${["game.js","squad-coop.js","story-cinematics.js"].includes(file) ? "5311-battlefield-lighting" : file === "tutorial.js" ? "5311-battlefield-lighting" : file === "field-radio.js" ? "5301-wildlife-corridor" : ["shared-battlefield-renderer.js","vehicle-art.js"].includes(file) ? "5312-rescue-boat" : "5288-rescue-partners"}`),`stale cache key for ${file}`);
   }
 });

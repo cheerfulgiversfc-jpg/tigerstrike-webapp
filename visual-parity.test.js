@@ -8,3 +8,12 @@ test('Live tiger transport and cages reuse production artwork and do not change 
 test('Artwork dependencies load before consumers and future art quality rules persist',()=>{const html=fs.readFileSync('index.html','utf8');assert(html.indexOf('vehicle-art.js?')<html.indexOf('shared-battlefield-renderer.js?'));assert(html.indexOf('showcase-scene.js?')<html.indexOf('elite-armory.js?'));assert(fs.readFileSync('AGENTS.md','utf8').includes('match or exceed'));});
 
 test('Training and intro tigers face their soldiers or civilians using the production facing contract',()=>{const {c,calls}=context();scene.draw(c,{current:'midnight',now:4100});assert(calls.some(x=>x[0]==='scale'&&x[1]===-1.28&&x[2]===1.28));const cinema=require('./story-cinematics');const before=calls.length;cinema.drawScene(c,9500);assert(calls.slice(before).some(x=>x[0]==='scale'&&x[1]<0));assert(fs.readFileSync('story-cinematics.js','utf8').includes('facing:direction'));});
+
+test('boat wake runs from the stern only when underway and can be suppressed for a still scene',()=>{
+  const capture=(options)=>{const {c,calls}=context();R.drawVehicle(c,{type:'boat',x:110,y:200,angle:Math.PI},{now:1200,scale:1,...options});return calls;};
+  const trail=ops=>ops.filter(([kind,x])=>kind==='moveTo'&&x < -76);
+  assert.equal(trail(capture({moving:false})).length,0);
+  assert(trail(capture({moving:true})).length>0);
+  assert.equal(trail(capture({moving:true,wake:false})).length,0);
+  assert.deepEqual(capture({moving:true,reducedMotion:true}),capture({moving:true,reducedMotion:true,now:2500}));
+});

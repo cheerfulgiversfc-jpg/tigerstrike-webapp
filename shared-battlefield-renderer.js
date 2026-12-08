@@ -5,7 +5,7 @@
 })(typeof globalThis!=="undefined"?globalThis:this,function(waterTerrain,chapterMaps,encounters,routes,fields,vehicleArt){
   "use strict";
 
-  const VERSION="18.3";
+  const VERSION="18.3.1";
   const TAU=Math.PI*2;
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,Number(value)||0));
   // World-space projection from light above and to the left.
@@ -1026,7 +1026,7 @@
   }
   const VEHICLE_SHADOWS=Object.freeze({
     truck:[73,10,34,13],transport:[126,12,34,14],suv:[55,10,33,10],bus:[86,11,36,13],
-    boat:[65,6,19,6],helicopter:[58,12,30,12],plane:[84,16,22,22]
+    boat:[63,5,14,6],helicopter:[58,12,30,12],plane:[84,16,22,22]
   });
   function drawVehicleShadow(ctx,entity={},options={}){
     if(options.shadow===false)return;
