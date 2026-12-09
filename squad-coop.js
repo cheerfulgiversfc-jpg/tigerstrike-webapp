@@ -2848,7 +2848,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
   }
 
   function drawPremiumDistrictTexture(ctx,view,worldW,worldH,now){
-    if(window.TigerStrikeBattlefieldRenderer?.drawGroundTexture)return window.TigerStrikeBattlefieldRenderer.drawGroundTexture(ctx,view);
+    if(window.TigerStrikeBattlefieldRenderer?.drawGroundTexture)return window.TigerStrikeBattlefieldRenderer.drawGroundTexture(ctx,view,{clearZones:sceneryClearZones});
     const glow=ctx.createRadialGradient(view.x+view.w*.28,view.y+view.h*.18,20,view.x+view.w*.28,view.y+view.h*.18,Math.max(view.w,view.h)*.78);
     glow.addColorStop(0,"rgba(253,230,138,.13)");glow.addColorStop(.5,"rgba(74,222,128,.045)");glow.addColorStop(1,"rgba(2,6,23,.16)");ctx.fillStyle=glow;ctx.fillRect(view.x,view.y,view.w,view.h);
     const start=Math.max(0,Math.floor((view.x+view.y)/83));
@@ -3535,6 +3535,8 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     if(!state.camera.ready){state.camera.x=targetX;state.camera.y=targetY;state.camera.ready=true;}
     else{const cameraBlend=1-Math.pow(1-.16,clamp(dt,0,.1)*60);state.camera.x+=(targetX-state.camera.x)*cameraBlend;state.camera.y+=(targetY-state.camera.y)*cameraBlend;}
     const view={x:state.camera.x,y:state.camera.y,w,h};ctx.clearRect(0,0,w,h);ctx.save();const impactShake=combatPresentation?.shake(Date.now())||{x:0,y:0};ctx.translate(-view.x+impactShake.x,-view.y+impactShake.y);
+    const battlefield=window.TigerStrikeBattlefieldRenderer;
+    battlefield?.beginTerrainReactions?.(ctx,{id:`${snap.code}:${snap.startedAt}`,now:performance.now(),view,waterZones:snap.waterZones});
     drawExpandedDistrict(ctx,snap,view);
     if(snap.rescueHouse && (snap.securedCivilianIds||[]).length){
       ctx.fillStyle='#bbf7d0';ctx.font='900 13px system-ui';ctx.textAlign='center';
@@ -3574,6 +3576,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       }
       ctx.globalAlpha=p.online===false?.5:1;drawStorySoldier(ctx,p,source,draw,mine);ctx.globalAlpha=1;
     }
+    battlefield?.endTerrainReactions?.(ctx);
     combatPresentation?.draw(ctx,Date.now());
     reactionPresentation?.draw(ctx,Date.now(),window.TigerCombatFeel?.settings(),view);
     drawFieldRadio(ctx);

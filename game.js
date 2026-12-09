@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5311";
+const TS_BUILD = "5314";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -54238,7 +54238,7 @@ function drawSharedStoryDistrictFoundation(w, h, heavy=false, view={x:0,y:0,w,h}
   ctx.fillStyle = terrain;
   ctx.fillRect(0, 0, w, h);
   const renderer=globalThis.TigerStrikeBattlefieldRenderer;
-  renderer?.drawGroundTexture(ctx,view,{heavy});
+  renderer?.drawGroundTexture(ctx,view,{heavy,clearZones,waterZones});
 
   for(let oy=Math.max(0,Math.floor((view.y-160)/1100)*1100); oy<Math.min(h,view.y+view.h+160); oy+=1100){
     for(let ox=Math.max(0,Math.floor((view.x-180)/1200)*1200); ox<Math.min(w,view.x+view.w+180); ox+=1200){
@@ -64919,6 +64919,7 @@ function draw(){
       const camY = clamp(Number(camOffsetRaw?.y) || 0, 0, maxCamY);
       const shake = liteRender ? { active:false, x:0, y:0 } : sampleCameraShake();
       const cine = liteRender ? { active:false, x:0, y:0, scale:1 } : sampleBattleCinematic();
+      const battlefield=globalThis.TigerStrikeBattlefieldRenderer;
       let ctxSaved = false;
       try{
         if(!cv || !ctx) return;
@@ -64941,6 +64942,8 @@ function draw(){
         if(shake.active){
           ctx.translate(shake.x, shake.y);
         }
+        battlefield?.beginTerrainReactions?.(ctx,{id:S._missionRunId||S,now:performance.now(),
+          view:{x:camX,y:camY,w:viewW,h:viewH},waterZones:__mapWaterZones,heavy:frameIsSlow()});
         let mapDrawOk = safeTick("drawSceneMap", drawMapScene);
         if(!mapDrawOk){
           mapDrawOk = safeTick("drawSceneMapFallback", ()=>{
@@ -65023,6 +65026,7 @@ function draw(){
         drawFailSafeScene(camX, camY);
       } finally {
         if(ctxSaved){
+          battlefield?.endTerrainReactions?.(ctx);
           try{ ctx.restore(); }catch(e){}
         }
         try{

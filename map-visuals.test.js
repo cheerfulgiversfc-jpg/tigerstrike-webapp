@@ -2,8 +2,8 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const art=require('./shared-battlefield-renderer');
 const waterTerrain=require('./water-terrain');
 const game=fs.readFileSync('game.js','utf8'),coop=fs.readFileSync('squad-coop.js','utf8');
-function canvas(){
-  const calls=[];const ctx=new Proxy({}, {get:(_,key)=>/create.*Gradient/.test(key)?(...args)=>{calls.push([key,...args]);return {addColorStop:(...values)=>calls.push(['colorStop',...values])};}:(...args)=>calls.push([key,...args]),set:()=>true});
+function canvas(styles=false){
+  const calls=[];const ctx=new Proxy({}, {get:(_,key)=>/create.*Gradient/.test(key)?(...args)=>{calls.push([key,...args]);return {addColorStop:(...values)=>calls.push(['colorStop',...values])};}:(...args)=>calls.push([key,...args]),set:(_,key,value)=>{if(styles)calls.push([key,value]);return true;}});
   return {ctx,calls};
 }
 function solo(ctx,renderer=art){const scope={ctx,TigerWaterTerrain:waterTerrain,TigerStrikeBattlefieldRenderer:renderer};vm.runInNewContext(game.slice(game.indexOf('function drawSharedStoryTree('),game.indexOf('function drawMissionMapTruthOverlay(')),scope);return scope;}
@@ -129,4 +129,74 @@ test('bridge supports appear only for real crossings and keep the depth geometry
   art.drawWaterBridges(closed.ctx,[{...river,bridges:[]}],{view});
   assert.equal(closed.calls.length,0);
   assert.equal(JSON.stringify(river),before);
+});
+
+test('footfalls distinguish dirt, pavement and visible rain puddles, with fewer particles in Battery Saver',()=>{
+  const view={x:0,y:0,w:240,h:240};
+  const effects=({surface,weather='clear',heavy=false,protectedArea=false,puddle=false})=>{
+    const {ctx,calls}=canvas(true);
+    art.beginTerrainReactions(ctx,{id:'test',view,heavy,now:1000});
+    if(surface)art.drawTerrainPath(ctx,[[0,100],[230,100]],100,{surface});
+    let x=110,y=68;
+    art.drawRainPuddles(ctx,view,{weather,now:1000});
+    if(puddle){
+      const impact=calls.find(row=>row[0]==='ellipse');
+      x=impact[1]-14;y=impact[2]-31; // In front of the first planted boot.
+    }
+    if(protectedArea)art.drawGroundTexture(ctx,view,{clearZones:[{x,y,r:44,objective:true}]});
+    const from=calls.length;
+    const soldier=Object.freeze({x,y,face:0});
+    art.drawSoldier(ctx,soldier,{phase:0,blend:1,moveX:1,moveY:0});
+    art.endTerrainReactions(ctx);
+    return calls.slice(from).map(c=>c[1]).filter(s=>typeof s==='string');
+  };
+  const count=(values,color)=>values.filter(s=>s.startsWith(color)).length;
+  const dust='rgba(189,159,115,',splash='rgba(201,235,234,';
+  assert.equal(count(effects({surface:'dirt'}),dust),2);
+  assert.equal(count(effects({surface:'dirt',heavy:true}),dust),1);
+  assert.equal(count(effects({surface:'paved'}),dust),0);
+  assert.equal(count(effects({surface:'dirt',protectedArea:true}),dust),0);
+  assert.equal(count(effects({surface:'dirt',weather:'rain'}),dust),0);
+  assert(count(effects({weather:'rain',puddle:true}),splash)>0);
+});
+
+test('grass blades bend at world positions, recover, and reset between missions',()=>{
+  const view={x:0,y:0,w:240,h:240}, {ctx,calls}=canvas();
+  const paint=(now,id='first')=>{
+    art.beginTerrainReactions(ctx,{id,now,view});
+    const start=calls.length;
+    art.drawGroundTexture(ctx,view);
+    return calls.slice(start).filter(([op])=>op==='quadraticCurveTo');
+  };
+  const baseline=paint(1);
+  const [,, ,tipX,tipY]=baseline.find(c=>c[3]>55&&c[3]<160&&c[4]>70&&c[4]<160);
+  art.drawSoldier(ctx,{x:tipX,y:tipY-23},{blend:1,moveX:1,moveY:0});
+  art.endTerrainReactions(ctx);
+  assert.notDeepEqual(paint(17),baseline);
+  art.endTerrainReactions(ctx);
+  assert.deepEqual(paint(500),baseline);
+  art.drawTiger(ctx,{x:tipX,y:tipY-25,hp:40},{walking:true,blend:1,moveX:-1,moveY:0,now:500});
+  art.endTerrainReactions(ctx);
+  assert.notDeepEqual(paint(516),baseline);
+  art.endTerrainReactions(ctx);
+  assert.deepEqual(paint(532,'new mission'),baseline);
+  art.endTerrainReactions(ctx);
+});
+
+test('a swimmer creates a speed-dependent wake clipped out of the banks and bridge deck',()=>{
+  const river=waterTerrain.river(2400,1600,[1200]),x=1110,y=waterTerrain.banks(river,x).center;
+  const wake=(blend,heavy=false)=>{
+    const {ctx,calls}=canvas(true);
+    art.beginTerrainReactions(ctx,{id:'river',waterZones:[river],heavy,now:900});
+    art.drawSoldier(ctx,{x,y,face:Math.PI},{swimming:true,blend,moveX:1,moveY:0,now:900});
+    art.endTerrainReactions(ctx);
+    return calls.slice(0,calls.findIndex(([op,x,y,w,h])=>op==='rect'&&w===260&&h===140));
+  };
+  const still=wake(0),slow=wake(.35),fast=wake(1),battery=wake(1,true);
+  const firstWave=log=>log.find(([op])=>op==='quadraticCurveTo');
+  assert(!firstWave(still));
+  assert.notDeepEqual(firstWave(slow),firstWave(fast));
+  assert(fast.some(([op,rule])=>op==='clip'&&rule==='evenodd'));
+  assert(fast.some(([op,value])=>op==='rotate'&&value===0),'wake follows velocity even when aiming backwards');
+  assert(battery.length<fast.length);
 });
