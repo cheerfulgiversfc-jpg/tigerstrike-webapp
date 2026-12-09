@@ -27,6 +27,7 @@
     pollTimer:0,
     frame:0,
     transportFrame:0,
+    departureFrame:0,
     lastFrameAt:0,
     lastSyncAt:0,
     lastActionUiAt:0,
@@ -1032,7 +1033,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       <div class="squadBanner ${["complete","failed"].includes(snap.status) ? "show" : ""}" id="squadResultBanner">
         <div class="squadBannerTitle">${snap.status === "complete" ? (snap.expedition?"🛟 Expedition Stage Complete":"🏆 Squad Extracted!") : (snap.failureReason === "squad_wipe" ? "💀 Squad Wiped" : (snap.failureReason === "teammate_left" ? "🔄 Teammate Left" : "⏱️ Operation Failed"))}</div>
         <div class="squadBannerText">${snap.status === "complete" && snap.expedition ? (expedition.isFinal(snap.expedition.id,snap.expedition.stage)?`${snap.expedition.id==='wildlife-corridor'?`Protected reserve secured · ${snap.expedition.cargo.length} recorded transport animals released. Workers remain safe at the shelter.`:`Evacuated by ${snap.expedition.helicopter?'helicopter':'boat'}: ${esc(snap.civilians.filter(c=>c.secured).map(c=>c.name).join(", "))}.`}`:(snap.expedition.stage===2?esc(expedition.definition(snap.expedition.id).routes[snap.expedition.route].checkpointResult||expedition.definition(snap.expedition.id).routes[snap.expedition.route].result):"The captain can save and choose how to play the next stage.")) : snap.status === "complete" ? `${sharedStoryActive() ? (Number(state.storyMissionLevel || 1) >= 100 ? "Story Mission 100 completed together. Both players can claim the final reward—the full Shared Story campaign is complete." : `Story Mission ${Number(state.storyMissionLevel || 1)} completed together. Story Mission ${Number(state.storyMissionLevel || 1) + 1} unlocks when each player claims the result.`) : `${snap.memberCount > 1 ? "Both players cleared" : "You cleared"} ${esc(selectedOperation().title)}. Every participating player can claim one personal reward.`}` : (snap.failureReason === "squad_wipe" ? `${snap.memberCount > 1 ? "Both soldiers used their field life" : "Your soldier used the field life"} and went down. The squad leader can restart this mission.` : (snap.failureReason === "teammate_left" ? "Your teammate left during the mission. The squad code is still yours. Invite them back or add another player, then restart together." : (snap.failureReason==="required_capture_lost"?"The marked tiger was killed. Restart and use Rubber rounds, then Capture.":`Time expired. The squad leader can restart ${esc(missionName())}.`)))}</div>
-        ${snap.status==='complete'&&(snap.expedition?.boat||snap.expedition?.helicopter||snap.expedition?.release?.complete)?`<div class="squadTransportMovie"><canvas id="squadExpeditionBoat" width="560" height="232" aria-label="${snap.expedition.release?'Recorded conservation animals unloading into the protected reserve':snap.expedition.helicopter?'Rescue helicopter boarding and flying survivors home':'Rescue boat carrying the survivors downriver'}"></canvas><div class="squadRow"><button class="squadBtn" data-squad-command="expedition-movie">Watch again</button><button class="squadBtn" data-squad-command="expedition-skip">Skip scene</button></div></div>`:''}
+        ${snap.status==='complete'&&departureSceneLabel(snap)?`<div class="squadTransportMovie"><canvas id="squadExpeditionBoat" width="560" height="232" aria-label="${departureSceneLabel(snap)}"></canvas><div class="squadRow"><button class="squadBtn" data-squad-command="expedition-movie">Watch again</button><button class="squadBtn" data-squad-command="expedition-skip">Skip scene</button></div></div>`:''}
         ${!snap.expedition && snap.status === "complete" && (snap.capturedIds || []).length ? `<div class="squadTransportMovie"><div class="squadSmall">🚛 Wildlife Recovery • ${(snap.capturedIds || []).length} cage${(snap.capturedIds || []).length===1?"":"s"}</div><canvas id="squadTransportCanvas" width="520" height="210" aria-label="Co-op wildlife transport movie"></canvas><button type="button" class="squadBtn" data-squad-command="transport-skip">Skip Movie</button></div>` : ""}
         <section id="squadLaunchFeedback" hidden></section><div class="squadResultActions" id="squadResultActions">${completionActionsHtml()}</div>
       </div>
@@ -1319,8 +1320,8 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     else {
       drawArena();
       if(state.snapshot?.status==='complete'){
-        if(expeditionActive())playExpeditionDeparture();
-        else startSquadTransportMovie();
+        if(departureSceneLabel(state.snapshot))playExpeditionDeparture();
+        if(!expeditionActive())startSquadTransportMovie();
       }
     }
     syncSquadMusicContext();
@@ -1472,7 +1473,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       },
       'expedition-save-exit':()=>saveExpeditionExit(),
       'expedition-movie':()=>playExpeditionDeparture(true),
-      'expedition-skip':()=>{cancelAnimationFrame(state.transportFrame);drawExpeditionDeparture(1);},
+      'expedition-skip':()=>{cancelAnimationFrame(state.departureFrame);drawExpeditionDeparture(1);},
       shop:()=>openEquipment("shop"),
       inventory:()=>openEquipment("inventory"),
       'combat-comfort':()=>window.TigerCombatFeel?.openComfort(),
@@ -1761,8 +1762,10 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     stopPolling();
     cancelAnimationFrame(state.frame);
     cancelAnimationFrame(state.transportFrame);
+    cancelAnimationFrame(state.departureFrame);
     state.frame = 0;
     state.transportFrame = 0;
+    state.departureFrame = 0;
     Object.keys(state.move).forEach((key)=>{ state.move[key] = false; });
     state.joystick = { active:false, pointerId:null, x:0, y:0 };
     const overlay = $("liveSquadOverlay");
@@ -2364,6 +2367,24 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
   function drawRescueHelicopter(ctx,x,y,size=1,groundY=y){
     window.TigerStrikeBattlefieldRenderer.drawVehicle(ctx,{type:'helicopter',x,y},{now:Date.now(),scale:size,groundY,livery:squadExtractionAppearance()?.extraction});
   }
+  function fieldTransportType(snap){
+    if(snap.expedition)return snap.expedition.helicopter?'helicopter':'';
+    const kind=snap.mission?.extractionType;
+    return kind==='helicopter'?'helicopter':kind==='vehicle'?'truck':'';
+  }
+  function departureSceneLabel(snap){
+    if(snap.expedition?.release?.complete)return 'Recorded conservation animals unloading into the protected reserve';
+    if(snap.expedition?.boat)return 'Rescue boat carrying the survivors downriver';
+    const type=fieldTransportType(snap);
+    return type==='helicopter'?'Rescue helicopter boarding and flying the team home':type==='truck'?'Rescue truck boarding and driving away':'';
+  }
+  function transportPassengers(snap,includeSquad=false){
+    const civilians=(snap.civilians||[]).filter(c=>c.secured).map(person=>({person}));
+    if(!includeSquad)return civilians;
+    return civilians.concat((snap.players||[]).filter(p=>(snap.extractionReadyIds||[]).includes(p.userId)).map(person=>({
+      person,soldier:true,uniformPalette:window.TigerMasteryRewards?.uniformPalette(person.masteryIdentity?.uniform?.id)
+    })));
+  }
 
   function drawHighlandPeak(ctx,x,y,size=1){
     ctx.save();ctx.translate(x,y);ctx.scale(size,size);
@@ -2721,54 +2742,52 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     }
     const heli=snap.expedition.helicopter;
     if(heli&&snap.status!=='complete'&&visible(heli.x,heli.y,450)){
-      const boarding=snap.expedition.boardingMs>0;
-      const progress=boarding?clamp(1-snap.expedition.boardingMs/8000,0,1):0;
-      const approach=boarding?1-clamp(progress/.25,0,1):1;
-      drawRescueHelicopter(ctx,heli.x+130*approach,heli.y-170*approach,1.3,heli.y);
-      if(boarding){
-        const actors=[...snap.civilians.filter(c=>c.secured).map(c=>({entity:c,civilian:true})),...snap.players.map(p=>({entity:p}))];
-        actors.forEach((actor,i)=>{
-          const walk=clamp((progress-.25)/.45-i*.12,0,1);if(walk>=1)return;
-          ctx.save();ctx.translate(heli.x-135+walk*135,heli.y+75-walk*50+i*6);ctx.scale(.65,.65);
-          if(actor.civilian)window.TigerStrikeBattlefieldRenderer.drawCivilian(ctx,{...actor.entity,x:0,y:0,secured:false,following:true},{now:Date.now()});
-          else drawStorySoldier(ctx,actor.entity,{...actor.entity,x:0,y:0,face:0,moving:true},{x:0,y:0},actor.entity.userId===viewerId());
-          ctx.restore();
-        });
-      }
+      const boarding=Number(snap.expedition.boardingStartedAt)||0;
+      const now=Number(snap.serverNow||Date.now())+(snap.paused?0:Math.min(1000,Math.max(0,performance.now()-Number(state.snapshotReceivedAt||performance.now()))));
+      const elapsed=boarding?Math.max(0,now-boarding):0;
+      const approach=1-clamp(elapsed/1800,0,1);
+      const open=clamp((elapsed-1800)/550,0,1);
+      const rows=transportPassengers(snap);
+      const passengers=boarding?rows.flatMap((row,slot)=>{
+        const arrival=window.TigerCivilianRescue.arrivalFrame(row.person.rescueArrival,now);
+        if(arrival&&!arrival.done)return [];
+        return [{...row,slot,progress:window.TigerCivilianRescue.boardingProgress(elapsed-2350,Math.max(1,snap.expedition.boardingDuration-2350),slot,rows.length)}];
+      }):[];
+      window.TigerStrikeBattlefieldRenderer.drawBoardingTransport(ctx,{type:'helicopter',x:heli.x+130*approach,y:heli.y-170*approach},
+        {now,scale:1.3,open,approaching:approach>0,groundY:heli.y,passengers,livery:squadExtractionAppearance()?.extraction});
     }
   }
 
-  function drawMountainDeparture(ctx,canvas,snap,progress){
-    const heli=snap.expedition.helicopter,renderer=window.TigerStrikeBattlefieldRenderer;
-    const view={x:heli.x-canvas.width*.5,y:heli.y-canvas.height*.65,w:canvas.width,h:canvas.height};
+  function drawTransportDeparture(ctx,canvas,snap,progress,type){
+    const renderer=window.TigerStrikeBattlefieldRenderer,rescue=window.TigerCivilianRescue;
+    const start=snap.expedition?.helicopter||snap.extraction;
+    const view={x:start.x-canvas.width*.5,y:start.y-canvas.height*.62,w:canvas.width,h:canvas.height};
+    const now=Date.now();
+    const rows=transportPassengers(snap,true).slice(0,10);
+    const frame=rescue.transportDepartureFrame(progress,0,rows.length);
+    const approach=type==='helicopter'?1-clamp(progress/.10,0,1):0;
     ctx.save();ctx.translate(-view.x,-view.y);
-    const scene=snap.expedition.scene;
-    renderer.drawStoryMapFoundation(ctx,{level:21,worldW:snap.world.width,worldH:snap.world.height,view,
-      waterZones:snap.waterZones,useMissionWater:true,trails:scene.path,mountain:scene,
-      clearZones:[{...snap.extraction,r:230,objective:true}],now:Date.now(),routesEnabled:false,fieldsEnabled:false});
-    const home=scene.shelter;renderer.drawMapHouse(ctx,home.x,home.y,home.w,home.h,{roof:'#536b67'});
-    renderer.drawBattlefieldFinish(ctx,view,{now:Date.now(),mission:snap.mission,light:false});
-    const lift=clamp((progress-.45)/.55,0,1),x=heli.x+lift*canvas.width*.85,y=heli.y-lift*canvas.height*.65;
-    drawRescueHelicopter(ctx,x,y,1.25-lift*.35,heli.y);
-    const actors=[...snap.civilians.filter(c=>c.secured).map(c=>({entity:c,civilian:true})),...snap.players.map(p=>({entity:p}))];
-    actors.forEach((actor,i)=>{
-      const walk=clamp(progress/.30-i*.075,0,1);ctx.save();
-      ctx.translate(walk<1?heli.x-125+walk*125:x-32+i*12,walk<1?heli.y+63-walk*45:y+9);
-      ctx.scale(walk<1?.55:.29,.55*(walk<1?1:.53));
-      const entity={...actor.entity,x:0,y:0,secured:false,moving:walk<1,face:0};
-      if(actor.civilian)renderer.drawCivilian(ctx,entity,{now:Date.now()});
-      else renderer.drawSoldier(ctx,entity,{now:Date.now(),uniformPalette:window.TigerEliteCatalog?.palettes[entity.eliteAppearance?.soldier]||window.TigerMasteryRewards?.uniformPalette(entity.masteryIdentity?.uniform?.id)});
-      ctx.restore();
-    });
-    ctx.restore();
+    renderer.beginTerrainReactions(ctx,{id:'transport-departure',view,waterZones:snap.waterZones});
+    try{drawExpandedDistrict(ctx,snap,view);
+      const lane=type==='truck'?renderer.truckExitLane(ctx,start):null;
+      const x=lane?lane.x+lane.dx*frame.travel:start.x+approach*72+(type==='helicopter'?frame.travel*canvas.width*.68:0);
+      const y=lane?lane.y-29+lane.dy*frame.travel:start.y-approach*90-(type==='helicopter'?frame.travel*canvas.height*.67:0);
+      const passengers=rows.map((row,slot)=>({...row,slot,progress:rescue.transportDepartureFrame(progress,slot,rows.length).boarding}));
+      renderer.drawBoardingTransport(ctx,{type,x,y,angle:lane?.angle??0},{
+        now,scale:type==='helicopter'?1.16-frame.travel*.30:.92,groundY:start.y,
+        open:frame.open,moving:frame.travel>0,approaching:approach>0,passengers,
+        livery:squadExtractionAppearance()?.extraction,reducedMotion:window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      });
+    }finally{renderer.endTerrainReactions(ctx);ctx.restore();}
   }
 
   function drawExpeditionDeparture(progress){
     const canvas=$('squadExpeditionBoat'),snap=state.snapshot;
     const boat=snap?.expedition?.boat,river=snap?.waterZones?.[0];
-    if(!canvas)return;
+    if(!canvas||!snap)return;
     if(snap?.expedition?.release){drawCorridorRelease(canvas,snap,progress);return;}
-    if(snap?.expedition?.helicopter){drawMountainDeparture(canvas.getContext('2d'),canvas,snap,progress);return;}
+    const transport=fieldTransportType(snap);
+    if(transport){drawTransportDeparture(canvas.getContext('2d'),canvas,snap,progress,transport);return;}
     if(!boat||!river)return;
     const x=boat.x+(boat.endX-boat.x)*progress;
     const bank=window.TigerWaterTerrain.banks;
@@ -2785,8 +2804,8 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
 
   function playExpeditionDeparture(replay=false){
     if(!$('squadExpeditionBoat'))return;
-    cancelAnimationFrame(state.transportFrame);
-    const run=state.snapshot.code;
+    cancelAnimationFrame(state.departureFrame);
+    const run=`${state.snapshot.code}:${state.snapshot.startedAt}`;
     if(window.matchMedia('(prefers-reduced-motion: reduce)').matches||(!replay&&state.departureRun===run)){
       drawExpeditionDeparture(1);
       return;
@@ -2796,9 +2815,9 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     const frame=now=>{
       const progress=clamp((now-started)/4800,0,1);
       drawExpeditionDeparture(progress);
-      if(progress<1)state.transportFrame=requestAnimationFrame(frame);
+      if(progress<1)state.departureFrame=requestAnimationFrame(frame);
     };
-    state.transportFrame=requestAnimationFrame(frame);
+    state.departureFrame=requestAnimationFrame(frame);
   }
 
   function drawSquadTransportMovie(progress=0){
@@ -3450,6 +3469,13 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     if(support&&!['iron_armory','bloodroot_clinic','amara_hospital','crimson_camp','veil_outpost','riverveil_station','shadow_command','nightveil_command','silent_command','emberfall_command','crownfall_command','brokenwater_station','floodplain_clinic','tidefang_station','silverpeak_lodge','whiteout_station'].includes(support.type)&&visible(support.x,support.y,190)){ctx.fillStyle="rgba(16,185,129,.18)";ctx.strokeStyle="#6ee7b7";ctx.lineWidth=6;ctx.beginPath();ctx.arc(support.x,support.y,support.r,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.fillStyle="#d1fae5";ctx.fillRect(support.x-52,support.y-34,104,72);ctx.fillStyle="#065f46";ctx.beginPath();ctx.moveTo(support.x-66,support.y-34);ctx.lineTo(support.x,support.y-82);ctx.lineTo(support.x+66,support.y-34);ctx.closePath();ctx.fill();ctx.fillStyle="#047857";ctx.fillRect(support.x-12,support.y+2,24,36);ctx.fillStyle="rgba(2,44,34,.94)";roundRect(ctx,support.x-104,support.y-118,208,30,9);ctx.fill();ctx.fillStyle="#d1fae5";ctx.font="950 12px system-ui";ctx.textAlign="center";ctx.fillText(String(support.label||"DISTRICT SUPPORT").toUpperCase(),support.x,support.y-98);if(support.type==="jungle_ranger"){for(let i=0;i<Math.max(1,Number(support.returningCivilians||0));i++){const wx=support.x-30+i*60,wy=support.y+70;ctx.fillStyle="#86efac";ctx.beginPath();ctx.arc(wx,wy-18,9,0,Math.PI*2);ctx.fill();ctx.fillStyle="#166534";ctx.fillRect(wx-8,wy-9,16,25);ctx.fillStyle="#d1fae5";ctx.font="900 9px system-ui";ctx.fillText(i?"SCOUT":"MEDIC",wx,wy+29);}}}
     const house=snap.rescueHouse;if(Number(snap.mission?.rescueRequired||0)>0&&house&&visible(house.x,house.y,190)){ctx.fillStyle="rgba(34,197,94,.20)";ctx.strokeStyle="#4ade80";ctx.lineWidth=6;ctx.beginPath();ctx.arc(house.x,house.y,house.r,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.fillStyle="#fef3c7";ctx.fillRect(house.x-58,house.y-38,116,82);ctx.fillStyle="#92400e";ctx.beginPath();ctx.moveTo(house.x-72,house.y-38);ctx.lineTo(house.x,house.y-94);ctx.lineTo(house.x+72,house.y-38);ctx.closePath();ctx.fill();ctx.fillStyle="#78350f";ctx.fillRect(house.x-14,house.y+4,28,40);ctx.fillStyle="rgba(2,44,34,.92)";roundRect(ctx,house.x-82,house.y-130,164,30,9);ctx.fill();ctx.fillStyle="#dcfce7";ctx.font="950 13px system-ui";ctx.textAlign="center";ctx.fillText("RESCUE HOUSE",house.x,house.y-110);}
     const ex=snap.extraction;
+    const fieldTransport=!snap.expedition&&fieldTransportType(snap);
+    if(fieldTransport&&snap.status==='active'&&visible(ex.x,ex.y,500)){
+      const renderer=window.TigerStrikeBattlefieldRenderer;
+      const lane=fieldTransport==='truck'?renderer.truckExitLane(ctx,ex):null;
+      renderer.drawBoardingTransport(ctx,{type:fieldTransport,x:lane?.x??ex.x,y:lane?lane.y-29:ex.y,angle:lane?.angle??0},
+        {now:Date.now(),scale:.92,open:0,livery:squadExtractionAppearance()?.extraction});
+    }
     const boat=snap.expedition?.boat;
     if(boat&&snap.waterZones?.[0]&&visible(boat.x,boat.y,250)){
       const bank=window.TigerWaterTerrain.banks(snap.waterZones[0],boat.x);
@@ -3562,10 +3588,9 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     if(snap.fieldVersion===1)window.TigerFieldOperations?.draw(ctx,{level:snap.storyMissionLevel,world:snap.world,view,state:{...localSnapshotPlayer()?.fieldOps,towerUntil:snap.fieldTowerUntil},lead:snap.fieldLead,tigers:snap.tigers,now:Number(snap.fieldNow||0)+(snap.paused?0:Math.min(1000,Math.max(0,performance.now()-Number(state.snapshotReceivedAt||performance.now()))))});
     const inView=(point,pad=220)=>window.TigerSmoothPlay?.visible?window.TigerSmoothPlay.visible(point,view,pad):true;
     const visibleTigers=(snap.tigers||[snap.boss]).filter(t=>t&&inView(t,t.carcass?480:220));
-    const helicopterBoarding=!!snap.expedition?.helicopter&&snap.expedition.boardingMs>0;
     const aboard=!!snap.expedition?.ferry?.active;
     for(const civ of snap.civilians||[]){
-      if((aboard&&civ.following)||(helicopterBoarding&&civ.secured))continue;
+      if(aboard&&civ.following)continue;
       const arrival=window.TigerCivilianRescue?.arrivalFrame(civ.rescueArrival,now);
       if(inView(arrival&&!arrival.done?arrival:civ))drawStoryCivilian(ctx,civ,(snap.rescuedIds||[]).includes(civ.id),arrival);
       else state.civilianDraw?.delete(`${snap.code}:${snap.startedAt}:${civ.id}`);
@@ -3576,7 +3601,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     for(const tiger of snap.tigers||[])if(!visibleTigers.includes(tiger))state.walkVisual.delete(`tiger:${tiger.id}`);
     if(aboard)drawExpeditionFerry(ctx,snap,now);
     for(const p of (snap.players||[])){
-      if(aboard||helicopterBoarding)continue;
+      if(aboard)continue;
       const mine=Number(p.userId)===viewerId(),source=mine&&state.local?state.local:p;
       const remote=mine ? null : (state.remoteDraw.get(p.userId) || squadMotion.accept(null, p, performance.now(), snap.world));
       const draw=mine ? { x:Number(source.x), y:Number(source.y) } : { x:Number(remote.drawX), y:Number(remote.drawY) };

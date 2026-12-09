@@ -62,6 +62,12 @@
     const start=(duration-travel)*.85*index/Math.max(1,count-1);
     return unit((elapsed-start)/travel);
   }
+  function transportDepartureFrame(progress,index,count){
+    const p=unit(progress);
+    const travel=ease((p-.65)/.35);
+    const open=ease((p-.10)/.10)*(1-ease((p-.53)/.12));
+    return {travel,open,boarding:boardingProgress((p-.19)*10000,3500,index,count)};
+  }
   function status(c={},viewerId=0){
     if(c.secured||c.evac)return 'Safely rescued';
     if(c.following){const owner=c.escortOwner==='rescue'?'Rescue team':(!c.followingUserId||Number(c.followingUserId)===Number(viewerId)?'Following you':'Following teammate');return injured(c)?`Injured • ${owner}`:owner;}
@@ -89,5 +95,5 @@
     }
     ctx.restore();
   }
-  return Object.freeze({VERSION:'18.6',ARRIVAL_MS,start,advance,arrival,arrivalFrame,assistPose,nearestAssist,boardingProgress,status,reaction,drawReaction});
+  return Object.freeze({VERSION:'18.7',ARRIVAL_MS,start,advance,arrival,arrivalFrame,assistPose,nearestAssist,boardingProgress,transportDepartureFrame,status,reaction,drawReaction});
 });

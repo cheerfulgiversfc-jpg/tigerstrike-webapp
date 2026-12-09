@@ -89,6 +89,22 @@ for(const route of ['forest','ridge'])for(const count of [1,2]){
       if(stage===3){
         view=await snap(room,host);assert(view.expedition.helicopter);assert(!view.expedition.boat);
         assert(view.expedition.boardingMs>0);
+        const boarding={...view,serverNow:view.expedition.boardingStartedAt+4400};
+        const field=createHarness({userId:host.id,snapshot:boarding});
+        const paint=field.ctx.TigerStrikeBattlefieldRenderer.drawBoardingTransport;
+        const frames=[];
+        const soldiers=new Set(),paintSoldier=field.ctx.TigerStrikeBattlefieldRenderer.drawSoldier;
+        field.ctx.TigerStrikeBattlefieldRenderer.drawSoldier=(ctx,entity,options)=>{
+          if(entity.userId)soldiers.add(entity.userId);
+          return paintSoldier(ctx,entity,options);
+        };
+        field.ctx.TigerStrikeBattlefieldRenderer.drawBoardingTransport=(ctx,vehicle,options)=>{
+          frames.push(options);return paint(ctx,vehicle,options);
+        };
+        field.qa.drawArena();
+        assert.equal(frames.at(-1).open,1);
+        assert(frames.at(-1).passengers.every(row=>row.person.secured&&!row.soldier));
+        for(const player of boarding.players)assert(soldiers.has(player.userId),'players stay visible during the live hold');
         await place(room,host,view.spawns[0]);assert.equal((await snap(room,host)).expedition.boardingMs,0);
         await place(room,host,view.extraction);await snap(room,host);
         await M.setState(roomKey(room),{...await S.readSession(code),expeditionBoardingAt:Date.now()-E.holdMs});

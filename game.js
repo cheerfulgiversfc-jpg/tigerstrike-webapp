@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5315";
+const TS_BUILD = "5316";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -51862,17 +51862,28 @@ function drawGroundScorch(x, y, r=54, angle=0){
   ctx.fill();
   ctx.restore();
 }
+function boardingTransportType(key){
+  if(key==="helicopter")return "helicopter";
+  if(key==="convoy"||key==="timed_escape")return "truck";
+  return "";
+}
 function drawExtractionVehicle(ex, now=Date.now()){
   const departPct = ex.departing
     ? clamp((now - ex.departStartedAt) / Math.max(1, ex.departUntil - ex.departStartedAt), 0, 1)
     : 0;
-  let x = Number(ex.vehicleX || ex.x);
-  const launchY = Number(ex.vehicleY || ex.y);
+  const transport=boardingTransportType(ex.key);
+  const battlefield=window.TigerStrikeBattlefieldRenderer;
+  const startX=Number(ex.vehicleX||ex.x),startY=Number(ex.vehicleY||ex.y);
+  const angleAtPickup=Number(ex.vehicleAngle||0);
+  const lane=transport==="truck"?battlefield.truckExitLane?.(ctx,{x:startX,y:startY,angle:angleAtPickup}):null;
+  let x = lane?.x??startX;
+  const launchY = lane?lane.y-18:startY;
   let y = launchY;
-  let angle = Number(ex.vehicleAngle || 0);
+  let angle = lane?.angle??angleAtPickup;
   let vehicleScale = 1;
   let boatWater=null;
-  const motion = window.TigerExtractionGeometry?.departureMotion?.(ex.key, departPct, angle);
+  const travel=transport?clamp((departPct-.185)/.815,0,1):departPct;
+  const motion = lane?{dx:lane.dx*travel,dy:lane.dy*travel,scale:1}:window.TigerExtractionGeometry?.departureMotion?.(ex.key, travel, angle);
   if(motion){
     x += Number(motion.dx || 0);
     y += Number(motion.dy || 0);
@@ -51896,25 +51907,32 @@ function drawExtractionVehicle(ex, now=Date.now()){
     if(boatWater?.kind==='river'&&departPct>0){const p=globalThis.TigerWaterTerrain.boatDeparture(boatWater,start,departPct);x=p.x;y=p.y;angle=p.angle;}
     if(boatWater&&globalThis.TigerWaterTerrain.onBridge(boatWater,x,y))return; // passing under the deck
   }
-  if(ex.key === "helicopter") x += Math.sin(now / 180) * (1 - departPct) * 2;
+  const landing=transport==="helicopter"&&!ex.departing&&ex.startedAt>0?clamp((now-ex.startedAt)/1600,0,1):1;
+  if(landing<1){x+=(1-landing)*62;y-=(1-landing)*136;}
   drawEvacCinematicWash(x, y, ex.key, angle, departPct, now);
   drawPremiumEvacDepartureBurst(x, y, ex.key, angle, departPct, now);
-  const battlefield=window.TigerStrikeBattlefieldRenderer;
-  if(ex.key==='boat'&&boatWater&&battlefield.drawRescueBoatScene){
-    const water=globalThis.TigerWaterTerrain;
-    const launchX=Number(ex.vehicleX||ex.x);
-    const dock=water.dryPoint([boatWater],launchX,launchY,9);
-    const passengers=ex.civilianBoat?(S.civilians||[]).filter(c=>c.alive&&c.evac&&Number(c.boardedAt)>0)
+  const boatScene=ex.key==='boat'&&boatWater&&battlefield.drawRescueBoatScene;
+  if(boatScene||transport&&battlefield.drawBoardingTransport){
+    const passengers=ex.civilianPickup?(S.civilians||[]).filter(c=>c.alive&&c.evac&&Number(c.boardedAt)>0)
       .map(person=>({person,progress:ex.departing?1:clamp(1-(Number(person.boardedAt)-now)/1450,0,1)})):[];
     const appearance=window.TigerEliteArmory?.appearance()||{};
     const crew=ex.playerBoarded?[{person:{...S.me,eliteAppearance:appearance}}]:[];
-    battlefield.drawRescueBoatScene(ctx,{x,y,angle},{dock,moving:ex.departing,now,scale:.62*vehicleScale,
-      wakeStrength:clamp(departPct*5,0,1),livery:appearance.extraction,passengers,crew,
-      reducedMotion:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches});
+    const options={now,scale:.62*vehicleScale,livery:appearance.extraction,passengers,
+      reducedMotion:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches};
+    if(boatScene){
+      const dock=globalThis.TigerWaterTerrain.dryPoint([boatWater],startX,launchY,9);
+      battlefield.drawRescueBoatScene(ctx,{x,y,angle},{...options,dock,moving:ex.departing,wakeStrength:clamp(departPct*5,0,1),crew});
+    }else{
+      if(crew.length)passengers.push({...crew[0],soldier:true,progress:clamp(departPct/.10,0,1)});
+      const waiting=passengers.length>0||ex.holdProgressMs>0;
+      const open=landing<1?0:ex.departing?1-clamp((departPct-.10)/.085,0,1):waiting?1:0;
+      battlefield.drawBoardingTransport(ctx,{type:transport,x,y,angle},{...options,open,groundY:launchY,approaching:landing<1,moving:travel>0});
+    }
     ctx.save();
     ctx.fillStyle="rgba(5,12,20,.88)";roundedRectFill(x-72,y-54,144,22,9);
     ctx.fillStyle=ex.color||"#4ade80";ctx.font="900 10px system-ui";ctx.textAlign="center";
-    ctx.fillText(ex.departing?"EVAC DEPARTING":ex.civilianBoat?`${ex.boardedCount}/${ex.boardingTotal} BOARDED`:"EVAC VEHICLE READY",x,y-39);
+    const label=landing<1?"HELICOPTER APPROACHING":ex.departing?"EVAC DEPARTING":ex.civilianPickup?`${ex.boardedCount}/${ex.boardingTotal} BOARDED`:"EVAC VEHICLE READY";
+    ctx.fillText(label,x,y-39);
     ctx.restore();
     return;
   }
@@ -56430,7 +56448,7 @@ function drawRealEvacRoute(now=Date.now()){
 
   const markerEx = {
     key:route.vehicle || "safe_hold",
-    civilianBoat:route.key==="boat"&&!route.blocked,
+    civilianPickup:!route.blocked,
     icon:route.icon,
     label:route.label,
     color:route.color,
@@ -56439,6 +56457,7 @@ function drawRealEvacRoute(now=Date.now()){
     vehicleX:route.blocked ? target.x : route.vehicleX,
     vehicleY:route.blocked ? target.y : route.vehicleY,
     vehicleAngle:route.vehicleAngle,
+    startedAt:route.cinematicStartedAt,
     departing:!!route.departing,
     departStartedAt:Number(route.departStartedAt || 0),
     departUntil:Number(route.departUntil || 0),
@@ -59291,6 +59310,7 @@ function drawCivilian(c){
   }
   if(c?.evac){
     const route = ensureEvacRouteState(S);
+    if(route.active&&!route.blocked&&c.boardedAt&&boardingTransportType(route.vehicle)&&window.TigerStrikeBattlefieldRenderer?.drawBoardingTransport)return;
     if(route.active&&route.key==="boat"&&!route.blocked&&c.boardedAt&&window.TigerStrikeBattlefieldRenderer?.drawRescueBoatScene){
       ensureMapObstacleCache();
       if((__mapWaterZones||[]).some(zone=>globalThis.TigerWaterTerrain?.contains(zone,route.vehicleX,route.vehicleY)))return;

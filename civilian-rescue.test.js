@@ -74,3 +74,12 @@ test('boat boarding slots stagger inside the authoritative hold',()=>{
   assert.equal(rescue.boardingProgress(600,8000,2,3),0);
   for(let i=0;i<8;i++)assert.equal(rescue.boardingProgress(8000,8000,i,8),1);
 });
+
+test('transport departure closes the door after the last passenger and before movement',()=>{
+  for(const size of [1,3,10]){
+    assert.equal(rescue.transportDepartureFrame(.1,0,size).open,0);
+    assert.deepEqual(rescue.transportDepartureFrame(.52,size-1,size),{travel:0,open:1,boarding:1});
+    assert.deepEqual(rescue.transportDepartureFrame(.65,size-1,size),{travel:0,open:0,boarding:1});
+    assert.deepEqual(rescue.transportDepartureFrame(1,size-1,size),{travel:1,open:0,boarding:1});
+  }
+});

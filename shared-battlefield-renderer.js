@@ -5,7 +5,7 @@
 })(typeof globalThis!=="undefined"?globalThis:this,function(waterTerrain,chapterMaps,encounters,routes,fields,vehicleArt){
   "use strict";
 
-  const VERSION="18.6";
+  const VERSION="18.7";
   const TAU=Math.PI*2;
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,Number(value)||0));
   // World-space projection from light above and to the left.
@@ -73,7 +73,7 @@
   const GRASS_CELL=58,GRASS_RECOVERY_MS=430;
   function beginTerrainReactions(ctx,{id,now=Date.now(),view,waterZones=[],heavy=false}={}){
     const previous=terrainFrames.get(ctx);
-    const bends=previous?.id===id?previous.bends:new Map();
+    const bends=previous&&previous.id===id?previous.bends:new Map();
     for(const [key,bend] of bends)if(now-bend.at>=GRASS_RECOVERY_MS||now<bend.at)bends.delete(key);
     const inView=view?(x,y)=>x>=view.x-32&&x<=view.x+view.w+32&&y>=view.y-32&&y<=view.y+view.h+32:()=>true;
     terrainFrames.set(ctx,{active:true,id,now,inView,waterZones,heavy:terrainDetailReduced({heavy}),
@@ -1272,6 +1272,70 @@
     drawVehicleShadow(ctx,entity,options);
     return vehicleArt.draw(ctx,entity,options);
   }
+  function truckExitLane(ctx,point){
+    const frame=activeTerrain(ctx);
+    if(!frame)return null;
+    let best=null,bestDistance=Infinity;
+    const dry=(x,y)=>!frame.waterZones.some(zone=>waterTerrain.contains(zone,x,y));
+    for(const {ax,ay,dx,dy} of frame.roads){
+      const length=Math.hypot(dx,dy);
+      if(length<210||Math.abs(dx)<length*.74)continue;
+      const margin=70/length;
+      const t=clamp(((point.x-ax)*dx+(point.y-ay)*dy)/(length*length),margin,1-margin);
+      const x=ax+t*dx,y=ay+t*dy,distance=(x-point.x)**2+(y-point.y)**2;
+      if(distance>=bestDistance||!dry(x,y))continue;
+      const preferred=Math.cos(point.angle??0)*dx<0?-1:1;
+      for(const direction of [preferred,-preferred]){
+        const limit=Math.min(500,length*(direction>0?1-t:t)-50);
+        let travel=0;
+        while(travel+25<=limit&&dry(x+(travel+25)*direction*dx/length,y+(travel+25)*direction*dy/length))travel+=25;
+        if(travel<95)continue;
+        best={x,y,dx:dx*direction*travel/length,dy:dy*direction*travel/length,angle:direction*dx<0?Math.PI:0};
+        bestDistance=distance;
+        break;
+      }
+    }
+    return best;
+  }
+  function drawBoardingTransport(ctx,vehicle,options={}){
+    const layout=vehicleArt.boardingLayout(vehicle.type);
+    if(!layout)return drawVehicle(ctx,vehicle,options);
+    const now=Number(options.now??Date.now()),size=clamp(options.scale??1,.25,3);
+    const heading=Math.cos(Number(vehicle.angle)||0)<0?-1:1;
+    const open=options.moving&&vehicle.type!=='helicopter'?0:clamp(options.open,0,1);
+    const passengers=(options.passengers||[]).slice(0,10);
+    const drawPassenger=(canvas,row,footX,footY,scale,{face=0,blend=0,phase=0,seatBlend=0}={})=>{
+      const p=row.person,child=!row.soldier&&(p.child||p.look==='child');
+      const y=footY-(row.soldier?31:27)*scale*(child?.76:1);
+      if(row.soldier)drawSoldier(canvas,{...p,x:footX,y,face},{now,scale,blend,phase,showMarker:false,noGround:true,lowerWeapon:true,uniformPalette:row.uniformPalette});
+      else drawCivilian(canvas,{...p,x:footX,y,face,secured:false,following:blend>0},{now,scale,face,blend,phase,seatBlend,noGround:true});
+    };
+    const inside=(c,a)=>{
+      if(open<.04)return;
+      for(const [index,row] of passengers.entries()){
+        if(row.progress<.92)continue;
+        const slot=row.slot??index;
+        drawPassenger(c,row,a.x+7+(slot%4)*6,a.floor-1-Math.floor(slot/4)*3,.37,{seatBlend:1});
+      }
+    };
+    drawVehicle(ctx,vehicle,{...options,scale:size,boarding:{open,paintCabin:inside}});
+    if(options.moving||options.approaching)return;
+    for(const [index,row] of passengers.entries()){
+      const progress=clamp(row.progress,0,1);
+      if(progress>=.92)continue;
+      const slot=row.slot??index;
+      const first=progress<.64,t=first?progress/.64:(progress-.64)/.28;
+      const queueX=layout.queueX-(slot%3)*13,queueY=layout.queueY+Math.floor(slot/3)*7;
+      const fromX=first?queueX:layout.stepX,fromY=first?queueY:layout.stepY;
+      const toX=first?layout.stepX:layout.x+layout.w*.58,toY=first?layout.stepY:layout.floor-1;
+      const x=fromX+(toX-fromX)*t,y=fromY+(toY-fromY)*t;
+      const height=first?0:Math.sin(t*Math.PI)*3;
+      const figureScale=size*(.72-clamp((progress-.54)/.38,0,1)*.35);
+      drawPassenger(ctx,row,vehicle.x+x*size*heading,vehicle.y+(y-height)*size,figureScale,{
+        face:heading>0?0:Math.PI,blend:progress>0?.86:0,phase:(Math.abs(x-queueX)+Math.abs(y-queueY))*.34
+      });
+    }
+  }
   function drawRescueBoatScene(ctx,boat,options={}){
     const now=Number(options.now??Date.now()),scale=clamp(options.scale??1,.25,2);
     const people=(options.passengers||[]).slice(0,8);
@@ -1345,5 +1409,5 @@
     ctx.restore();
   }
 
-  return Object.freeze({VERSION,beginTerrainReactions,endTerrainReactions,contactStep,drawGroundShadow,drawMountainRock,drawRescueDevice,drawCaptureCageFinish,drawCommanderBanner,drawWildlifeRifle,drawMedDrone,drawSoldierPortrait,drawVehicle,drawVehicleShadow,drawRescueBoatScene,drawCaptureCage,sceneryOpacity,routeBlockers,drawCollisionBoundary,drawObjectiveBeacon,storyFamilyForLevel,drawGroundTexture,drawTerrainPath,drawMapTree,drawMapHouse,drawMapWaterSurface,drawMapWater,drawWaterBridges,drawRainPuddles,drawMapLighting,territorySites,drawTerritoryClues,drawStoryMapFoundation,drawSoldier,drawCivilian,tigerVisualState,drawTiger,drawBattlefieldFinish});
+  return Object.freeze({VERSION,beginTerrainReactions,endTerrainReactions,contactStep,drawGroundShadow,drawMountainRock,drawRescueDevice,drawCaptureCageFinish,drawCommanderBanner,drawWildlifeRifle,drawMedDrone,drawSoldierPortrait,drawVehicle,drawVehicleShadow,truckExitLane,drawBoardingTransport,drawRescueBoatScene,drawCaptureCage,sceneryOpacity,routeBlockers,drawCollisionBoundary,drawObjectiveBeacon,storyFamilyForLevel,drawGroundTexture,drawTerrainPath,drawMapTree,drawMapHouse,drawMapWaterSurface,drawMapWater,drawWaterBridges,drawRainPuddles,drawMapLighting,territorySites,drawTerritoryClues,drawStoryMapFoundation,drawSoldier,drawCivilian,tigerVisualState,drawTiger,drawBattlefieldFinish});
 });

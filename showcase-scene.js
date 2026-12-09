@@ -19,6 +19,17 @@
     if(current==='extraction'){
       const names=['helicopter','boat','truck'],type=options.vehicle||names[Math.floor(elapsed/6)%3],p=((elapsed%6)+6)%6/6;
       const view=backdrop(c,{width:w,height:h,type,now});let x=-95+p*790,y=185,angle=0;
+      const boarding=globalThis.TigerCivilianRescue?.transportDepartureFrame;
+      if(type!=='boat'&&boarding&&R.drawBoardingTransport){
+        const frame=boarding(p,0,2),approach=1-Math.min(1,p/.1);
+        const size=type==='helicopter'?1.54:1.30;
+        x=300+(type==='helicopter'?approach*36:0)+frame.travel*415;
+        const ground=type==='helicopter'?198:(routeAt(view.x+x*2).y-view.y)/2-30*size;
+        y=ground-(type==='helicopter'?approach*90+frame.travel*160:0);
+        const passengers=[{look:'medic'},{look:'field'}].map((person,index)=>({person,progress:boarding(p,index,2).boarding}));
+        R.drawBoardingTransport(c,{type,x,y,angle},{now,scale:size,groundY:ground,open:frame.open,approaching:type==='helicopter'&&approach>0,moving:frame.travel>0,livery:'extraction',passengers});
+        c.restore();return {type,x,y};
+      }
       if(type==='boat'){const zone=maps.forMission(1).waterZones[0],wx=view.x+x*2,b=water.banks(zone,wx);y=(b.center-view.y)/2;angle=Math.atan2(water.banks(zone,wx+4).center-b.center,4);}
       else if(type==='truck'){const path=routeAt(view.x+x*2);y=(path.y-view.y)/2-23*1.65;angle=path.angle;}
       else y=190-Math.sin(p*Math.PI)*90;
@@ -61,7 +72,8 @@
     const view=backdrop(c,{width:600,height:360,type,now});let x=310,y=170,angle=0;
     if(type==='boat'){const zone=maps.forMission(1).waterZones[0],wx=view.x+x*2,b=water.banks(zone,wx);y=(b.center-view.y)/2;angle=Math.atan2(water.banks(zone,wx+4).center-b.center,4);}
     else if(type==='truck'){const path=routeAt(view.x+x*2);y=(path.y-view.y)/2-23*1.65;angle=path.angle;}
-    R.drawVehicle(c,{type,x,y,angle},{now,scale:type==='helicopter'?2.2:1.65,moving:false,livery});
+    const paint=type==='boat'?R.drawVehicle:R.drawBoardingTransport||R.drawVehicle;
+    paint(c,{type,x,y,angle},{now,scale:type==='helicopter'?2.2:1.65,moving:false,livery,open:0});
     c.fillStyle='rgba(8,25,32,.95)';c.beginPath();c.roundRect(18,286,564,59,9);c.fill();c.textAlign='center';c.fillStyle='#efd89a';c.font='bold 17px system-ui';c.fillText({helicopter:'RESCUE HELICOPTER',boat:'RIVER RESCUE BOAT',truck:'EVACUATION TRUCK'}[type],300,309);c.fillStyle='#d2e7db';c.font='12px system-ui';c.fillText(livery?'Your selected Custom Extraction finish':'Standard rescue finish',300,330);c.restore();return {type,livery,x,y,angle,view};
   }
   function drawSquadDisplay(c,options={}){

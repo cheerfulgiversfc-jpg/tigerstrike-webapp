@@ -220,3 +220,63 @@ test('real rescue boat passengers move from the dock to the deck and ride with t
   assert(departed.calls.some(([op,value])=>op==='strokeStyle'&&String(value).startsWith('rgba(219,244,236,')));
   assert.equal(person.secured,true);
 });
+
+test('the evacuation truck stays on the rendered dry road and drives away from the nearest closed end',()=>{
+  const {ctx}=canvas(),view={x:0,y:0,w:1000,h:700};
+  const river={kind:'pond',x:650,y:330,rx:68,ry:50};
+  art.beginTerrainReactions(ctx,{view,waterZones:[river]});
+  art.drawTerrainPath(ctx,[[0,330],[1000,330]],90);
+  const pickup=Object.freeze({x:500,y:370,angle:0});
+  const lane=art.truckExitLane(ctx,pickup);
+  assert.equal(lane.y,330);
+  assert(lane.dx<0,'the route toward water is too short, so the truck uses the dry lane');
+  assert.equal(pickup.y,370);
+  for(let t=0;t<=1;t+=.05)assert(!waterTerrain.contains(river,lane.x+lane.dx*t,lane.y+lane.dy*t));
+  art.endTerrainReactions(ctx);
+});
+
+test('helicopter and truck boarding show the real model, climb step and closed doors during departure',()=>{
+  const rider=Object.freeze({look:'medic',skin:'#a07560',secured:true});
+  for(const type of ['helicopter','truck']){
+    const draw=(open,progress,moving,angle=0)=>{
+      const {ctx,calls}=canvas(true);
+      art.drawBoardingTransport(ctx,{type,x:240,y:200,angle},{now:1000,open,moving,passengers:[{person:rider,progress}]});
+      assert.equal(calls.filter(([op])=>op==='save').length,calls.filter(([op])=>op==='restore').length);
+      for(const [, ...args] of calls)for(const arg of args)if(typeof arg==='number')assert(Number.isFinite(arg));
+      return calls;
+    };
+    const climb=draw(1,.78,false),mirror=draw(1,.78,false,Math.PI),seated=draw(1,1,false),gone=draw(0,1,true);
+    assert(climb.some(([op,x,y])=>op==='translate'&&x<240&&y>200));
+    assert(mirror.some(([op,x,y])=>op==='translate'&&x>240&&y>200));
+    assert(seated.some(([op,paint])=>op==='fillStyle'&&paint===rider.skin));
+    assert(!gone.some(([op,paint])=>op==='fillStyle'&&paint===rider.skin));
+  }
+});
+
+test('a completed Shared Story convoy plays a skippable road departure with the actual rescue party',async()=>{
+  const {createHarness,crowdedSnapshot}=require('./qa/coop-harness');
+  const snapshot=crowdedSnapshot(),plan=require('./chapter-maps').forMission(35);
+  const civilians=snapshot.civilians.slice(0,2);
+  civilians[0].secured=true;
+  snapshot.storyMissionLevel=35;snapshot.status='complete';snapshot.tigers=[];
+  snapshot.world=plan.world;snapshot.waterZones=plan.waterZones;snapshot.civilians=civilians;
+  snapshot.mission={...snapshot.mission,level:35,extractionType:'vehicle'};
+  snapshot.extraction={x:4050,y:1850,r:110};
+  snapshot.extractionReadyIds=snapshot.players.map(p=>p.userId);
+  const h=createHarness({snapshot});
+  const renderer=h.ctx.TigerStrikeBattlefieldRenderer,original=renderer.drawBoardingTransport,frames=[];
+  renderer.drawBoardingTransport=(ctx,vehicle,options)=>{frames.push({vehicle,options});return original(ctx,vehicle,options);};
+  h.qa.drawExpeditionDeparture(.45);
+  const boarding=frames.at(-1);
+  assert.equal(boarding.vehicle.type,'truck');
+  assert.equal(boarding.options.open,1);
+  assert.equal(boarding.options.passengers.filter(row=>!row.soldier).length,1);
+  assert.equal(boarding.options.passengers.filter(row=>row.soldier).length,2);
+  await h.qa.dispatchCommand('expedition-skip');
+  const exited=frames.at(-1);
+  assert.equal(exited.options.open,0);
+  assert.equal(exited.options.moving,true);
+  assert.notEqual(exited.vehicle.x,boarding.vehicle.x);
+  assert.equal(exited.vehicle.y,boarding.vehicle.y);
+  assert.equal(h.stats().depth,0);
+});
