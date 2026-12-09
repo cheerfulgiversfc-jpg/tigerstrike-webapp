@@ -42,7 +42,7 @@
         x=300+(type==='helicopter'?approach*36:0)+frame.travel*415;
         const ground=type==='helicopter'?198:(routeAt(view.x+x*2).y-view.y)/2-30*size;
         y=ground-(type==='helicopter'?approach*90+frame.travel*160:0);
-        const passengers=[{look:'field',injured:type==='truck',secured:true},{look:'medic',secured:true}]
+        const passengers=[{look:'field',injured:true,secured:true},{look:'medic',secured:true}]
           .map((person,index)=>({person,progress:boarding(p,index,2).boarding}));
         R.drawBoardingTransport(c,{type,x,y,angle},{now,scale:size,groundY:ground,open:frame.open,approaching:type==='helicopter'&&approach>0,moving:frame.travel>0,livery:'extraction',passengers});
         c.restore();return {type,x,y};

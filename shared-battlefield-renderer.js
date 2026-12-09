@@ -5,7 +5,7 @@
 })(typeof globalThis!=="undefined"?globalThis:this,function(waterTerrain,chapterMaps,encounters,routes,fields,vehicleArt){
   "use strict";
 
-  const VERSION="18.10";
+  const VERSION="18.11";
   const TAU=Math.PI*2;
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,Number(value)||0));
   // World-space projection from light above and to the left.
@@ -457,7 +457,7 @@
     const blend=entity.secured?0:ownBlend+(clamp(options.escort?.pace,0,1)*.82-ownBlend)*support;
     const child=entity.child===true||entity.look==="child",scale=clamp(options.scale??1,.25,4)*(child?.76:1);
     const look=String(entity.look||"field"),palette={field:["#bd913f","#384c50"],medic:["#ebeee0","#53646b"],doctor:["#ebeee0","#53646b"],scout:["#508b91","#3a4d57"],driver:["#c38343","#38464d"],soldier:["#627d48","#38483a"],child:["#b987a6","#3e4d59"]};
-    const roadCrew=look==="evac_crew";
+    const roadCrew=look==="evac_crew",flightCrew=look==="flight_crew";
     const colors=palette[look]||palette.field,shirt=entity.shirt||colors[0],pants=entity.pants||colors[1],skin=entity.skin||"#d8a47d";
     const injured=!!entity.injured||entity.aiState==="injured";
     const relief=clamp(options.relief,0,1);
@@ -520,16 +520,16 @@
       box(-8,-12,16,24,shirt,2);line(ctx,"#a0b4a6",1,[[-5,-11],[0,-5],[5,-11]]);
       box(4,-4,4,6,"#a5bfb1",1);box(5,-3,2,4,"#e4eddd",.5);
       if(entity.vip){line(ctx,"#4d6869",1.3,[[-5,-9],[-5,-1],[1,2],[5,-2],[5,-9]]);ellipse(ctx,1,2,2,2,"#5d7575");}
-    }else if(look==="rescue_crew"||roadCrew){
+    }else if(look==="rescue_crew"||roadCrew||flightCrew){
       // Reflective field gear over the shared civilian model.
       box(-9,-12,18,25,"#263b46",2);
-      box(-8,-11,7,22,roadCrew?"#dce06e":"#eb9041",2);
-      box(1,-11,7,22,roadCrew?"#b7bf54":"#ce7435",2);
+      box(-8,-11,7,22,roadCrew?"#dce06e":flightCrew?"#ef835b":"#eb9041",2);
+      box(1,-11,7,22,roadCrew?"#b7bf54":flightCrew?"#c65f48":"#ce7435",2);
       line(ctx,roadCrew?"#f7f8c0":"#f9bb67",1.2,[[-8,8],[-8,-9],[-4,-11]]);
       for(const side of [-1,1])line(ctx,"#f2e4bc",2,[[side*4,-9],[side*4,-4]]);
       box(-8,0,16,2.4,"#30383c",.5);box(-1.6,-.45,3.2,3.2,"#d9e1d9",.5);
       box(4,3,3,4,"#224353",.8);line(ctx,"#354b53",.8,[[6,4],[6,0]]);
-      if(roadCrew){box(-7,-6,5,5,"#edf3df",1);line(ctx,"#ac514b",1,[[-6,-3.5],[-3,-3.5]]);line(ctx,"#ac514b",1,[[-4.5,-5],[-4.5,-2]]);}
+      if(roadCrew||flightCrew){box(-7,-6,5,5,"#edf3df",1);line(ctx,"#ac514b",1,[[-6,-3.5],[-3,-3.5]]);line(ctx,"#ac514b",1,[[-4.5,-5],[-4.5,-2]]);}
     }else if(look==="driver"){
       for(const px of [-7,5])box(px,-12,2,21,"#e2c67a",.5);
     }else if(look==="scout"){
@@ -549,7 +549,12 @@
     box(-8,-29,16,hair===1?5:3,hairColor,2);
     if(hair===2){ellipse(ctx,-7,-23,2.5,6,hairColor);ellipse(ctx,7,-23,2.5,6,hairColor);}
     if(hair===3)box(-7,-32,12,3,hairColor,1);
-    if(look==="rescue_crew"||roadCrew){
+    if(flightCrew){
+      box(-8.5,-33,17,7,"#bfd5cc",3);
+      box(-7,-31,14,2,"#e3ede0",1);
+      box(-9,-27,4,7,"#2b4651",1.5);
+      line(ctx,"#314750",1.2,[[-6,-22],[-3,-18],[1,-18]]);
+    }else if(look==="rescue_crew"||roadCrew){
       box(-8,-31,16,5.3,roadCrew?"#455b4e":"#355b69",2);
       line(ctx,"#8db3b4",.8,[[-6,-30],[6,-30]]);
       box(-7,-27,16,2,"#253e4a",1);
@@ -1372,6 +1377,25 @@
     }
     return best;
   }
+  function boardingPatients(poses){
+    return poses.filter(({row,p})=>!row.soldier&&p>0&&p<1&&row.person.alive!==false&&!row.person.dead&&
+      (row.person.evac||row.person.secured)&&(row.person.injured||row.person.aiState==='injured'));
+  }
+  function steadyBoardingPassenger(crew,patients){
+    let closest=null,gap=23;
+    for(const patient of patients){
+      const distance=Math.hypot(patient.x-crew.x,patient.y-crew.y);
+      if(distance<gap){closest=patient;gap=distance;}
+    }
+    if(!closest)return;
+    const dx=closest.x-crew.x;
+    const child=closest.row.person.child||closest.row.person.look==='child';
+    const dy=closest.y-27*closest.scale*(child?.76:1)-(crew.y-27*crew.scale);
+    const weight=clamp((23-gap)/10,0,1)*(1-(closest.seatBlend||0));
+    crew.face=closest.x<crew.x?Math.PI:0;
+    crew.escort={dx,dy,weight,phase:closest.phase,pace:closest.blend};
+    closest.escort={...crew.escort,dx:-dx,dy:-dy};
+  }
   function truckBoardingPoses(layout,ramp,passengers){
     const {hingeX,hingeY,tipX,tipY}=ramp;
     const mix=(from,to,t)=>from+(to-from)*t;
@@ -1393,8 +1417,7 @@
     });
     const home=hingeX+25;
     let mass=0,weightedX=0,weightedPhase=0;
-    const patients=poses.filter(({row,p})=>!row.soldier&&p>0&&p<1&&row.person.alive!==false&&!row.person.dead&&
-      (row.person.evac||row.person.secured)&&(row.person.injured||row.person.aiState==='injured'));
+    const patients=boardingPatients(poses);
     for(const patient of patients){
       const weight=easing(clamp(patient.p/.25,0,1))*easing(clamp((1-patient.p)/.16,0,1));
       weightedX+=Math.min(home,patient.x+12)*weight;
@@ -1407,19 +1430,55 @@
       x,y:rampFoot(x),scale:mix(.42,.66,clamp((cabinEdge-x)/21,0,1)),
       blend:clamp((home-x)/14,0,.8),phase:mass?weightedPhase/mass:0,face:Math.PI
     };
-    let closest=null,gap=23;
+    steadyBoardingPassenger(crew,patients);
+    return [crew,...poses];
+  }
+  function helicopterBoardingPoses(layout,passengers,open){
+    const {stepX,stepY,landingX,landingY,floor}=layout,doorX=stepX+3;
+    const mix=(from,to,t)=>from+(to-from)*t;
+    const ease=t=>t*t*(3-2*t);
+    const approachEnd=.40,stepEnd=.66,cabinStart=.84;
+    function footPoint(p,slot){
+      if(p<approachEnd){
+        const t=p/approachEnd;
+        return {x:mix(layout.queueX-slot%3*13,landingX,t),y:mix(layout.queueY+Math.floor(slot/3)*7,landingY,t)};
+      }
+      if(p<stepEnd){
+        const t=(p-approachEnd)/(stepEnd-approachEnd);
+        return {x:mix(landingX,stepX,t),y:mix(landingY,stepY,ease(t))};
+      }
+      if(p<cabinStart){
+        const t=(p-stepEnd)/(cabinStart-stepEnd);
+        return {x:mix(stepX,doorX,t),y:mix(stepY,floor,ease(t))};
+      }
+      const t=(p-cabinStart)/(1-cabinStart);
+      return {x:mix(doorX,layout.x+6+slot%4*7,t),y:mix(floor,floor-1-Math.floor(slot/4)*3,t)};
+    }
+    const poses=passengers.map((row,index)=>{
+      const progress=clamp(row.progress,0,1),slot=row.slot??index;
+      const p=open<.90&&progress<1?Math.min(progress,approachEnd):progress;
+      const seatBlend=ease(clamp((p-cabinStart)/(1-cabinStart),0,1));
+      return {row,p,slot,...footPoint(p,slot),scale:mix(.70,.39,ease(clamp((p-.43)/.43,0,1))),
+        blend:p>0?.84*(1-seatBlend):0,phase:p*15,seatBlend,face:0};
+    });
+    const patients=open>=.90?boardingPatients(poses):[];
+    let total=0,xSum=0,ySum=0,phaseSum=0;
     for(const patient of patients){
-      const distance=Math.hypot(patient.x-x,patient.y-crew.y);
-      if(distance<gap){closest=patient;gap=distance;}
+      const lead=footPoint(Math.min(cabinStart,patient.p+.16),patient.slot);
+      const weight=ease(clamp(patient.p/.32,0,1))*ease(clamp((1-patient.p)/.21,0,1));
+      xSum+=(lead.x+6)*weight;
+      ySum+=lead.y*weight;
+      phaseSum+=patient.phase*weight;
+      total+=weight;
     }
-    if(closest){
-      const dx=closest.x-x;
-      const dy=(closest.y-27*closest.scale*((closest.row.person.child||closest.row.person.look==='child')?.76:1))-(crew.y-27*crew.scale);
-      const weight=clamp((23-gap)/10,0,1)*(1-(closest.seatBlend||0));
-      crew.face=closest.x<x?Math.PI:0;
-      crew.escort={dx,dy,weight,phase:closest.phase,pace:closest.blend};
-      closest.escort={...crew.escort,dx:-dx,dy:-dy};
-    }
+    const progress=Math.min(1,total);
+    const homeX=layout.x+31,homeY=floor-.5;
+    const x=total?mix(homeX,xSum/total,progress):homeX;
+    const y=total?mix(homeY,ySum/total,progress):homeY;
+    const crew={row:{person:{look:'flight_crew',shirt:'#435a5b',pants:'#253e4c',skin:'#c18d67',hair:2}},
+      x,y,scale:mix(.41,.63,clamp((y-floor)/(stepY-floor),0,1)),
+      blend:progress*.81,phase:total?phaseSum/total:0,face:Math.PI};
+    steadyBoardingPassenger(crew,patients);
     return [crew,...poses];
   }
   function drawBoardingTransport(ctx,vehicle,options={}){
@@ -1427,7 +1486,7 @@
     if(!layout)return drawVehicle(ctx,vehicle,options);
     const now=Number(options.now??Date.now()),size=clamp(options.scale??1,.25,3);
     const heading=Math.cos(Number(vehicle.angle)||0)<0?-1:1;
-    const open=options.moving&&vehicle.type!=='helicopter'?0:clamp(options.open,0,1);
+    const open=options.moving||options.approaching?0:clamp(options.open,0,1);
     const passengers=(options.passengers||[]).slice(0,10);
     const drawPassenger=(canvas,row,footX,footY,scale,{face=0,blend=0,phase=0,seatBlend=0,escort=null,relief=0}={})=>{
       const p=row.person,child=!row.soldier&&(p.child||p.look==='child');
@@ -1435,47 +1494,20 @@
       if(row.soldier)drawSoldier(canvas,{...p,x:footX,y,face},{now,scale,blend,phase,showMarker:false,noGround:true,lowerWeapon:true,uniformPalette:row.uniformPalette});
       else drawCivilian(canvas,{...p,x:footX,y,face,secured:false,following:blend>0},{now,scale,face,blend,phase,seatBlend,noGround:true,escort,relief});
     };
-    if(vehicleArt.kindOf(vehicle)==='truck'){
-      const ramp=vehicleArt.truckRamp(open);
-      const poses=open>.04&&!options.approaching?truckBoardingPoses(layout,ramp,passengers):[];
-      const inCabin=pose=>pose.x>=ramp.hingeX+4;
-      const paintCabin=c=>{
-        for(const pose of poses)if(inCabin(pose)){
-          drawPassenger(c,pose.row,pose.x,pose.y,pose.scale,{...pose,relief:(pose.seatBlend||0)*.65});
-        }
-      };
-      drawVehicle(ctx,vehicle,{...options,scale:size,boarding:{open,paintCabin}});
-      for(const pose of poses)if(!inCabin(pose)){
-        const escort=pose.escort&&{...pose.escort,dx:pose.escort.dx*size*heading,dy:pose.escort.dy*size};
-        drawPassenger(ctx,pose.row,vehicle.x+pose.x*size*heading,vehicle.y+pose.y*size,pose.scale*size,
-          {...pose,face:heading<0?Math.PI-pose.face:pose.face,escort});
-      }
-      return;
-    }
-    const inside=(c,a)=>{
-      if(open<.04)return;
-      for(const [index,row] of passengers.entries()){
-        if(row.progress<.92)continue;
-        const slot=row.slot??index;
-        drawPassenger(c,row,a.x+7+(slot%4)*6,a.floor-1-Math.floor(slot/4)*3,.37,{seatBlend:1});
+    const truck=vehicleArt.kindOf(vehicle)==='truck';
+    const ramp=truck?vehicleArt.truckRamp(open):null;
+    const poses=open>.04?(truck?truckBoardingPoses(layout,ramp,passengers):helicopterBoardingPoses(layout,passengers,open)):[];
+    const inCabin=pose=>truck?pose.x>=ramp.hingeX+4:pose.y<=layout.floor;
+    const paintCabin=c=>{
+      for(const pose of poses)if(inCabin(pose)){
+        drawPassenger(c,pose.row,pose.x,pose.y,pose.scale,{...pose,relief:(pose.seatBlend||0)*.65});
       }
     };
-    drawVehicle(ctx,vehicle,{...options,scale:size,boarding:{open,paintCabin:inside}});
-    if(options.moving||options.approaching)return;
-    for(const [index,row] of passengers.entries()){
-      const progress=clamp(row.progress,0,1);
-      if(progress>=.92)continue;
-      const slot=row.slot??index;
-      const first=progress<.64,t=first?progress/.64:(progress-.64)/.28;
-      const queueX=layout.queueX-(slot%3)*13,queueY=layout.queueY+Math.floor(slot/3)*7;
-      const fromX=first?queueX:layout.stepX,fromY=first?queueY:layout.stepY;
-      const toX=first?layout.stepX:layout.x+layout.w*.58,toY=first?layout.stepY:layout.floor-1;
-      const x=fromX+(toX-fromX)*t,y=fromY+(toY-fromY)*t;
-      const height=first?0:Math.sin(t*Math.PI)*3;
-      const figureScale=size*(.72-clamp((progress-.54)/.38,0,1)*.35);
-      drawPassenger(ctx,row,vehicle.x+x*size*heading,vehicle.y+(y-height)*size,figureScale,{
-        face:heading>0?0:Math.PI,blend:progress>0?.86:0,phase:(Math.abs(x-queueX)+Math.abs(y-queueY))*.34
-      });
+    drawVehicle(ctx,vehicle,{...options,scale:size,boarding:{open,paintCabin}});
+    for(const pose of poses)if(!inCabin(pose)){
+      const escort=pose.escort&&{...pose.escort,dx:pose.escort.dx*size*heading,dy:pose.escort.dy*size};
+      drawPassenger(ctx,pose.row,vehicle.x+pose.x*size*heading,vehicle.y+pose.y*size,pose.scale*size,
+        {...pose,face:heading<0?Math.PI-pose.face:pose.face,escort});
     }
   }
   function drawRescueBoatScene(ctx,boat,options={}){

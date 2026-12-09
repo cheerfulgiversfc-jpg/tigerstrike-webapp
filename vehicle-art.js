@@ -21,7 +21,7 @@
 
   // Shared vehicle-local anchors for the door, step and lineup.
   const ACCESS=Object.freeze({
-    helicopter:Object.freeze({x:-25,y:-17,w:37,h:31,floor:13,stepX:-9,stepY:24,queueX:-55,queueY:58}),
+    helicopter:Object.freeze({x:-25,y:-17,w:37,h:31,floor:13,stepX:-9,stepY:24,queueX:-55,queueY:58,landingX:-25,landingY:43}),
     truck:Object.freeze({x:-67,y:-20,w:30,h:36,floor:15,stepX:-88,stepY:29,queueX:-124,queueY:37})
   });
   function boardingLayout(type){return ACCESS[kindOf({type})];}
@@ -44,6 +44,13 @@
       line(c,[[x+5,floor-2],[x+5,floor+1]],'#88948a',1.2);
       line(c,[[x+w-5,floor-2],[x+w-5,floor+1]],'#88948a',1.2);
     }
+    if(kind==='helicopter'&&p>.04){
+      box(c,x+3,floor-12,w-6,6,'#435f61',2);
+      box(c,x+3,floor-6,w-6,3,'#718c85',1);
+      box(c,x+w-9,y+4,6,7,'#d3e2d4',1);
+      line(c,[[x+w-6,y+5],[x+w-6,y+10]],'#a95e58',1);
+      line(c,[[x+w-8,y+7.5],[x+w-4,y+7.5]],'#a95e58',1);
+    }
     if(boarding.paintCabin){
       c.save();c.beginPath();c.rect(x+1,y+1,w-2,h-2);c.clip();boarding.paintCabin(c,a);c.restore();
     }
@@ -53,8 +60,9 @@
       glass(c,slide+5,y+4,20,10);box(c,slide+w-8,y+17,5,2,'#dbe5d3',.6);
       line(c,[[slide+3,y+19],[slide+w-3,y+19]],premium?'#43c7b9':'#d0ddd1',2);
       if(p>.04){
-        line(c,[[a.stepX-12,19],[a.stepX-10,24],[a.stepX+11,24],[a.stepX+13,19]],'#314854',3);
-        line(c,[[a.stepX-9,24],[a.stepX+10,24]],'#c6d3ce',1.2);
+        const {stepX,stepY}=a;
+        line(c,[[stepX-12,stepY-5],[stepX-10,stepY],[stepX+11,stepY],[stepX+13,stepY-5]],'#314854',3);
+        line(c,[[stepX-9,stepY],[stepX+10,stepY]],'#c6d3ce',1.2);
         line(c,[[x+w+1,y+7],[x+w+1,y+24]],'#c8d4ca',1.9);
       }
     }else{
@@ -213,5 +221,5 @@
     if(options.damaged){line(c,[[-13,-15],[2,-1],[-8,6],[9,18]],'#543b35',2);line(c,[[12,-17],[18,-9],[12,-3]],'#d0b7a4',1);}
     c.restore();return {kind,x:Number(entity.x)||0,y:Number(entity.y)||0};
   }
-  return Object.freeze({VERSION:5,kindOf,boardingLayout,truckRamp,draw});
+  return Object.freeze({VERSION:6,kindOf,boardingLayout,truckRamp,draw});
 });

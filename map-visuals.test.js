@@ -307,6 +307,39 @@ test('the truck attendant meets a confirmed injured passenger on either rear ram
   assert(!has(frame(1,{open:0,moving:true}),uniform),'the crew is behind the closed ramp during travel');
 });
 
+test('the flight medic helps a confirmed patient reach the helicopter step and stays inside for takeoff',()=>{
+  const rider=Object.freeze({look:'field',skin:'#93694f',injured:true,secured:true});
+  const layout=require('./vehicle-art').boardingLayout('helicopter'),uniform='#ef835b';
+  const frame=(progress,options={},person=rider,angle=0)=>{
+    const {ctx,calls}=canvas(true);
+    art.drawBoardingTransport(ctx,{type:'helicopter',x:240,y:200,angle},{now:1200,open:1,
+      passengers:[Object.freeze({person,progress})],...options});
+    assert.equal(calls.filter(([op])=>op==='save').length,calls.filter(([op])=>op==='restore').length);
+    assert(calls.every(([, ...args])=>args.every(arg=>typeof arg!=='number'||Number.isFinite(arg))));
+    return calls;
+  };
+  const has=(calls,color)=>calls.some(([op,value])=>op==='fillStyle'&&value===color);
+  const bodyOrigin=(calls,color)=>{
+    const first=calls.findIndex(([op,value])=>op==='fillStyle'&&value===color);
+    return calls.slice(0,first).filter(([op])=>op==='translate').at(-3).slice(1);
+  };
+  const standby=bodyOrigin(frame(1),uniform);
+  const help=frame(.48),left=bodyOrigin(help,uniform),right=bodyOrigin(frame(.48,{},rider,Math.PI),uniform);
+  assert.equal(left[0]+right[0],480);
+  assert.equal(left[1],right[1]);
+  assert(left[0]<240&&left[0]>240+layout.landingX,'the medic approaches the patient at the step');
+  const atStep=bodyOrigin(frame(.66),rider.skin);
+  assert.equal(atStep[0],240+layout.stepX);
+  const steppingScale=help.filter(([op])=>op==='scale').at(-1)[2];
+  assert(steppingScale>.45);
+  assert.deepEqual(bodyOrigin(frame(.48,{},Object.freeze({...rider,secured:false})),uniform),standby);
+  assert.deepEqual(bodyOrigin(frame(.48,{open:.5}),uniform),standby);
+  assert(has(frame(1),rider.skin),'seated patient remains visible until the door slides shut');
+  assert(!has(frame(.6,{approaching:true}),uniform));
+  const airborne=frame(1,{moving:true});
+  assert(!has(airborne,uniform)&&!has(airborne,rider.skin));
+});
+
 test('a completed Shared Story convoy plays a skippable road departure with the actual rescue party',async()=>{
   const {createHarness,crowdedSnapshot}=require('./qa/coop-harness');
   const snapshot=crowdedSnapshot(),plan=require('./chapter-maps').forMission(35);
