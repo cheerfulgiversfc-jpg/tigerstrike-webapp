@@ -5,7 +5,7 @@
 })(typeof globalThis!=="undefined"?globalThis:this,function(waterTerrain,chapterMaps,encounters,routes,fields,vehicleArt){
   "use strict";
 
-  const VERSION="18.9";
+  const VERSION="18.10";
   const TAU=Math.PI*2;
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,Number(value)||0));
   // World-space projection from light above and to the left.
@@ -457,6 +457,7 @@
     const blend=entity.secured?0:ownBlend+(clamp(options.escort?.pace,0,1)*.82-ownBlend)*support;
     const child=entity.child===true||entity.look==="child",scale=clamp(options.scale??1,.25,4)*(child?.76:1);
     const look=String(entity.look||"field"),palette={field:["#bd913f","#384c50"],medic:["#ebeee0","#53646b"],doctor:["#ebeee0","#53646b"],scout:["#508b91","#3a4d57"],driver:["#c38343","#38464d"],soldier:["#627d48","#38483a"],child:["#b987a6","#3e4d59"]};
+    const roadCrew=look==="evac_crew";
     const colors=palette[look]||palette.field,shirt=entity.shirt||colors[0],pants=entity.pants||colors[1],skin=entity.skin||"#d8a47d";
     const injured=!!entity.injured||entity.aiState==="injured";
     const relief=clamp(options.relief,0,1);
@@ -519,14 +520,16 @@
       box(-8,-12,16,24,shirt,2);line(ctx,"#a0b4a6",1,[[-5,-11],[0,-5],[5,-11]]);
       box(4,-4,4,6,"#a5bfb1",1);box(5,-3,2,4,"#e4eddd",.5);
       if(entity.vip){line(ctx,"#4d6869",1.3,[[-5,-9],[-5,-1],[1,2],[5,-2],[5,-9]]);ellipse(ctx,1,2,2,2,"#5d7575");}
-    }else if(look==="rescue_crew"){
-      // High-visibility flotation vest over the shared civilian model.
+    }else if(look==="rescue_crew"||roadCrew){
+      // Reflective field gear over the shared civilian model.
       box(-9,-12,18,25,"#263b46",2);
-      box(-8,-11,7,22,"#eb9041",2);box(1,-11,7,22,"#ce7435",2);
-      line(ctx,"#f9bb67",1.2,[[-8,8],[-8,-9],[-4,-11]]);
+      box(-8,-11,7,22,roadCrew?"#dce06e":"#eb9041",2);
+      box(1,-11,7,22,roadCrew?"#b7bf54":"#ce7435",2);
+      line(ctx,roadCrew?"#f7f8c0":"#f9bb67",1.2,[[-8,8],[-8,-9],[-4,-11]]);
       for(const side of [-1,1])line(ctx,"#f2e4bc",2,[[side*4,-9],[side*4,-4]]);
       box(-8,0,16,2.4,"#30383c",.5);box(-1.6,-.45,3.2,3.2,"#d9e1d9",.5);
       box(4,3,3,4,"#224353",.8);line(ctx,"#354b53",.8,[[6,4],[6,0]]);
+      if(roadCrew){box(-7,-6,5,5,"#edf3df",1);line(ctx,"#ac514b",1,[[-6,-3.5],[-3,-3.5]]);line(ctx,"#ac514b",1,[[-4.5,-5],[-4.5,-2]]);}
     }else if(look==="driver"){
       for(const px of [-7,5])box(px,-12,2,21,"#e2c67a",.5);
     }else if(look==="scout"){
@@ -546,8 +549,8 @@
     box(-8,-29,16,hair===1?5:3,hairColor,2);
     if(hair===2){ellipse(ctx,-7,-23,2.5,6,hairColor);ellipse(ctx,7,-23,2.5,6,hairColor);}
     if(hair===3)box(-7,-32,12,3,hairColor,1);
-    if(look==="rescue_crew"){
-      box(-8,-31,16,5.3,"#355b69",2);
+    if(look==="rescue_crew"||roadCrew){
+      box(-8,-31,16,5.3,roadCrew?"#455b4e":"#355b69",2);
       line(ctx,"#8db3b4",.8,[[-6,-30],[6,-30]]);
       box(-7,-27,16,2,"#253e4a",1);
     }
@@ -1369,6 +1372,56 @@
     }
     return best;
   }
+  function truckBoardingPoses(layout,ramp,passengers){
+    const {hingeX,hingeY,tipX,tipY}=ramp;
+    const mix=(from,to,t)=>from+(to-from)*t;
+    const easing=t=>t*t*(3-2*t);
+    // Feet follow the same ramp endpoints used to draw the truck.
+    const rampFoot=x=>mix(hingeY,tipY,clamp((hingeX+4-x)/Math.max(1,hingeX-tipX),0,1));
+    const cabinEdge=hingeX+4;
+    const poses=passengers.map((row,index)=>{
+      const p=clamp(row.progress,0,1),slot=row.slot??index;
+      const queueX=layout.queueX-(slot%3)*14,queueY=tipY+2+Math.floor(slot/3)*8;
+      const approach=clamp(p/.34,0,1),climb=clamp((p-.34)/.46,0,1);
+      const intoSeat=clamp((p-.80)/.20,0,1),seatBlend=easing(clamp((p-.84)/.16,0,1));
+      const x=p<.34?mix(queueX,tipX+4,approach):
+        p<.80?mix(tipX+4,cabinEdge,climb):mix(cabinEdge,hingeX+8+(slot%4)*5,intoSeat);
+      const y=p<.34?mix(queueY,tipY,approach):
+        p<.80?rampFoot(x):mix(hingeY,hingeY-1-Math.floor(slot/4)*3,intoSeat);
+      const scale=mix(.70,.42,easing(clamp((p-.37)/.48,0,1)));
+      return {row,p,x,y,scale,blend:p>0?.80*(1-seatBlend):0,phase:(x-queueX)*.19,seatBlend,face:0};
+    });
+    const home=hingeX+25;
+    let mass=0,weightedX=0,weightedPhase=0;
+    const patients=poses.filter(({row,p})=>!row.soldier&&p>0&&p<1&&row.person.alive!==false&&!row.person.dead&&
+      (row.person.evac||row.person.secured)&&(row.person.injured||row.person.aiState==='injured'));
+    for(const patient of patients){
+      const weight=easing(clamp(patient.p/.25,0,1))*easing(clamp((1-patient.p)/.16,0,1));
+      weightedX+=Math.min(home,patient.x+12)*weight;
+      weightedPhase+=patient.phase*weight;
+      mass+=weight;
+    }
+    const x=mass?mix(home,weightedX/mass,Math.min(1,mass)):home;
+    const crew={
+      row:{person:{look:'evac_crew',shirt:'#4a6156',pants:'#283e40',skin:'#b6815d',hair:2}},
+      x,y:rampFoot(x),scale:mix(.42,.66,clamp((cabinEdge-x)/21,0,1)),
+      blend:clamp((home-x)/14,0,.8),phase:mass?weightedPhase/mass:0,face:Math.PI
+    };
+    let closest=null,gap=23;
+    for(const patient of patients){
+      const distance=Math.hypot(patient.x-x,patient.y-crew.y);
+      if(distance<gap){closest=patient;gap=distance;}
+    }
+    if(closest){
+      const dx=closest.x-x;
+      const dy=(closest.y-27*closest.scale*((closest.row.person.child||closest.row.person.look==='child')?.76:1))-(crew.y-27*crew.scale);
+      const weight=clamp((23-gap)/10,0,1)*(1-(closest.seatBlend||0));
+      crew.face=closest.x<x?Math.PI:0;
+      crew.escort={dx,dy,weight,phase:closest.phase,pace:closest.blend};
+      closest.escort={...crew.escort,dx:-dx,dy:-dy};
+    }
+    return [crew,...poses];
+  }
   function drawBoardingTransport(ctx,vehicle,options={}){
     const layout=vehicleArt.boardingLayout(vehicle.type);
     if(!layout)return drawVehicle(ctx,vehicle,options);
@@ -1376,12 +1429,29 @@
     const heading=Math.cos(Number(vehicle.angle)||0)<0?-1:1;
     const open=options.moving&&vehicle.type!=='helicopter'?0:clamp(options.open,0,1);
     const passengers=(options.passengers||[]).slice(0,10);
-    const drawPassenger=(canvas,row,footX,footY,scale,{face=0,blend=0,phase=0,seatBlend=0}={})=>{
+    const drawPassenger=(canvas,row,footX,footY,scale,{face=0,blend=0,phase=0,seatBlend=0,escort=null,relief=0}={})=>{
       const p=row.person,child=!row.soldier&&(p.child||p.look==='child');
       const y=footY-(row.soldier?31:27)*scale*(child?.76:1);
       if(row.soldier)drawSoldier(canvas,{...p,x:footX,y,face},{now,scale,blend,phase,showMarker:false,noGround:true,lowerWeapon:true,uniformPalette:row.uniformPalette});
-      else drawCivilian(canvas,{...p,x:footX,y,face,secured:false,following:blend>0},{now,scale,face,blend,phase,seatBlend,noGround:true});
+      else drawCivilian(canvas,{...p,x:footX,y,face,secured:false,following:blend>0},{now,scale,face,blend,phase,seatBlend,noGround:true,escort,relief});
     };
+    if(vehicleArt.kindOf(vehicle)==='truck'){
+      const ramp=vehicleArt.truckRamp(open);
+      const poses=open>.04&&!options.approaching?truckBoardingPoses(layout,ramp,passengers):[];
+      const inCabin=pose=>pose.x>=ramp.hingeX+4;
+      const paintCabin=c=>{
+        for(const pose of poses)if(inCabin(pose)){
+          drawPassenger(c,pose.row,pose.x,pose.y,pose.scale,{...pose,relief:(pose.seatBlend||0)*.65});
+        }
+      };
+      drawVehicle(ctx,vehicle,{...options,scale:size,boarding:{open,paintCabin}});
+      for(const pose of poses)if(!inCabin(pose)){
+        const escort=pose.escort&&{...pose.escort,dx:pose.escort.dx*size*heading,dy:pose.escort.dy*size};
+        drawPassenger(ctx,pose.row,vehicle.x+pose.x*size*heading,vehicle.y+pose.y*size,pose.scale*size,
+          {...pose,face:heading<0?Math.PI-pose.face:pose.face,escort});
+      }
+      return;
+    }
     const inside=(c,a)=>{
       if(open<.04)return;
       for(const [index,row] of passengers.entries()){

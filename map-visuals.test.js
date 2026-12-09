@@ -276,11 +276,42 @@ test('helicopter and truck boarding show the real model, climb step and closed d
   }
 });
 
+test('the truck attendant meets a confirmed injured passenger on either rear ramp and returns inside',()=>{
+  const rider=Object.freeze({look:'field',skin:'#ad8063',injured:true,evac:true});
+  const ramp=require('./vehicle-art').truckRamp(1);
+  const frame=(progress,{person=rider,angle=0,open=1,moving=false}={})=>{
+    const {ctx,calls}=canvas(true);
+    art.drawBoardingTransport(ctx,{type:'truck',x:240,y:200,angle},{now:1000,open,moving,
+      passengers:[Object.freeze({person,progress})]});
+    assert.equal(calls.filter(([op])=>op==='save').length,calls.filter(([op])=>op==='restore').length);
+    assert(calls.every(([, ...args])=>args.every(arg=>typeof arg!=='number'||Number.isFinite(arg))));
+    return calls;
+  };
+  const uniform='#dce06e';
+  const has=(calls,color)=>calls.some(([op,value])=>op==='fillStyle'&&value===color);
+  const crewPosition=calls=>{
+    const vest=calls.findIndex(([op,value])=>op==='fillStyle'&&value===uniform);
+    return calls.slice(0,vest).filter(([op])=>op==='translate').at(-3).slice(1);
+  };
+  const help=frame(.48),left=crewPosition(help),right=crewPosition(frame(.48,{angle:Math.PI}));
+  assert(left[0]<240+ramp.hingeX+4&&left[0]>240+ramp.tipX);
+  assert.equal(left[0]+right[0],480,'the same attendant position mirrors with the vehicle');
+  assert.equal(left[1],right[1]);
+  assert(left[1]<200+ramp.tipY-10,'the attendant model is grounded by its feet on the ramp');
+  const ready=crewPosition(frame(0));
+  assert.deepEqual(crewPosition(frame(.48,{person:{...rider,injured:false}})),ready);
+  assert.deepEqual(crewPosition(frame(.48,{person:{...rider,evac:false}})),ready);
+  const seated=frame(1);
+  assert.deepEqual(crewPosition(seated),ready);
+  assert(has(seated,rider.skin),'the seated passenger is visible in the open cabin');
+  assert(!has(frame(1,{open:0,moving:true}),uniform),'the crew is behind the closed ramp during travel');
+});
+
 test('a completed Shared Story convoy plays a skippable road departure with the actual rescue party',async()=>{
   const {createHarness,crowdedSnapshot}=require('./qa/coop-harness');
   const snapshot=crowdedSnapshot(),plan=require('./chapter-maps').forMission(35);
   const civilians=snapshot.civilians.slice(0,2);
-  civilians[0].secured=true;
+  civilians[0].secured=true;civilians[0].injured=true;
   snapshot.storyMissionLevel=35;snapshot.status='complete';snapshot.tigers=[];
   snapshot.world=plan.world;snapshot.waterZones=plan.waterZones;snapshot.civilians=civilians;
   snapshot.mission={...snapshot.mission,level:35,extractionType:'vehicle'};
@@ -289,11 +320,13 @@ test('a completed Shared Story convoy plays a skippable road departure with the 
   const h=createHarness({snapshot});
   const renderer=h.ctx.TigerStrikeBattlefieldRenderer,original=renderer.drawBoardingTransport,frames=[];
   renderer.drawBoardingTransport=(ctx,vehicle,options)=>{frames.push({vehicle,options});return original(ctx,vehicle,options);};
-  h.qa.drawExpeditionDeparture(.45);
+  h.qa.drawExpeditionDeparture(.27);
   const boarding=frames.at(-1);
   assert.equal(boarding.vehicle.type,'truck');
   assert.equal(boarding.options.open,1);
   assert.equal(boarding.options.passengers.filter(row=>!row.soldier).length,1);
+  assert(boarding.options.passengers[0].person.injured);
+  assert(boarding.options.passengers[0].progress>.3&&boarding.options.passengers[0].progress<.8);
   assert.equal(boarding.options.passengers.filter(row=>row.soldier).length,2);
   await h.qa.dispatchCommand('expedition-skip');
   const exited=frames.at(-1);

@@ -25,14 +25,25 @@
     truck:Object.freeze({x:-67,y:-20,w:30,h:36,floor:15,stepX:-88,stepY:29,queueX:-124,queueY:37})
   });
   function boardingLayout(type){return ACCESS[kindOf({type})];}
+  function truckRamp(open){
+    const {x,floor}=ACCESS.truck;
+    const fraction=Math.max(0,Math.min(1,Number(open)||0));
+    return {hingeX:x,hingeY:floor,tipX:x-29*fraction,tipY:floor+19*fraction};
+  }
   function paintAccess(c,kind,boarding,base,premium){
     const a=ACCESS[kind],p=Math.max(0,Math.min(1,Number(boarding.open)||0));
-    const {x,y,w,h}=a;
+    const {x,y,w,h,floor}=a;
     const interior=c.createLinearGradient(x,y,x+w,y+h);
     interior.addColorStop(0,'#182e35');interior.addColorStop(1,'#071b23');
     box(c,x-1,y-1,w+2,h+2,'#839c94',3);
     box(c,x,y,w,h,interior,2);
     line(c,[[x+2,y+h-3],[x+w-2,y+h-3]],'#c4ba9a',1.4);
+    if(kind==='truck'&&p>.04){
+      box(c,x+4,floor-13,w-7,7,'#435958',2);
+      box(c,x+4,floor-6,w-7,3,'#6b8074',1);
+      line(c,[[x+5,floor-2],[x+5,floor+1]],'#88948a',1.2);
+      line(c,[[x+w-5,floor-2],[x+w-5,floor+1]],'#88948a',1.2);
+    }
     if(boarding.paintCabin){
       c.save();c.beginPath();c.rect(x+1,y+1,w-2,h-2);c.clip();boarding.paintCabin(c,a);c.restore();
     }
@@ -54,12 +65,13 @@
         box(c,x+w*.5-4,y+doorH-2,8,1.5,'#dccda6',.5);
       }
       if(p>.04){
-        const tipX=x-p*29,tipY=a.floor+p*19;
+        const {tipX,tipY}=truckRamp(p);
         path(c,[[x,a.floor],[x+10,a.floor],[tipX+8,tipY],[tipX,tipY]],'#718480','#32484e',1.5);
         for(let i=1;i<5;i++){
           const t=i/5,sx=x+(tipX-x)*t,sy=a.floor+(tipY-a.floor)*t;
           line(c,[[sx,sy],[sx+9,sy]],i%2?'#b3b4a2':'#405c60',1);
         }
+        line(c,[[tipX,tipY],[x,a.floor]],'#c6a965',1.2);
       }
     }
   }
@@ -201,5 +213,5 @@
     if(options.damaged){line(c,[[-13,-15],[2,-1],[-8,6],[9,18]],'#543b35',2);line(c,[[12,-17],[18,-9],[12,-3]],'#d0b7a4',1);}
     c.restore();return {kind,x:Number(entity.x)||0,y:Number(entity.y)||0};
   }
-  return Object.freeze({VERSION:4,kindOf,boardingLayout,draw});
+  return Object.freeze({VERSION:5,kindOf,boardingLayout,truckRamp,draw});
 });
