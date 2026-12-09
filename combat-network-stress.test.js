@@ -22,10 +22,33 @@ test('crowded Co-op skips only off-camera models; minimap, warnings and authorit
 test('visible blood halos and civilians arriving at a rescue door are never clipped by actor culling',()=>{
   const s=crowdedSnapshot();s.tigers[20]={...s.tigers[20],x:1450,y:1450,defeated:true,carcass:true,captured:false};
   const h=createHarness({snapshot:s});let arrivalDrawn=false;
-  h.ctx.TigerCivilianRescue={...h.ctx.TigerCivilianRescue,arrivalFrame:record=>record?{x:2200,y:1450,alpha:1,done:false}:null};
-  const old=h.ctx.TigerStrikeBattlefieldRenderer.drawCivilian;h.ctx.TigerStrikeBattlefieldRenderer.drawCivilian=(ctx,civ,opts)=>{if(civ.id==='arriving')arrivalDrawn=true;return old(ctx,civ,opts);};
-  s.civilians.push({id:'arriving',x:4500,y:2600,secured:true,hp:100,name:'Arriving',rescueArrival:{at:100000}});
+  const old=h.ctx.TigerStrikeBattlefieldRenderer.drawShelterArrival;h.ctx.TigerStrikeBattlefieldRenderer.drawShelterArrival=(ctx,civ,frame)=>{if(civ.id==='arriving')arrivalDrawn=true;return old(ctx,civ,frame);};
+  const rescueArrival=h.ctx.TigerCivilianRescue.arrival({x:2200,y:1450},{x:2100,y:1650},100000);
+  s.civilians.push({id:'arriving',x:4500,y:2600,secured:true,hp:100,name:'Arriving',rescueArrival});
   h.resetStats();h.qa.drawArena(1/60);assert(arrivalDrawn);assert(h.drawn.tigers.includes('t20'),'blood halo overlaps the view even when its body is outside');assert.equal(h.stats().depth,0);
+});
+test('Squad draws paired escort poses for each owner and releases only the player who rolls or aims',()=>{
+  const s=crowdedSnapshot();
+  s.waterZones=[];s.tigers=[];
+  s.civilians=s.players.map((p,i)=>({id:`escort${i}`,x:p.x-38,y:p.y+5,hp:55,injured:true,
+    name:'Injured civilian',following:true,followingUserId:p.userId,rescueAssistAt:98000}));
+  const h=createHarness({snapshot:s}),soldiers=new Map(),civilians=new Map();
+  for(const [name,property,poses] of [['drawSoldier','userId',soldiers],['drawCivilian','id',civilians]]){
+    const draw=h.ctx.TigerStrikeBattlefieldRenderer[name];
+    h.ctx.TigerStrikeBattlefieldRenderer[name]=(ctx,actor,opts)=>{poses.set(actor[property],opts.escort);return draw(ctx,actor,opts);};
+  }
+  h.qa.drawArena(1/60);
+  const [host,teammate]=s.players;
+  assert(soldiers.get(host.userId));assert(soldiers.get(teammate.userId));
+  assert(civilians.get('escort0'));assert(civilians.get('escort1'));
+  const rolled=copy(s);rolled.serverNow+=100;rolled.players[1].lastRollAt=rolled.serverNow;
+  h.qa.applySnapshot(rolled);h.qa.state.controller={aimX:1,aimY:0};
+  h.qa.drawArena(1/60);
+  assert.equal(soldiers.get(host.userId),undefined);assert.equal(soldiers.get(teammate.userId),undefined);
+  assert.equal(civilians.get('escort0'),undefined);assert.equal(civilians.get('escort1'),undefined);
+  h.qa.state.controller={aimX:0,aimY:0};h.qa.drawArena(1/60);
+  assert(soldiers.get(host.userId));assert(civilians.get('escort0'));
+  assert.equal(soldiers.get(teammate.userId),undefined);
 });
 test('slow stationary receiver polls promptly while its teammate moves; paused squads do not predict movement',()=>{
   const s=crowdedSnapshot(),h=createHarness({snapshot:s});assert.equal(smooth.pollInterval(s,false),300);

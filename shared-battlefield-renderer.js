@@ -5,7 +5,7 @@
 })(typeof globalThis!=="undefined"?globalThis:this,function(waterTerrain,chapterMaps,encounters,routes,fields,vehicleArt){
   "use strict";
 
-  const VERSION="18.7";
+  const VERSION="18.8";
   const TAU=Math.PI*2;
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,Number(value)||0));
   // World-space projection from light above and to the left.
@@ -248,7 +248,7 @@
     // Paddles alternate at the waterline; legs are submerged, not walking.
     for(const side of [-1,1])line(ctx,animal?'#c78d42':(options.uniformPalette?.body||'#687d53'),animal?4:5,[[side*(animal?20:9),0],[side*((animal?20:9)+strength*10),2+Math.sin(phase+side)*strength*4]]);
     ctx.restore();ctx.save();ctx.beginPath();ctx.rect(x-130*scale,y-140*scale,260*scale,140*scale);ctx.clip();
-    const drawn=paint(ctx,{...entity,y:y+(animal?5:15)*scale+Math.sin(phase)*.6},{...options,swimming:false,walking:false,running:false,pouncing:false,assist:null,blend:0,noGround:true});ctx.restore();
+    const drawn=paint(ctx,{...entity,y:y+(animal?5:15)*scale+Math.sin(phase)*.6},{...options,swimming:false,walking:false,running:false,pouncing:false,assist:null,escort:null,blend:0,noGround:true});ctx.restore();
     return {...drawn,x,y,labelY:y-(animal?63:43)*scale,barY:y+28*scale};
   }
   function drawSoldier(ctx,entity={},options={}){
@@ -260,6 +260,8 @@
     const kneel=reach*12;
     const facing=reach>.08&&Math.abs(options.assist.dx)>8?Math.sign(options.assist.dx):
       options.facing===-1?-1:options.facing===1?1:Math.cos(face)<0?-1:1;
+    const support=downed||reach>.08||options.shotKick>.05?0:clamp(options.escort?.weight,0,1);
+    const supportSide=support&&options.escort.dx*facing<0?-1:1;
     const reaction=downed?0:clamp(options.reaction,0,1);
     const mine=!!options.mine,accent=downed?"#fb7185":(mine?"#67e8f9":"#c4b5fd");
     const elite=entity.eliteAppearance||options.eliteAppearance||{};
@@ -391,13 +393,18 @@
     // Arms and weapon point toward the aim direction without rotating the body.
     // Mirroring handles left-facing aim; only the two-arm weapon rig pitches.
     const salute=elite.soldier==='crimson_commander'&&!downed?clamp(options.celebration,0,1):0;
-    const aim=salute>0?.8:options.lowerWeapon?.7:Math.atan2(Math.sin(face),Math.abs(Math.cos(face)))*(1-reach)+.88*reach;
+    const aimed=Math.atan2(Math.sin(face),Math.abs(Math.cos(face)))*(1-reach)+.88*reach;
+    const aim=salute>0?.8:options.lowerWeapon?.7:aimed+(.81-aimed)*support;
     const recoil=clamp(options.shotKick,0,1)*2;
     ctx.save();ctx.translate(0,-5);ctx.rotate(aim+reaction*.14);ctx.translate(-recoil,0);
-    line(ctx,dark,6,[[-9,-4],[-11,3],[3,3]]);
-    line(ctx,body,4,[[-9,-4],[-11,3],[3,3]]);
-    if(salute<=0&&reach<=.08){line(ctx,dark,6,[[9,-4],[14,2],[18,-1]]);
-    line(ctx,body,4,[[9,-4],[14,2],[18,-1]]);}
+    if(support<.25||supportSide>0){
+      line(ctx,dark,6,[[-9,-4],[-11,3],[3,3]]);
+      line(ctx,body,4,[[-9,-4],[-11,3],[3,3]]);
+    }
+    if(salute<=0&&reach<=.08&&(support<.25||supportSide<0)){
+      line(ctx,dark,6,[[9,-4],[14,2],[18,-1]]);
+      line(ctx,body,4,[[9,-4],[14,2],[18,-1]]);
+    }
     box(-5,0,8,4,"#26353c");if(salute<=0&&reach<=.08)box(15,-3,5,4,"#26353c");
     if(elite.weapon==='wildlife_tranq')drawWildlifeRifle(ctx,0,0);
     else{
@@ -420,6 +427,15 @@
       line(ctx,body,4,[[9,-9],[17,-4],[hx,hy]]);
       box(hx-2,hy-2,5,4,skin,1);
     }
+    if(support>.04){
+      const side=supportSide,hx=side*(11+(Math.min(34,Math.abs(options.escort.dx)/scale*.54)-11)*support);
+      const hy=3+(-10+clamp(options.escort.dy/scale*.5,-21,21)-3)*support;
+      const elbowX=side*(13+(Math.abs(hx)-13)*.53);
+      const arm=[[side*9,-10],[elbowX,hy*.52-1],[hx,hy]];
+      line(ctx,dark,7,arm);line(ctx,body,5,arm);
+      line(ctx,light,1.4,[[side*9,-11],[elbowX,hy*.52-2]]);
+      box(hx-2.5,hy-2,5,4,'#24333a',1);
+    }
     if(salute>0){const hx=18-10*salute,hy=-6-23*salute;line(ctx,dark,6,[[9,-9],[14+6*salute,-3-12*salute],[hx,hy]]);line(ctx,body,4,[[9,-9],[14+6*salute,-3-12*salute],[hx,hy]]);box(hx-2,hy-2,5,4,'#e8b98f',1);}
     if(elite.badge==='recruit_badge'){box(-4,-8,8,7,'#f9df86',1);line(ctx,'#296675',1.5,[[-2,-5],[0,-3],[3,-7]]);}
     if(role==="medic"||role==="rescue"){
@@ -433,38 +449,48 @@
   function drawCivilian(ctx,entity={},options={}){
     if(options.swimming&&!entity.secured)return drawSwimming(ctx,entity,options,drawCivilian);
     const x=Number(entity.x)||0,y=Number(entity.y)||0,face=Number(options.face??entity.face)||0;
-    const phase=Number(options.phase)||0,now=Number(options.now??Date.now());
-    const blend=entity.secured?0:clamp(options.blend??(options.walking?1:0),0,1);
+    const support=clamp(options.escort?.weight,0,1);
+    const ownPhase=Number(options.phase)||0,now=Number(options.now??Date.now());
+    const phaseDelta=(Number(options.escort?.phase)||0)-ownPhase;
+    const phase=ownPhase+Math.atan2(Math.sin(phaseDelta),Math.cos(phaseDelta))*support;
+    const ownBlend=clamp(options.blend??(options.walking?1:0),0,1);
+    const blend=entity.secured?0:ownBlend+(clamp(options.escort?.pace,0,1)*.82-ownBlend)*support;
     const child=entity.child===true||entity.look==="child",scale=clamp(options.scale??1,.25,4)*(child?.76:1);
     const look=String(entity.look||"field"),palette={field:["#bd913f","#384c50"],medic:["#ebeee0","#53646b"],doctor:["#ebeee0","#53646b"],scout:["#508b91","#3a4d57"],driver:["#c38343","#38464d"],soldier:["#627d48","#38483a"],child:["#b987a6","#3e4d59"]};
     const colors=palette[look]||palette.field,shirt=entity.shirt||colors[0],pants=entity.pants||colors[1],skin=entity.skin||"#d8a47d";
-    const injured=!!entity.injured||entity.aiState==="injured",panic=!!entity.panic||["critical","threatened"].includes(entity.riskState)||now<Number(entity._panicUntil||0);
+    const injured=!!entity.injured||entity.aiState==="injured";
+    const relief=clamp(options.relief,0,1);
+    const panic=!relief&&(!!entity.panic||["critical","threatened"].includes(entity.riskState)||now<Number(entity._panicUntil||0));
     const cheer=clamp(options.celebration,0,1);
     const assist=options.assist;
     const seated=clamp(options.seatBlend,0,1);
-    const injuryBend=injured?(assist?3+4*(1-assist.rise)+5*assist.reach:entity.following?3:7):0;
+    const injuryBend=injured?(assist?3+4*(1-assist.rise)+5*assist.reach:entity.following?3:7)*(1-relief*.72):0;
     const crouch=11*seated+injuryBend*(1-seated);
     const stride=Math.sin(phase)*5*blend,bob=Math.abs(Math.cos(phase))*.8*blend;
     const hair=Number(entity.hair)||0,facing=Math.cos(face)<0?-1:1;
+    const supportSide=support&&options.escort.dx*facing<0?-1:1;
+    const lean=supportSide*support*4.5;
     const detail=scale>=.8&&!globalThis.TigerSmoothPlay?.policy().battery;
     const box=(x,y,w,h,color,r=2)=>{ctx.fillStyle=color;rounded(ctx,x,y,w,h,r);ctx.fill();};
     ctx.save();ctx.translate(x,y);ctx.scale(facing*scale,scale);
-    if(Number.isFinite(options.alpha))ctx.globalAlpha=clamp(options.alpha,0,1);
+    if(Number.isFinite(options.alpha))ctx.globalAlpha*=clamp(options.alpha,0,1);
     else if(entity.secured)ctx.globalAlpha=.44;
     // The same contact-lighting convention as soldiers, including secured residents.
     if(!options.noGround){ctx.save();ctx.scale(facing,1);drawGroundShadow(ctx,0,0,15,1,0);ctx.restore();}
     ctx.translate(0,crouch-bob);
     for(const side of [-1,1]){
       const step=contactStep(phase+(side<0?Math.PI:0),7,3);
-      const swing=step.offset*blend*(injured&&side<0?.5:1),foot=side*5+swing+side*3*seated;
+      const seatReach=relief*seated*(side>0?5:3);
+      const swing=step.offset*blend*(injured&&side<0?.5:1),foot=side*5+swing+side*3*seated+seatReach;
       const lift=step.lift*blend-bob;
-      const knee=side*5+swing*.4+side*crouch*.30,footY=25-lift-crouch;
+      const knee=side*5+swing*.4+side*crouch*.30+seatReach*1.45,footY=25-lift-crouch;
       if(!options.noGround&&!entity.secured)drawFootContact(ctx,foot,footY+2,step,blend,3.5,x+foot*facing*scale,y+27*scale);
       line(ctx,"#23343a",6,[[side*5,8],[knee,17-crouch*.65],[foot,footY]]);
       line(ctx,pants,4.5,[[side*5,8],[knee,17-crouch*.65],[foot,footY-1]]);
       box(foot-3,footY-1,8,3.8,"#1b282d");
       line(ctx,"#7c8781",.7,[[foot-1,footY+2],[foot+4,footY+2]]);
     }
+    ctx.translate(lean,0);
     const cloth=ctx.createLinearGradient(-10,-13,10,14);cloth.addColorStop(0,shirt);cloth.addColorStop(.5,shirt);cloth.addColorStop(1,'#485654');
     box(-10,-14,20,28,cloth,4);
     line(ctx,'rgba(245,228,199,.35)',.7,[[-8,-11],[-6,6],[-8,10]]);line(ctx,'rgba(20,37,41,.28)',.8,[[5,-7],[3,4],[7,9]]);
@@ -477,10 +503,16 @@
     for(const side of [-1,1]){
       const wave=injured&&side<0?0:cheer;
       const helping=side>0?clamp(assist?.reach,0,1):0;
-      const caring=options.caring&&side>0,elbow=side*(caring?17:12+Math.abs(stride)*.12)+helping*6;
-      const handX=(caring?24:side*12)+helping*13,handY=(caring?-6+Math.sin(now/350)*2:5+side*stride*.35-wave*35)-helping*15;
-      line(ctx,"rgba(27,40,44,.55)",5.8,[[side*9,-10],[elbow,-2-wave*16],[handX,handY]]);
-      line(ctx,shirt,4.5,[[side*9,-10],[elbow,-2-wave*16],[handX,handY]]);
+      const caring=options.caring&&side>0;
+      const reachSide=side===supportSide?support:0;
+      const elbow=side*(caring?17:12+Math.abs(stride)*.12)+helping*6+side*reachSide*5;
+      const restX=(caring?24:side*(12-seated*6))+helping*13;
+      const restY=(caring?-6+Math.sin(now/350)*2:5+side*stride*.35-wave*35)-helping*15+seated*5;
+      const handX=reachSide?restX+(clamp(options.escort.dx*facing/scale*.46-lean,-31,31)-restX)*reachSide:restX;
+      const handY=reachSide?restY+(-10+clamp(options.escort.dy/scale*.5,-21,21)-crouch-restY)*reachSide:restY;
+      const arm=[[side*9,-10],[elbow,-2-wave*16-reachSide*4],[handX,handY]];
+      line(ctx,"rgba(27,40,44,.55)",5.8,arm);
+      line(ctx,shirt,4.5,arm);
       line(ctx,pants,1.6,[[handX-1.5,handY-1],[handX+1.5,handY-1]]);ellipse(ctx,handX,handY+1,2.2,2.8,skin);
     }
     if(look==="medic"||look==="doctor"){
@@ -512,9 +544,36 @@
     ellipse(ctx,-2.7+gaze,-23.4,.3,.35,"#fff0d5");ellipse(ctx,3.3+gaze,-23.4,.3,.35,"#fff0d5");
     line(ctx,"rgba(139,89,64,.6)",.8,[[0,-22],[.7,-20],[-.4,-20]]);
     if(panic){ellipse(ctx,0,-17.5,1.8,2,"#785848");}
-    else line(ctx,injured?"#946c61":"#79543f",.8,[[-2,-17],[0,injured?-17.7:-16.5],[2,-17]]);
+    else line(ctx,injured?"#946c61":"#79543f",.8,[[-2,-17],[0,injured?-17.7+relief*1.8:-16.5],[2,-17]]);
     ctx.restore();
     return {x,y,labelY:y-42*scale,barY:y+33*scale};
+  }
+
+  function drawShelterArrival(ctx,civilian,frame){
+    if(!frame||frame.done||frame.alpha<=0)return;
+    ctx.save();
+    ctx.globalAlpha*=frame.alpha;
+    const size=civilian.child||civilian.look==="child"?.76:1;
+    drawGroundShadow(ctx,frame.x,frame.y,15,size,0);
+    if(frame.seatBlend>0){
+      ctx.save();ctx.translate(frame.x,frame.y);ctx.scale(size,size);
+      ctx.globalAlpha*=clamp(frame.seatBlend*2,0,1);
+      line(ctx,"#243936",3,[[-12,17],[-12,25]]);
+      line(ctx,"#243936",3,[[12,17],[12,25]]);
+      ctx.fillStyle="#a57850";rounded(ctx,-16,15,32,6,2);ctx.fill();
+      line(ctx,"#e0ba83",1,[[-14,16],[14,16]]);
+      ctx.restore();
+    }
+    const wave=frame.seatBlend>0?0:Math.sin(frame.relief*Math.PI)*.63;
+    const drawn=drawCivilian(ctx,{...civilian,x:frame.x,y:frame.y,evac:false,secured:false,following:frame.blend>.05,
+      injured:frame.injured},{face:frame.face,blend:frame.blend,phase:frame.phase,now:frame.now,
+      seatBlend:frame.seatBlend,relief:frame.relief,celebration:wave,noGround:true});
+    if(frame.relief>.15){
+      const y=drawn.labelY;
+      ellipse(ctx,drawn.x,y,7,7,"#183e35");
+      line(ctx,"#b9f2c7",1.8,[[drawn.x-3,y],[drawn.x-1,y+2],[drawn.x+3,y-2]]);
+    }
+    ctx.restore();
   }
 
   // Derive presentation from real state only; never alter damage, capture or AI.
@@ -1409,5 +1468,5 @@
     ctx.restore();
   }
 
-  return Object.freeze({VERSION,beginTerrainReactions,endTerrainReactions,contactStep,drawGroundShadow,drawMountainRock,drawRescueDevice,drawCaptureCageFinish,drawCommanderBanner,drawWildlifeRifle,drawMedDrone,drawSoldierPortrait,drawVehicle,drawVehicleShadow,truckExitLane,drawBoardingTransport,drawRescueBoatScene,drawCaptureCage,sceneryOpacity,routeBlockers,drawCollisionBoundary,drawObjectiveBeacon,storyFamilyForLevel,drawGroundTexture,drawTerrainPath,drawMapTree,drawMapHouse,drawMapWaterSurface,drawMapWater,drawWaterBridges,drawRainPuddles,drawMapLighting,territorySites,drawTerritoryClues,drawStoryMapFoundation,drawSoldier,drawCivilian,tigerVisualState,drawTiger,drawBattlefieldFinish});
+  return Object.freeze({VERSION,beginTerrainReactions,endTerrainReactions,contactStep,drawGroundShadow,drawMountainRock,drawRescueDevice,drawCaptureCageFinish,drawCommanderBanner,drawWildlifeRifle,drawMedDrone,drawSoldierPortrait,drawVehicle,drawVehicleShadow,truckExitLane,drawBoardingTransport,drawRescueBoatScene,drawCaptureCage,sceneryOpacity,routeBlockers,drawCollisionBoundary,drawObjectiveBeacon,storyFamilyForLevel,drawGroundTexture,drawTerrainPath,drawMapTree,drawMapHouse,drawMapWaterSurface,drawMapWater,drawWaterBridges,drawRainPuddles,drawMapLighting,territorySites,drawTerritoryClues,drawStoryMapFoundation,drawSoldier,drawCivilian,drawShelterArrival,tigerVisualState,drawTiger,drawBattlefieldFinish});
 });

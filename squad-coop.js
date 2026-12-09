@@ -2448,12 +2448,16 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     ctx.fillStyle="rgba(69,10,10,.90)";roundRect(ctx,-66,-58,132,34,10);ctx.fill();ctx.strokeStyle="#fb7185";ctx.lineWidth=2;ctx.stroke();ctx.fillStyle="#ffe4e6";ctx.font="950 12px system-ui";ctx.textAlign="center";ctx.fillText(label,0,-36);ctx.restore();
   }
 
-  function drawStoryCivilian(ctx,civ,rescued,arrivalHint){
+  function drawStoryCivilian(ctx,civ,rescued,arrivalHint,escort){
     const renderNow=Number(state.snapshot?.serverNow||Date.now())+Math.min(1000,Math.max(0,performance.now()-Number(state.snapshotReceivedAt||performance.now())));
     const arrival=arrivalHint===undefined?window.TigerCivilianRescue?.arrivalFrame(civ.rescueArrival,renderNow):arrivalHint;
     const celebration=window.TigerCombatReactions?.celebration(civ,renderNow)||0;
     if(civ.secured){
       if(!arrival || arrival.done)return;
+      if(arrival.shelter){
+        window.TigerStrikeBattlefieldRenderer?.drawShelterArrival(ctx,civ,arrival);
+        return;
+      }
       civ={...civ,x:arrival.x,y:arrival.y,secured:false};
     }
     if(!arrival && civ.following){
@@ -2479,7 +2483,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       const owner=(state.snapshot?.players||[]).find(p=>p.userId===civ.followingUserId);
       const assist=owner&&window.TigerCivilianRescue?.assistPose?.(civ,owner.userId===viewerId()?state.local||owner:owner,renderNow);
       const face=assist?.reach>.08?Math.atan2(-assist.dy,-assist.dx):prior.face;
-      const drawn=window.TigerStrikeBattlefieldRenderer.drawCivilian(ctx,civ,{walking,phase:prior.phase,rescued,face,now:renderNow,alpha:arrival?.alpha??1,swimming:coopSwimmingAt(civ.x,civ.y),celebration,assist});
+      const drawn=window.TigerStrikeBattlefieldRenderer.drawCivilian(ctx,civ,{walking,phase:prior.phase,rescued,face,now:renderNow,alpha:arrival?.alpha??1,swimming:coopSwimmingAt(civ.x,civ.y),celebration,assist,escort});
       if(arrival){window.TigerCivilianRescue?.drawReaction(ctx,{...civ,secured:true},[],renderNow);ctx.fillStyle='#bbf7d0';ctx.font='900 12px system-ui';ctx.textAlign='center';ctx.fillText('Thank you! • Entering safety',drawn.x,drawn.labelY);return;}
       window.TigerCivilianRescue?.drawReaction(ctx,civ,state.snapshot?.tigers||[],renderNow);
       ctx.font="900 12px system-ui";ctx.textAlign="center";ctx.fillStyle=rescued?"#bbf7d0":"#e0f2fe";ctx.fillText(`${window.TigerFieldRadio?.civilianStatus(civ,viewerId())||'RESCUE'} • ${civ.name}`,drawn.x,drawn.labelY);
@@ -2832,25 +2836,25 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
   }
   function skipSquadTransportMovie(){cancelAnimationFrame(state.transportFrame);drawSquadTransportMovie(1);setMessage("Wildlife transport movie skipped. Every cage was safely loaded.");}
 
-  function drawStorySoldier(ctx,p,source,draw,mine){
+  function soldierAimTarget(p,mine,now,selected){
+    if(mine&&selected&&distance(state.local,selected)<=(selected.boss?178:164))return selected;
+    const recentShot=(p.combatEvents||[]).filter(e=>!e.captured&&now-Number(e.at)>=0&&now-Number(e.at)<8000).at(-1);
+    return recentShot&&(state.snapshot?.tigers||[]).find(t=>String(t.id)===String(recentShot.targetId)&&!t.defeated&&Number(t.hp)>0);
+  }
+
+  function drawStorySoldier(ctx,p,source,draw,mine,{prior,escort,aimTarget}){
     const cloth=window.TigerEliteCatalog?.palettes[p.eliteAppearance?.soldier]||window.TigerMasteryRewards?.uniformPalette(p.masteryIdentity?.uniform?.id);
     const impactPose=combatPresentation?.pose(String(p.userId),Date.now());
-    const aimNow=Number(state.snapshot?.serverNow||Date.now())+Math.min(1000,Math.max(0,performance.now()-Number(state.snapshotReceivedAt||performance.now())));
-    const recentShot=(p.combatEvents||[]).filter(e=>!e.captured&&aimNow-Number(e.at)>=0&&aimNow-Number(e.at)<8000).at(-1);
-    const selected=mine?nearestActiveTiger():null;
-    const aimTarget=selected&&distance(state.local,selected)<=(selected.boss?178:164)?selected:recentShot&&(state.snapshot?.tigers||[]).find(t=>String(t.id)===String(recentShot.targetId)&&!t.defeated&&Number(t.hp)>0);
     const aimFace=aimTarget?Math.atan2(aimTarget.y-draw.y,aimTarget.x-draw.x):null;
     const body=cloth?.body||"#64734b";const outline=p.downed?"#fb7185":(mine?"#67e8f9":"#c4b5fd");const face=aimFace??impactPose?.face??Number(source.face||0);
-    const key=String(p.userId),point={x:Number(draw.x),y:Number(draw.y),face};
-    const prior=window.TigerSoldierMotion?.sample(state.walkVisual.get(key),point,performance.now())||{...point,phase:0,blend:0};
-    const walking=prior.blend>.04&&!p.downed;state.walkVisual.set(key,prior);
+    const walking=prior.blend>.04&&!p.downed;
     const stride=walking?Math.sin(prior.phase)*7:0;const bob=walking?Math.abs(Math.sin(prior.phase))*2:0;const lookX=Math.cos(face)*1.5,lookY=Math.sin(face)*.7;
     if(window.TigerStrikeBattlefieldRenderer?.drawSoldier){
       const renderNow=Number(state.snapshot?.serverNow||Date.now())+Math.min(1000,Math.max(0,performance.now()-Number(state.snapshotReceivedAt||performance.now())));
       const shotAge=renderNow-Number(p.lastAttackAt||0);
       const shotKick=impactPose?.kick??(shotAge>=0&&shotAge<140?Math.sin(shotAge/140*Math.PI):0);
       const assist=!aimTarget&&prior.blend<.45?window.TigerCivilianRescue?.nearestAssist?.(state.snapshot?.civilians,{...p,...draw},renderNow,c=>c.followingUserId===p.userId):null;
-      const drawn=window.TigerStrikeBattlefieldRenderer.drawSoldier(ctx,{...p,eliteAppearance:window.TigerWildlifeTranq?.presentation(p.eliteAppearance||{},{survival:!!state.snapshot?.mission?.survival,tranq:p.lastHitKind==='tranq'&&shotAge>=0&&shotAge<900,ammoMode:p.ammoMode})||p.eliteAppearance,x:draw.x,y:draw.y,face,role:p.role},{walking,moveX:prior.moveX,moveY:prior.moveY,blend:p.downed?0:prior.blend,phase:prior.phase,facing:aimTarget||impactPose?.face!=null?undefined:prior.facing,mine,uniformPalette:cloth,shotKick,assist,swimming:coopSwimmingAt(draw.x,draw.y),now:renderNow,reaction:reactionPresentation?.pose('soldier',String(p.userId),Date.now(),window.TigerCombatFeel?.settings())||0});
+      const drawn=window.TigerStrikeBattlefieldRenderer.drawSoldier(ctx,{...p,eliteAppearance:window.TigerWildlifeTranq?.presentation(p.eliteAppearance||{},{survival:!!state.snapshot?.mission?.survival,tranq:p.lastHitKind==='tranq'&&shotAge>=0&&shotAge<900,ammoMode:p.ammoMode})||p.eliteAppearance,x:draw.x,y:draw.y,face,role:p.role},{walking,moveX:prior.moveX,moveY:prior.moveY,blend:p.downed?0:prior.blend,phase:prior.phase,facing:aimTarget||impactPose?.face!=null?undefined:prior.facing,mine,uniformPalette:cloth,shotKick,assist,escort,swimming:coopSwimmingAt(draw.x,draw.y),now:renderNow,reaction:reactionPresentation?.pose('soldier',String(p.userId),Date.now(),window.TigerCombatFeel?.settings())||0});
       const recovery=respawnSeconds(p),downLabel=p.downed?(recovery>0?` • RESPAWN ${recovery}s`:" • DOWN"):"";ctx.fillStyle=drawn.accent;ctx.font="950 13px system-ui";ctx.textAlign="center";ctx.fillText(`${mine?"YOU":p.name}${downLabel}`,draw.x,drawn.labelY);
       drawMasteryIdentity(ctx,p,draw.x,drawn.labelY-16);
       ctx.fillStyle="rgba(2,6,23,.82)";roundRect(ctx,draw.x-28,drawn.barY,56,8,4);ctx.fill();ctx.fillStyle=p.downed?"#ef4444":"#22c55e";roundRect(ctx,draw.x-27,drawn.barY+1,54*clamp(Number(p.hp||0)/Math.max(1,Number(p.maxHp||1)),0,1),6,3);ctx.fill();ctx.fillStyle="#fef3c7";ctx.font="900 11px system-ui";ctx.fillText(`❤️ ${Math.round(p.livesRemaining||0)}`,draw.x,drawn.barY+22);
@@ -3589,10 +3593,43 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     const inView=(point,pad=220)=>window.TigerSmoothPlay?.visible?window.TigerSmoothPlay.visible(point,view,pad):true;
     const visibleTigers=(snap.tigers||[snap.boss]).filter(t=>t&&inView(t,t.carcass?480:220));
     const aboard=!!snap.expedition?.ferry?.active;
+    const rescue=window.TigerCivilianRescue;
+    const civilianPoses=new Map();
+    const combatTarget=nearestActiveTiger();
+    const frameAt=performance.now();
+    const soldiers=(aboard?[]:snap.players||[]).map(p=>{
+      const mine=Number(p.userId)===viewerId(),source=mine&&state.local?state.local:p;
+      const remote=mine ? null : (state.remoteDraw.get(p.userId) || squadMotion.accept(null, p, frameAt, snap.world));
+      const draw=mine ? { x:Number(source.x), y:Number(source.y) } : { x:Number(remote.drawX), y:Number(remote.drawY) };
+      if(!mine){
+        const inWater=coopSwimmingAt(remote.x,remote.y);
+        const roleSpeed=p.role==="tracker"?1.08:(p.role==="assault"?.96:1);
+        const routeMultiplier=clamp(Number(snap.mission?.livingWorld?.support?.routeSpeedMul||1),1,1.12);
+        const speed=185*roleSpeed*(inWater?Math.min(.75,clamp(Number(snap.mission?.waterSlowMultiplier||.75),.35,1)):1)*routeMultiplier;
+        const next=squadMotion.step(remote, frameAt, dt, speed, snap.world);
+        state.remoteDraw.set(p.userId,next);
+        draw.x=next.drawX;draw.y=next.drawY;
+      }
+      const aimTarget=soldierAimTarget(p,mine,now,combatTarget);
+      const face=aimTarget?Math.atan2(aimTarget.y-draw.y,aimTarget.x-draw.x):Number(source.face||0);
+      const key=String(p.userId),point={...draw,face};
+      const prior=window.TigerSoldierMotion?.sample(state.walkVisual.get(key),point,frameAt)||{...point,phase:0,blend:0};
+      state.walkVisual.set(key,prior);
+      const release=snap.status!=='active'||snap.paused||aimTarget||now-Number(p.lastAttackAt||0)<550||
+        now-Number(p.lastRollAt||0)<650||(mine&&Math.hypot(state.controller?.aimX||0,state.controller?.aimY||0)>.3);
+      const pair=rescue?.supportPair(snap.civilians,{...p,...draw},now,{
+        owns:c=>c.followingUserId===p.userId,release:release||coopSwimmingAt(draw.x,draw.y),
+        phase:prior.phase,pace:prior.blend,
+        canReach:c=>!coopSwimmingAt(c.x,c.y)&&!coopSwimmingAt((c.x+draw.x)/2,(c.y+draw.y)/2)
+      });
+      if(pair)civilianPoses.set(pair.id,pair.civilian);
+      return {p,source,draw,mine,prior,aimTarget,escort:pair?.soldier};
+    });
+    const boarding=!!snap.expedition?.boardingStartedAt&&(snap.expedition.boat||snap.expedition.helicopter);
     for(const civ of snap.civilians||[]){
       if(aboard&&civ.following)continue;
-      const arrival=window.TigerCivilianRescue?.arrivalFrame(civ.rescueArrival,now);
-      if(inView(arrival&&!arrival.done?arrival:civ))drawStoryCivilian(ctx,civ,(snap.rescuedIds||[]).includes(civ.id),arrival);
+      const arrival=boarding?rescue?.arrivalFrame(civ.rescueArrival,now):rescue?.shelterFrame(civ.rescueArrival,civ,now);
+      if(inView(arrival&&!arrival.done?arrival:civ))drawStoryCivilian(ctx,civ,(snap.rescuedIds||[]).includes(civ.id),arrival,civilianPoses.get(civ.id));
       else state.civilianDraw?.delete(`${snap.code}:${snap.startedAt}:${civ.id}`);
     }
     for(const tiger of visibleTigers)drawTigerCage(ctx,tiger,now);
@@ -3600,21 +3637,9 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     for(const tiger of visibleTigers)drawStoryTiger(ctx,tiger,now);
     for(const tiger of snap.tigers||[])if(!visibleTigers.includes(tiger))state.walkVisual.delete(`tiger:${tiger.id}`);
     if(aboard)drawExpeditionFerry(ctx,snap,now);
-    for(const p of (snap.players||[])){
-      if(aboard)continue;
-      const mine=Number(p.userId)===viewerId(),source=mine&&state.local?state.local:p;
-      const remote=mine ? null : (state.remoteDraw.get(p.userId) || squadMotion.accept(null, p, performance.now(), snap.world));
-      const draw=mine ? { x:Number(source.x), y:Number(source.y) } : { x:Number(remote.drawX), y:Number(remote.drawY) };
-      if(!mine){
-        const inWater=coopSwimmingAt(remote.x,remote.y);
-        const roleSpeed=p.role==="tracker"?1.08:(p.role==="assault"?.96:1);
-        const routeMultiplier=clamp(Number(snap.mission?.livingWorld?.support?.routeSpeedMul||1),1,1.12);
-        const speed=185*roleSpeed*(inWater?Math.min(.75,clamp(Number(snap.mission?.waterSlowMultiplier||.75),.35,1)):1)*routeMultiplier;
-        const next=squadMotion.step(remote, performance.now(), dt, speed, snap.world);
-        state.remoteDraw.set(p.userId,next);
-        draw.x=next.drawX;draw.y=next.drawY;
-      }
-      ctx.globalAlpha=p.online===false?.5:1;drawStorySoldier(ctx,p,source,draw,mine);ctx.globalAlpha=1;
+    for(const frame of soldiers){
+      const {p,source,draw,mine}=frame;
+      ctx.globalAlpha=p.online===false?.5:1;drawStorySoldier(ctx,p,source,draw,mine,frame);ctx.globalAlpha=1;
     }
     battlefield?.endTerrainReactions?.(ctx);
     combatPresentation?.draw(ctx,Date.now());
@@ -3626,7 +3651,6 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       window.TigerRescueTools?.drawEffect(ctx,effect?.kind==='flare'?{...effect,eliteAppearance:player.eliteAppearance,target:window.TigerFieldRadio?.guide(snap,player.userId)}:effect?{...effect,eliteAppearance:player.eliteAppearance}:effect,now);
     }
     wildlifePresentation?.draw(ctx,now,window.TigerCombatFeel?.settings()||{});
-    const combatTarget=nearestActiveTiger();
     if(snap.status==='active'&&!snap.paused&&!state.local?.downed&&combatTarget){
       const status=window.TigerPlayerExperience?.captureStatus(combatTarget,{survival:!!snap.mission?.survival,threshold:.30,tranqReady:Number(state.profile?.ammo?.tranq||0)>0});
       if(localSnapshotPlayer()?.eliteAppearance?.weapon==='wildlife_tranq'&&!snap.mission?.survival)window.TigerWildlifeTranq?.drawFeedback(ctx,combatTarget,status);

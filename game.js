@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5316";
+const TS_BUILD = "5317";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -59015,7 +59015,7 @@ function drawRealisticCivilianModel(entity,x,y,opts={}){
   return renderer.drawCivilian(ctx,{...entity,x,y},{
     blend:clamp(Number(opts.blend??premiumGaitBlend(entity,opts.topSpeed||1.8)),0,1),
     face:opts.face??entity.face,phase:(Number(entity.step)||0)*3.1+Number(opts.phase||0),
-    scale:opts.scale||1,now:opts.now,assist:opts.assist,swimming:typeof fieldSwimmingAt==='function'&&fieldSwimmingAt(x,y),
+    scale:opts.scale||1,now:opts.now,assist:opts.assist,escort:opts.escort,swimming:typeof fieldSwimmingAt==='function'&&fieldSwimmingAt(x,y),
     celebration:globalThis.TigerCombatReactions?.celebration(entity,opts.now??Date.now())||0
   });
 }
@@ -59036,7 +59036,7 @@ function drawSoldierModelOnContext(ctx,entity,x,y,opts={}){
   // Adapt only presentation: never write position, velocity, equipment or aim state.
   return renderer.drawSoldier(ctx,{...entity,x,y,face:opts.face??entity.face,role:opts.role||entity.role},{
     moveX:opts.gait?.moveX,moveY:opts.gait?.moveY,blend,phase:opts.gait?.phase??((Number(entity.step)||0)*3.25+Number(opts.phase||0)),facing:opts.gait?.facing,
-    scale:opts.scale||1,mine:true,showMarker:opts.role==="player",assist:opts.assist,
+    scale:opts.scale||1,mine:true,showMarker:opts.role==="player",assist:opts.assist,escort:opts.escort,
     eliteAppearance:opts.role==='player'?window.TigerWildlifeTranq.presentation(window.TigerEliteArmory?.appearance()||{},{survival:S.mode==='Survival',tranq:equippedWeapon().type==='tranq'||Date.now()<Number(S._wildlifeTranqPoseUntil||0),ammoMode:selectedAmmoModeForWeapon(equippedWeapon())}):undefined,uniformPalette:opts.uniformPalette,shotKick:opts.shotKick,swimming:typeof fieldSwimmingAt==='function'&&fieldSwimmingAt(x,y),
     reaction:typeof soloCombatReactions==='function'?soloCombatReactions()?.pose('soldier',opts.role==='player'?'solo':`support:${entity.id}`,Date.now(),combatComfortSettings())||0:0
   });
@@ -59298,16 +59298,8 @@ function drawEscortLink(from, to, color="rgba(110,231,183,.72)"){
   ctx.restore();
 }
 
-function drawCivilian(c){
+function drawCivilian(c,escortPose){
   const nowMs = Date.now();
-  const arrival=window.TigerCivilianRescue?.arrivalFrame(c.rescueArrival,nowMs);
-  if(c.evac && arrival){
-    if(arrival.done)return;
-    ctx.save();ctx.globalAlpha=arrival.alpha;
-    drawRealisticCivilianModel(c,arrival.x,arrival.y,{blend:1,topSpeed:2.1,face:-Math.PI/2,phase:nowMs*.008,scale:1});
-    window.TigerCivilianRescue?.drawReaction(ctx,{...c,x:arrival.x,y:arrival.y},[],nowMs);
-    ctx.fillStyle='#bbf7d0';ctx.font='900 11px system-ui';ctx.textAlign='center';ctx.fillText('Thank you! • Entering safety',arrival.x,arrival.y-48);ctx.restore();return;
-  }
   if(c?.evac){
     const route = ensureEvacRouteState(S);
     if(route.active&&!route.blocked&&c.boardedAt&&boardingTransportType(route.vehicle)&&window.TigerStrikeBattlefieldRenderer?.drawBoardingTransport)return;
@@ -59317,6 +59309,11 @@ function drawCivilian(c){
     }
     const boarded = !!c.boardedAt && nowMs >= Number(c.boardedAt || 0);
     if(route.active && boarded && (route.departing || route.departed)) return;
+    const arrival=window.TigerCivilianRescue?.shelterFrame(c.rescueArrival,c,nowMs);
+    if(arrival&&!route.active){
+      window.TigerStrikeBattlefieldRenderer?.drawShelterArrival(ctx,c,arrival);
+      return;
+    }
   }
   const moveBlend = animMoveBlend(c, c.following ? 2.1 : 1.4);
   const smooth = smoothedDrawPoint(c, c.x, c.y, c.following ? (0.40 + (moveBlend * 0.08)) : (0.30 + (moveBlend * 0.07)));
@@ -59507,7 +59504,7 @@ function drawCivilian(c){
     blend:moveBlend,
     topSpeed:c.following ? 2.1 : 1.4,
     face:assist?.reach>.08?Math.atan2(-assist.dy,-assist.dx):face,
-    assist,
+    assist,escort:escortPose,
     phase:(c.id || 0) * 0.31,
     scale:1
   });
@@ -59659,7 +59656,7 @@ function drawWithEmergencyFallback(label, primary, fallback){
 
 function shouldDrawActiveCivilian(c, nowMs=Date.now()){
   if(!c || c.alive === false || c.dead) return false;
-  if(c.evac && window.TigerCivilianRescue?.arrivalFrame(c.rescueArrival,nowMs)?.done)return false;
+  if(c.evac && window.TigerCivilianRescue?.shelterFrame(c.rescueArrival,c,nowMs)?.done)return false;
   if(c.evacuated || c.extracted || c.removedAfterEvac || c._hiddenAfterEvac) return false;
   if(c.boarded || (c.boardedAt && nowMs >= Number(c.boardedAt || 0))) return false;
   return true;
@@ -59847,10 +59844,10 @@ function drawTigerVisibilityFailsafe(t){
   ctx.restore();
 }
 
-function drawSoldier(){
+function drawSoldier(escortPose, gaitHint){
   if(playerBoardedForExtraction(S)) return;
   const now = Date.now();
-  const gait=globalThis.TigerSoldierMotion?.track(S.me,{x:S.me.x,y:S.me.y,face:S.me.face},performance.now());
+  const gait=gaitHint??globalThis.TigerSoldierMotion?.track(S.me,{x:S.me.x,y:S.me.y,face:S.me.face},performance.now());
   const step = gait?.phase ?? S.me.step ?? 0;
   const rollStart = Number.isFinite(S.rollAnimStart) ? S.rollAnimStart : 0;
   const rollUntil = Number.isFinite(S.rollAnimUntil) ? S.rollAnimUntil : 0;
@@ -60114,6 +60111,7 @@ function drawSoldier(){
     scale:1,
     role:"player",
     assist:!S.inBattle&&!rolling&&moveBlend<.45?window.TigerCivilianRescue?.nearestAssist?.(S.civilians,S.me,Date.now(),c=>c.escortOwner==='player'):null,
+    escort:escortPose,
     accent:palette.trim,
     shotKick
   }));
@@ -62901,6 +62899,15 @@ function drawEntities(){
   if(liteRender){
     drawSafe("drawEntitiesLite", drawEntitiesLite);
   } else {
+    const gait=window.TigerSoldierMotion?.track(S.me,S.me,performance.now());
+    const target=lockedTiger();
+    const aiming=target?.alive&&dist(S.me.x,S.me.y,target.x,target.y)<=equippedWeaponRange();
+    const release=S.inBattle||aiming||S._sprintTicks>0||S.rollAnimUntil>nowMs||nowMs-Number(__encounterGunshot?.at||0)<550;
+    const escort=window.TigerCivilianRescue?.supportPair(drawCivs,S.me,nowMs,{
+      owns:c=>c.escortOwner==='player',release:release||playerBoardedForExtraction(S)||fieldSwimmingAt(S.me.x,S.me.y),
+      phase:gait?.phase??(Number(S.me.step)||0)*3.25,pace:gait?.blend??animMoveBlend(S.me,3),
+      canReach:(c,p)=>!fieldSwimmingAt(c.x,c.y)&&!blockedAt((c.x+p.x)/2,(c.y+p.y)/2,4)
+    });
     // Persistent bodies and blood scent are visible, pass-through hazards.
     const drawCarcasses = viewportCullEntities(S.carcasses || [], {
       pad:propsPad,
@@ -62941,7 +62948,7 @@ function drawEntities(){
         if(c.alive) drawSafe("drawCivilian", ()=>{
           drawWithEmergencyFallback(
             "drawCivilian",
-            ()=>drawCivilian(c),
+            ()=>drawCivilian(c,escort?.id===c.id?escort.civilian:null),
             ()=>drawBipedVisibilityFailsafe(c, c.x, c.y, {
               role:"civilian",
               phase:(c.id || 0) * 0.19,
@@ -62979,7 +62986,7 @@ function drawEntities(){
     drawSafe("drawSoldier", ()=>{
       drawWithEmergencyFallback(
         "drawSoldier",
-        ()=>drawSoldier(),
+        ()=>drawSoldier(escort?.soldier,gait),
         ()=>drawBipedVisibilityFailsafe(S.me, S.me.x, S.me.y, {
           role:"player",
           face:S.me.face,

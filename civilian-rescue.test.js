@@ -75,6 +75,46 @@ test('boat boarding slots stagger inside the authoritative hold',()=>{
   for(let i=0;i<8;i++)assert.equal(rescue.boardingProgress(8000,8000,i,8),1);
 });
 
+test('assisted walking pairs only a nearby injured civilian and their owning soldier',()=>{
+  const leader=Object.freeze({x:150,y:100,userId:1});
+  const follower=Object.freeze({id:'injured',x:112,y:106,following:true,followingUserId:1,injured:true,rescueAssistAt:1000});
+  const other={...follower,id:'teammates',x:120,followingUserId:2};
+  const owns=c=>c.followingUserId===leader.userId;
+  const pair=(civilians=[follower],options={})=>rescue.supportPair(civilians,leader,2250,{owns,pace:.7,phase:2,...options});
+  const active=pair([other,{...follower,id:'distant',x:40},follower]);
+  assert.deepEqual(active,{id:follower.id,soldier:{weight:1,pace:.7,phase:2,dx:-38,dy:6},
+    civilian:{weight:1,pace:.7,phase:2,dx:38,dy:-6}});
+  assert.equal(pair(undefined,{release:true}),null);
+  assert.deepEqual(pair(),active);
+  assert.equal(pair(undefined,{canReach:()=>false}),null);
+  assert.equal(pair([other]),null);
+  assert.equal(pair([{...follower,injured:false}]),null);
+  assert.equal(pair([{...follower,secured:true}]),null);
+  assert.equal(pair([{...follower,fleeUntil:2400}]),null);
+  assert.equal(rescue.supportPair([follower],leader,1300,{owns}),null);
+  assert.equal(rescue.supportPair([follower],{...leader,downed:true},2250,{owns}),null);
+});
+
+test('only confirmed shelter arrivals sit or wave, on a separate clock from transport',()=>{
+  const event=Object.freeze(rescue.arrival({x:60,y:210},{x:120,y:140},1000));
+  const injured=Object.freeze({id:'injured',injured:true,secured:true});
+  const healthy=Object.freeze({id:'healthy',evac:true});
+  assert.equal(rescue.shelterFrame(event,{following:true},2000),null);
+  assert.equal(rescue.shelterFrame(event,{...injured,dead:true},2000),null);
+  assert.deepEqual([rescue.shelterFrame(event,injured,1000).x,rescue.shelterFrame(event,injured,1000).y],[60,210]);
+  const approaching=rescue.shelterFrame(event,injured,1900);
+  assert(approaching.blend>0);
+  assert.equal(approaching.seatBlend,0);
+  const seated=rescue.shelterFrame(event,injured,3100);
+  assert.equal(seated.seatBlend,1);
+  assert.equal(seated.blend,0);
+  assert.equal(seated.done,false);
+  assert.equal(rescue.shelterFrame(event,healthy,3000).seatBlend,0);
+  assert(rescue.shelterFrame(event,healthy,2800).relief>0);
+  assert.equal(rescue.arrivalFrame(event,3000).done,true);
+  assert.equal(rescue.shelterFrame(event,injured,4010).done,true);
+});
+
 test('transport departure closes the door after the last passenger and before movement',()=>{
   for(const size of [1,3,10]){
     assert.equal(rescue.transportDepartureFrame(.1,0,size).open,0);

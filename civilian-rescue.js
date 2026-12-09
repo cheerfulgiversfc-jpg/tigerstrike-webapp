@@ -55,6 +55,37 @@
     }
     return closest;
   }
+  function supportPair(civilians,leader,now,{owns,release=false,canReach,pace=0,phase=0}={}){
+    if(release||!valid(leader)||leader.downed||leader.online===false)return null;
+    let pair=null,best=68;
+    for(const c of civilians||[]){
+      if(!valid(c)||!c.following||c.evac||c.secured||c.alive===false||c.dead||!owns?.(c)||!injured(c))continue;
+      if(c.fleeUntil>now||c.panic)continue;
+      const dx=c.x-leader.x,dy=c.y-leader.y,range=Math.hypot(dx,dy);
+      const weight=ease((68-range)/14)*ease((Math.abs(dx)-16)/12)*ease((44-Math.abs(dy))/24);
+      if(range>=best||weight<.04||assistPose(c,leader,now)||(canReach&&!canReach(c,leader)))continue;
+      const stride={weight,pace:unit(pace),phase};
+      pair={id:c.id,soldier:{...stride,dx,dy},civilian:{...stride,dx:-dx,dy:-dy}};
+      best=range;
+    }
+    return pair;
+  }
+  // A confirmed house arrival has its own visual hold. Transport boarding
+  // continues to use the original two-second arrival window.
+  function shelterFrame(event,c,now=Date.now()){
+    if(!event||!valid(event.from)||!valid(event.door)||!Number.isFinite(event.at)||!c||
+      !(c.evac||c.secured)||c.dead||c.alive===false)return null;
+    const age=Math.max(0,now-event.at);
+    const slot=Array.from(String(c.id??'')).reduce((hash,ch)=>(Math.imul(hash,31)+ch.charCodeAt(0))>>>0,0)%6;
+    const x=event.door.x+(slot%3-1)*31,y=event.door.y+Math.floor(slot/3)*17;
+    const t=unit(age/1500),progress=t+t*t-t*t*t,relief=ease((age-1450)/540),hurt=injured(c);
+    const walk=Math.min(1,distance(event.from,{x,y})/36)*(1-ease((t-.75)/.25));
+    return {shelter:true,x:event.from.x+(x-event.from.x)*progress,y:event.from.y+(y-event.from.y)*progress,
+      blend:walk,phase:progress*distance(event.from,{x,y})*.105,
+      alpha:1-ease((age-2650)/360),done:age>=3010,relief,now,
+      face:t<.95?Math.atan2(y-event.from.y,x-event.from.x):slot%3===2?Math.PI:0,
+      injured:hurt,seatBlend:hurt?relief:0};
+  }
   // Each passenger climbs in a short, staggered window inside the actual hold.
   function boardingProgress(elapsed,duration,index,count){
     if(!(elapsed>0&&duration>0))return 0;
@@ -95,5 +126,5 @@
     }
     ctx.restore();
   }
-  return Object.freeze({VERSION:'18.7',ARRIVAL_MS,start,advance,arrival,arrivalFrame,assistPose,nearestAssist,boardingProgress,transportDepartureFrame,status,reaction,drawReaction});
+  return Object.freeze({VERSION:'18.8',ARRIVAL_MS,start,advance,arrival,arrivalFrame,assistPose,nearestAssist,supportPair,shelterFrame,boardingProgress,transportDepartureFrame,status,reaction,drawReaction});
 });
