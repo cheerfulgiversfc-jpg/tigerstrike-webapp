@@ -5,6 +5,7 @@ const {getState,setState}=require('./api/_lib/metrics-store');
 const scope=require('./api/_lib/rescue-profile-scope');
 const {holdMs}=require('./rescue-expedition');
 const W=require('./water-terrain');
+const {createHarness}=require('./qa/coop-harness');
 
 const host={id:960771,first_name:'Captain'},guest={id:960772,first_name:'Partner'};
 const solo='expedition-solo',duo='expedition-squad';
@@ -62,15 +63,39 @@ async function finish(room,party){
   for(const user of party)await place(room,user,snap.extraction);
   if(snap.expedition.stage===3){
     assert.equal((await snapshot(room)).status,'active','boarding must take time');
-    assert((await snapshot(room)).expedition.boardingMs>0);
+    const boardingSnap=await snapshot(room);
+    const boarding=boardingSnap.expedition;
+    assert(boarding.boardingMs>0);
+    assert(boarding.boardingStartedAt>0);
+    assert.equal(boarding.boardingDuration,holdMs);
+    if(boarding.boat){
+      const harness=createHarness({userId:host.id,snapshot:{...boardingSnap,serverNow:boarding.boardingStartedAt+holdMs-60}});
+      const paint=harness.ctx.TigerStrikeBattlefieldRenderer.drawRescueBoatScene;
+      const frames=[];
+      harness.ctx.TigerStrikeBattlefieldRenderer.drawRescueBoatScene=(ctx,boat,options)=>{
+        frames.push(options);return paint(ctx,boat,options);
+      };
+      harness.qa.drawArena();
+      assert.equal(harness.stats().depth,0);
+      assert.equal(frames.at(-1).passengers.length,boardingSnap.securedCivilianIds.length);
+      assert(frames.at(-1).passengers.every(row=>row.person.secured&&row.progress===1));
+    }
     await place(room,host,snap.spawns[0]);
-    assert.equal((await snapshot(room)).expedition.boardingMs,0,'leaving resets the hold');
+    const reset=(await snapshot(room)).expedition;
+    assert.equal(reset.boardingMs,0,'leaving resets the hold');
+    assert.equal(reset.boardingStartedAt,0,'the boarding visual cannot continue after a reset');
     await place(room,host,snap.extraction);
     await snapshot(room);
     const active=await S.readSession(room.code);
     await setState(sessionKey(room),{...active,expeditionBoardingAt:Date.now()-holdMs});
   }
-  assert.equal((await snapshot(room)).status,'complete');
+  const complete=await snapshot(room);
+  assert.equal(complete.status,'complete');
+  if(complete.expedition.boat){
+    const harness=createHarness({userId:host.id,snapshot:complete});
+    for(const progress of [0,.5,1])harness.qa.drawExpeditionDeparture(progress);
+    assert.equal(harness.stats().depth,0);
+  }
   room=await S.readSession(room.code);
   const claims=await Promise.all(party.map(user=>S.claimReward(room,user)));
   assert(claims.every(claim=>claim.expedition.stage===snap.expedition.stage+1));

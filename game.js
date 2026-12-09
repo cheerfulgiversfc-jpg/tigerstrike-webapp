@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5314";
+const TS_BUILD = "5315";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -51871,6 +51871,7 @@ function drawExtractionVehicle(ex, now=Date.now()){
   let y = launchY;
   let angle = Number(ex.vehicleAngle || 0);
   let vehicleScale = 1;
+  let boatWater=null;
   const motion = window.TigerExtractionGeometry?.departureMotion?.(ex.key, departPct, angle);
   if(motion){
     x += Number(motion.dx || 0);
@@ -51890,13 +51891,33 @@ function drawExtractionVehicle(ex, now=Date.now()){
   }
   if(ex.key==='boat'&&globalThis.TigerWaterTerrain){
     ensureMapObstacleCache();
-    const start={x:Number(ex.vehicleX||ex.x),y:Number(ex.vehicleY||ex.y)},zone=__mapWaterZones.find(z=>z.kind==='river'&&globalThis.TigerWaterTerrain.contains(z,start.x,start.y));
-    if(zone&&departPct>0){const p=globalThis.TigerWaterTerrain.boatDeparture(zone,start,departPct);x=p.x;y=p.y;angle=p.angle;}
-    if(zone&&globalThis.TigerWaterTerrain.onBridge(zone,x,y))return; // passing under the deck
+    const start={x:Number(ex.vehicleX||ex.x),y:Number(ex.vehicleY||ex.y)};
+    boatWater=__mapWaterZones.find(z=>globalThis.TigerWaterTerrain.contains(z,start.x,start.y));
+    if(boatWater?.kind==='river'&&departPct>0){const p=globalThis.TigerWaterTerrain.boatDeparture(boatWater,start,departPct);x=p.x;y=p.y;angle=p.angle;}
+    if(boatWater&&globalThis.TigerWaterTerrain.onBridge(boatWater,x,y))return; // passing under the deck
   }
   if(ex.key === "helicopter") x += Math.sin(now / 180) * (1 - departPct) * 2;
   drawEvacCinematicWash(x, y, ex.key, angle, departPct, now);
   drawPremiumEvacDepartureBurst(x, y, ex.key, angle, departPct, now);
+  const battlefield=window.TigerStrikeBattlefieldRenderer;
+  if(ex.key==='boat'&&boatWater&&battlefield.drawRescueBoatScene){
+    const water=globalThis.TigerWaterTerrain;
+    const launchX=Number(ex.vehicleX||ex.x);
+    const dock=water.dryPoint([boatWater],launchX,launchY,9);
+    const passengers=ex.civilianBoat?(S.civilians||[]).filter(c=>c.alive&&c.evac&&Number(c.boardedAt)>0)
+      .map(person=>({person,progress:ex.departing?1:clamp(1-(Number(person.boardedAt)-now)/1450,0,1)})):[];
+    const appearance=window.TigerEliteArmory?.appearance()||{};
+    const crew=ex.playerBoarded?[{person:{...S.me,eliteAppearance:appearance}}]:[];
+    battlefield.drawRescueBoatScene(ctx,{x,y,angle},{dock,moving:ex.departing,now,scale:.62*vehicleScale,
+      wakeStrength:clamp(departPct*5,0,1),livery:appearance.extraction,passengers,crew,
+      reducedMotion:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches});
+    ctx.save();
+    ctx.fillStyle="rgba(5,12,20,.88)";roundedRectFill(x-72,y-54,144,22,9);
+    ctx.fillStyle=ex.color||"#4ade80";ctx.font="900 10px system-ui";ctx.textAlign="center";
+    ctx.fillText(ex.departing?"EVAC DEPARTING":ex.civilianBoat?`${ex.boardedCount}/${ex.boardingTotal} BOARDED`:"EVAC VEHICLE READY",x,y-39);
+    ctx.restore();
+    return;
+  }
   ctx.save();
   window.TigerStrikeBattlefieldRenderer.drawVehicleShadow(ctx,{type:ex.key,x,y},{scale:.62*vehicleScale,groundY:launchY,shadowAlpha:1-departPct*.35});
   ctx.translate(x, y);
@@ -56409,6 +56430,7 @@ function drawRealEvacRoute(now=Date.now()){
 
   const markerEx = {
     key:route.vehicle || "safe_hold",
+    civilianBoat:route.key==="boat"&&!route.blocked,
     icon:route.icon,
     label:route.label,
     color:route.color,
@@ -58974,7 +58996,7 @@ function drawRealisticCivilianModel(entity,x,y,opts={}){
   return renderer.drawCivilian(ctx,{...entity,x,y},{
     blend:clamp(Number(opts.blend??premiumGaitBlend(entity,opts.topSpeed||1.8)),0,1),
     face:opts.face??entity.face,phase:(Number(entity.step)||0)*3.1+Number(opts.phase||0),
-    scale:opts.scale||1,now:opts.now,swimming:typeof fieldSwimmingAt==='function'&&fieldSwimmingAt(x,y),
+    scale:opts.scale||1,now:opts.now,assist:opts.assist,swimming:typeof fieldSwimmingAt==='function'&&fieldSwimmingAt(x,y),
     celebration:globalThis.TigerCombatReactions?.celebration(entity,opts.now??Date.now())||0
   });
 }
@@ -58995,7 +59017,7 @@ function drawSoldierModelOnContext(ctx,entity,x,y,opts={}){
   // Adapt only presentation: never write position, velocity, equipment or aim state.
   return renderer.drawSoldier(ctx,{...entity,x,y,face:opts.face??entity.face,role:opts.role||entity.role},{
     moveX:opts.gait?.moveX,moveY:opts.gait?.moveY,blend,phase:opts.gait?.phase??((Number(entity.step)||0)*3.25+Number(opts.phase||0)),facing:opts.gait?.facing,
-    scale:opts.scale||1,mine:true,showMarker:opts.role==="player",
+    scale:opts.scale||1,mine:true,showMarker:opts.role==="player",assist:opts.assist,
     eliteAppearance:opts.role==='player'?window.TigerWildlifeTranq.presentation(window.TigerEliteArmory?.appearance()||{},{survival:S.mode==='Survival',tranq:equippedWeapon().type==='tranq'||Date.now()<Number(S._wildlifeTranqPoseUntil||0),ammoMode:selectedAmmoModeForWeapon(equippedWeapon())}):undefined,uniformPalette:opts.uniformPalette,shotKick:opts.shotKick,swimming:typeof fieldSwimmingAt==='function'&&fieldSwimmingAt(x,y),
     reaction:typeof soloCombatReactions==='function'?soloCombatReactions()?.pose('soldier',opts.role==='player'?'solo':`support:${entity.id}`,Date.now(),combatComfortSettings())||0:0
   });
@@ -59269,6 +59291,10 @@ function drawCivilian(c){
   }
   if(c?.evac){
     const route = ensureEvacRouteState(S);
+    if(route.active&&route.key==="boat"&&!route.blocked&&c.boardedAt&&window.TigerStrikeBattlefieldRenderer?.drawRescueBoatScene){
+      ensureMapObstacleCache();
+      if((__mapWaterZones||[]).some(zone=>globalThis.TigerWaterTerrain?.contains(zone,route.vehicleX,route.vehicleY)))return;
+    }
     const boarded = !!c.boardedAt && nowMs >= Number(c.boardedAt || 0);
     if(route.active && boarded && (route.departing || route.departed)) return;
   }
@@ -59456,10 +59482,12 @@ function drawCivilian(c){
       accent:c.following ? "rgba(110,231,183,.98)" : "rgba(186,230,253,.82)", roleGlow:c.evac ? "rgba(74,222,128,.98)" : "rgba(125,211,252,.78)", scale:0.92
     });
   }
+  const assist=c.escortOwner==='player'?window.TigerCivilianRescue?.assistPose?.(c,S.me,nowMs):null;
   drawRealisticCivilianModel(c, bx, by, {
     blend:moveBlend,
     topSpeed:c.following ? 2.1 : 1.4,
-    face,
+    face:assist?.reach>.08?Math.atan2(-assist.dy,-assist.dx):face,
+    assist,
     phase:(c.id || 0) * 0.31,
     scale:1
   });
@@ -60065,6 +60093,7 @@ function drawSoldier(){
     phase:0.15,
     scale:1,
     role:"player",
+    assist:!S.inBattle&&!rolling&&moveBlend<.45?window.TigerCivilianRescue?.nearestAssist?.(S.civilians,S.me,Date.now(),c=>c.escortOwner==='player'):null,
     accent:palette.trim,
     shotKick
   }));

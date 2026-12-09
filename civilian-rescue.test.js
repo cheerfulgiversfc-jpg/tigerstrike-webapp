@@ -37,7 +37,9 @@ test('co-op persists an escort route through reconnect and does not expose it as
   await store.setState(key,{...player,x:civilian.x,y:civilian.y});
   await squad.applyAction(room,host,'rescue',{civilianId:civilian.id});
   player=await store.getState(key);
-  const route=rescue.start(civilian,{x:civilian.x+100,y:civilian.y},Date.now()-200);
+  const pickup=player.civilianEscorts[civilian.id].rescueAssistAt;
+  assert(pickup>0);
+  const route={...rescue.start(civilian,{x:civilian.x+100,y:civilian.y},Date.now()-200),rescueAssistAt:pickup};
   await store.setState(key,{...player,x:civilian.x+100,y:civilian.y+100,civilianEscorts:{[civilian.id]:route}});
   await squad.updateOwnPresence(room,host,{civilianEscorts:{}});
   player=await store.getState(key);
@@ -46,5 +48,29 @@ test('co-op persists an escort route through reconnect and does not expose it as
   const restored=await squad.buildSnapshot(room,mate.id),follower=restored.civilians.find(c=>c.id===civilian.id);
   assert.equal(follower.followingUserId,host.id);
   assert.equal(follower.x,player.civilianEscorts[civilian.id].x);
+  assert.equal(follower.rescueAssistAt,pickup);
   assert.equal(rescue.status(follower,mate.id),'Following teammate');
+});
+
+test('help-up poses use an injured follower, a nearby rescuer and the recorded pickup time',()=>{
+  const follower=Object.freeze({x:135,y:100,following:true,injured:true,rescueAssistAt:1000});
+  const leader=Object.freeze({x:100,y:100});
+  const reach=rescue.assistPose(follower,leader,1320);
+  assert(reach.reach>.6);
+  assert(rescue.assistPose(follower,leader,1790).rise>reach.rise);
+  assert.equal(rescue.assistPose(follower,leader,2151),null);
+  assert.equal(rescue.assistPose(follower,{...leader,x:0},1320),null);
+  assert.equal(rescue.assistPose(follower,{...leader,downed:true},1320),null);
+  assert.equal(rescue.assistPose({...follower,secured:true},leader,1320),null);
+  assert.equal(rescue.assistPose({...follower,injured:false},leader,1320),null);
+  assert.equal(rescue.assistPose({...follower,rescueAssistAt:0},leader,1320),null);
+  assert.deepEqual(rescue.nearestAssist([follower],leader,1320,c=>c===follower),reach);
+  assert.equal(rescue.nearestAssist([follower],leader,1320,()=>false),null);
+});
+
+test('boat boarding slots stagger inside the authoritative hold',()=>{
+  assert.equal(rescue.boardingProgress(0,8000,0,3),0);
+  assert(rescue.boardingProgress(600,8000,0,3)>0);
+  assert.equal(rescue.boardingProgress(600,8000,2,3),0);
+  for(let i=0;i<8;i++)assert.equal(rescue.boardingProgress(8000,8000,i,8),1);
 });

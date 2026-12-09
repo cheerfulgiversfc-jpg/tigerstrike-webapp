@@ -4,6 +4,8 @@
   const valid=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y);
   const point=p=>({x:p.x,y:p.y});
   const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+  const unit=n=>Math.max(0,Math.min(1,Number(n)||0));
+  const ease=n=>{const t=unit(n);return t*t*(3-2*t);};
   function start(civilian,leader,now=Date.now()){
     return {...point(civilian),path:[point(leader)],updatedAt:now};
   }
@@ -32,11 +34,38 @@
     const progress=Math.max(0,Math.min(1,(now-event.at)/ARRIVAL_MS));
     return {x:event.from.x+(event.door.x-event.from.x)*progress,y:event.from.y+(event.door.y-event.from.y)*progress,alpha:Math.min(1,(1-progress)*4),done:progress>=1,progress};
   }
+  function injured(c){
+    return !!(c.injured||c.aiState==='injured'||(Number.isFinite(c.hp)&&c.hp<Number(c.hpMax||100)*.5));
+  }
+  function assistPose(c,leader,now){
+    if(!valid(c)||!valid(leader)||leader.downed||!c.following||c.evac||c.secured||c.alive===false||!injured(c))return null;
+    const at=Number(c.rescueAssistAt??c._startedFollowingAt),age=now-at,range=distance(c,leader);
+    if(!(at>0&&age>=0&&age<1150&&range<92))return null;
+    const proximity=unit((92-range)/52);
+    const reach=ease(age/200)*(1-ease((age-720)/430))*proximity;
+    return {reach, rise:ease((age-260)/700), dx:c.x-leader.x,dy:c.y-leader.y};
+  }
+  function nearestAssist(civilians,leader,now,owns){
+    let closest=null,best=92;
+    for(const c of civilians||[]){
+      if(!owns(c))continue;
+      const pose=assistPose(c,leader,now);
+      const range=pose&&Math.hypot(pose.dx,pose.dy);
+      if(pose&&range<best){closest=pose;best=range;}
+    }
+    return closest;
+  }
+  // Each passenger climbs in a short, staggered window inside the actual hold.
+  function boardingProgress(elapsed,duration,index,count){
+    if(!(elapsed>0&&duration>0))return 0;
+    const travel=Math.min(1550,duration*.63);
+    const start=(duration-travel)*.85*index/Math.max(1,count-1);
+    return unit((elapsed-start)/travel);
+  }
   function status(c={},viewerId=0){
     if(c.secured||c.evac)return 'Safely rescued';
-    const injured=c.injured||c.aiState==='injured'||(Number.isFinite(c.hp)&&c.hp<Number(c.hpMax||100)*.5);
-    if(c.following){const owner=c.escortOwner==='rescue'?'Rescue team':(!c.followingUserId||Number(c.followingUserId)===Number(viewerId)?'Following you':'Following teammate');return injured?`Injured • ${owner}`:owner;}
-    return injured?'Injured • needs rescue':'Available to rescue';
+    if(c.following){const owner=c.escortOwner==='rescue'?'Rescue team':(!c.followingUserId||Number(c.followingUserId)===Number(viewerId)?'Following you':'Following teammate');return injured(c)?`Injured • ${owner}`:owner;}
+    return injured(c)?'Injured • needs rescue':'Available to rescue';
   }
   function reaction(c={},tigers=[],now=Date.now()){
     if(c.secured||c.evac){const f=arrivalFrame(c.rescueArrival,now);return f&&!f.done?'Entering safety':'Safely rescued';}
@@ -60,5 +89,5 @@
     }
     ctx.restore();
   }
-  return Object.freeze({VERSION:'11.8',ARRIVAL_MS,start,advance,arrival,arrivalFrame,status,reaction,drawReaction});
+  return Object.freeze({VERSION:'18.6',ARRIVAL_MS,start,advance,arrival,arrivalFrame,assistPose,nearestAssist,boardingProgress,status,reaction,drawReaction});
 });

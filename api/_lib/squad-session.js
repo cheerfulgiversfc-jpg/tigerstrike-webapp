@@ -3276,6 +3276,7 @@ function civilianSnapshots(session, players, rescuedIds, securedCivilianIds){
       x:secured ? rescueHouse.x : (Number.isFinite(escort?.x) ? escort.x : clamp(Number(owner.x || 0) + side * (38 + row * 8), 24, mission.world.width - 24)),
       y:secured ? rescueHouse.y + 42 : (Number.isFinite(escort?.y) ? escort.y : clamp(Number(owner.y || 0) + 42 + row * 30, 24, mission.world.height - 24)),
       rescueArrival:secured ? escort?.arrival || null : null,
+      rescueAssistAt:secured ? 0 : Number(escort?.rescueAssistAt||0),
       following:!secured,
       followingUserId:owner.userId,
       escortOwnerDown:owner.downed,
@@ -3518,7 +3519,8 @@ async function buildSnapshot(session, viewerId){
       ferry:mission.ferry?{...mission.ferry,startedAt:transit?.at||players.find(p=>p.expeditionFerryAt)?.expeditionFerryAt||0,
         active:!!transit&&at-transit.at<mission.ferry.duration,
         completed:players.every(p=>p.expeditionFerryAt>0)}:null,
-      helicopter:mission.helicopter||null,boat:mission.boat,boardingMs:session.expeditionBoardingAt&&session.status==='active'?Math.max(0,expedition.holdMs-(at-session.expeditionBoardingAt)):0}:null,
+      helicopter:mission.helicopter||null,boat:mission.boat,boardingStartedAt:session.expeditionBoardingAt||0,boardingDuration:expedition.holdMs,
+      boardingMs:session.expeditionBoardingAt&&session.status==='active'?Math.max(0,expedition.holdMs-(at-session.expeditionBoardingAt)):0}:null,
     ...(rescueEvent.isEvent(session.launchType)?{eventSchedule:await rescueSchedule.read()}:{}),
     postCampaignOperation:session.postCampaignOperation,
     crisisVote:session.crisisVote,
@@ -4408,6 +4410,7 @@ async function applyActionUnlocked(session, user, action, payload={}){
     if(!player.rescuedIds.includes(id)) player.rescuedIds.push(id);
     if(!player.civilianEscorts[id]) player.civilianEscorts[id]=civilianRescue.start(civilian,player,now);
     if(!currentOwner){
+      player.civilianEscorts[id].rescueAssistAt=now;
       if(!Array.isArray(player.debriefRecruitIds))player.debriefRecruitIds=[];
       if(!player.debriefRecruitIds.includes(id))player.debriefRecruitIds.push(id);
       await changeCoopStat(user, "rescues", 1);

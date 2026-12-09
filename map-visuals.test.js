@@ -200,3 +200,23 @@ test('a swimmer creates a speed-dependent wake clipped out of the banks and brid
   assert(fast.some(([op,value])=>op==='rotate'&&value===0),'wake follows velocity even when aiming backwards');
   assert(battery.length<fast.length);
 });
+
+test('real rescue boat passengers move from the dock to the deck and ride with the boat',()=>{
+  const boat=Object.freeze({x:150,y:200,angle:0}),dock=Object.freeze({x:105,y:140});
+  const person=Object.freeze({look:'doctor',injured:true,secured:true,skin:'#a07560'});
+  const paint=(position,progress,options={})=>{
+    const {ctx,calls}=canvas(true);
+    art.drawRescueBoatScene(ctx,position,{now:1200,dock,passengers:[{person,progress}],...options});
+    for(const [, ...args] of calls)for(const arg of args)if(typeof arg==='number')assert(Number.isFinite(arg));
+    assert.equal(calls.filter(c=>c[0]==='save').length,calls.filter(c=>c[0]==='restore').length);
+    const body=calls.filter(([op,x])=>op==='translate'&&x>0).at(-1);
+    return {calls,body};
+  };
+  const waiting=paint(boat,0),aboard=paint(boat,1);
+  assert(waiting.body[2]<aboard.body[2]-30,'passenger moves from the bank onto the deck');
+  assert(aboard.calls.some(([op,value])=>op==='fillStyle'&&value===person.skin));
+  const departed=paint({...boat,x:boat.x+80},1,{moving:true,wakeStrength:.8});
+  assert.equal(departed.body[1]-aboard.body[1],80);
+  assert(departed.calls.some(([op,value])=>op==='strokeStyle'&&String(value).startsWith('rgba(219,244,236,')));
+  assert.equal(person.secured,true);
+});
