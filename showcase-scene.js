@@ -1,4 +1,4 @@
-(function(root,factory){const api=factory(typeof module==='object'&&module.exports?require('./shared-battlefield-renderer'):root.TigerStrikeBattlefieldRenderer,typeof module==='object'&&module.exports?require('./chapter-maps'):root.TigerChapterMaps,typeof module==='object'&&module.exports?require('./water-terrain'):root.TigerWaterTerrain,typeof module==='object'&&module.exports?require('./elite-catalog'):root.TigerEliteCatalog,typeof module==='object'&&module.exports?require('./wildlife-tranq'):root.TigerWildlifeTranq,typeof module==='object'&&module.exports?require('./rescue-tools'):root.TigerRescueTools);if(typeof module==='object'&&module.exports)module.exports=api;if(root)root.TigerShowcaseScene=api;})(typeof globalThis!=='undefined'?globalThis:this,function(R,maps,water,C,W,T){
+(function(root,factory){const api=factory(typeof module==='object'&&module.exports?require('./shared-battlefield-renderer'):root.TigerStrikeBattlefieldRenderer,typeof module==='object'&&module.exports?require('./chapter-maps'):root.TigerChapterMaps,typeof module==='object'&&module.exports?require('./water-terrain'):root.TigerWaterTerrain,typeof module==='object'&&module.exports?require('./elite-catalog'):root.TigerEliteCatalog,typeof module==='object'&&module.exports?require('./wildlife-tranq'):root.TigerWildlifeTranq,typeof module==='object'&&module.exports?require('./rescue-tools'):root.TigerRescueTools,typeof module==='object'&&module.exports?require('./civilian-rescue'):root.TigerCivilianRescue);if(typeof module==='object'&&module.exports)module.exports=api;if(root)root.TigerShowcaseScene=api;})(typeof globalThis!=='undefined'?globalThis:this,function(R,maps,water,C,W,T,rescue){
   'use strict';
   function backdrop(c,options={}){
     const w=options.width||600,h=options.height||360,boat=options.type==='boat';
@@ -19,7 +19,23 @@
     if(current==='extraction'){
       const names=['helicopter','boat','truck'],type=options.vehicle||names[Math.floor(elapsed/6)%3],p=((elapsed%6)+6)%6/6;
       const view=backdrop(c,{width:w,height:h,type,now});let x=-95+p*790,y=185,angle=0;
-      const boarding=globalThis.TigerCivilianRescue?.transportDepartureFrame;
+      const boarding=rescue?.transportDepartureFrame;
+      if(type==='boat'&&rescue){
+        const zone=maps.forMission(1).waterZones[0],travel=Math.max(0,(p-.7)/.3),start=295;
+        x=start+travel*410;
+        const wx=view.x+x*2,bank=water.banks(zone,wx);
+        const shoreY=bank.top+bank.half*(.65+travel*.24);
+        y=(shoreY-view.y)/2;
+        angle=Math.atan2(water.banks(zone,wx+8).top-water.banks(zone,wx-8).top,16);
+        const dockX=start-84;
+        const dock={x:dockX,y:(water.banks(zone,view.x+dockX*2).top-view.y)/2-7};
+        const passengers=[{look:'field',injured:true,secured:true},{look:'medic',secured:true}].map((person,slot)=>({
+          person,slot,progress:rescue.boardingProgress((p-.08)*6000,3720,slot,2)
+        }));
+        R.drawRescueBoatScene(c,{x,y,angle},{now,scale:1.65,livery:'extraction',dock,passengers,deckhand:true,
+          moving:travel>0,wakeStrength:Math.min(1,travel*5),reducedMotion:options.reducedMotion});
+        c.restore();return {type,x,y};
+      }
       if(type!=='boat'&&boarding&&R.drawBoardingTransport){
         const frame=boarding(p,0,2),approach=1-Math.min(1,p/.1);
         const size=type==='helicopter'?1.54:1.30;

@@ -221,6 +221,29 @@ test('real rescue boat passengers move from the dock to the deck and ride with t
   assert.equal(person.secured,true);
 });
 
+test('the boat deckhand helps only confirmed injured passengers and returns to the deck',()=>{
+  const boat=Object.freeze({x:260,y:210,angle:.14}),dock=Object.freeze({x:172,y:135});
+  const person=Object.freeze({secured:true,injured:true,look:'field',skin:'#b97e66'});
+  const paint=(progress,options={},rider=person)=>{
+    const {ctx,calls}=canvas(true);
+    art.drawRescueBoatScene(ctx,boat,{now:1400,dock,deckhand:true,reducedMotion:true,
+      passengers:[{person:rider,progress}],...options});
+    const vest=calls.findIndex(([op,value])=>op==='fillStyle'&&value==='#eb9041');
+    assert(vest>=0,'the crew wears recognizable flotation gear');
+    assert.equal(calls.filter(([op])=>op==='save').length,calls.filter(([op])=>op==='restore').length);
+    for(const [, ...args] of calls)for(const arg of args)if(typeof arg==='number')assert(Number.isFinite(arg));
+    return calls.slice(0,vest).filter(([op])=>op==='translate').at(-3);
+  };
+  const standby=paint(0),assist=paint(.47);
+  assert(assist[1]<standby[1]-16&&assist[2]<standby[2]-16,'the crew walks out toward the injured rider');
+  assert.deepEqual(paint(.47,{boardingPaused:true}),standby);
+  assert.deepEqual(paint(.47,{},Object.freeze({...person,secured:false})),standby);
+  assert.deepEqual(paint(.47,{},Object.freeze({...person,injured:false})),standby);
+  assert.deepEqual(paint(1),standby);
+  assert.deepEqual(paint(1,{moving:true}),standby);
+  assert(person.secured&&person.injured);
+});
+
 test('the evacuation truck stays on the rendered dry road and drives away from the nearest closed end',()=>{
   const {ctx}=canvas(),view={x:0,y:0,w:1000,h:700};
   const river={kind:'pond',x:650,y:330,rx:68,ry:50};

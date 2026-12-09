@@ -77,6 +77,7 @@ async function finish(room,party){
       };
       harness.qa.drawArena();
       assert.equal(harness.stats().depth,0);
+      assert.equal(frames.at(-1).deckhand,true);
       assert.equal(frames.at(-1).passengers.length,boardingSnap.securedCivilianIds.length);
       assert(frames.at(-1).passengers.every(row=>row.person.secured&&row.progress===1));
     }

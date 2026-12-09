@@ -79,7 +79,7 @@ test("government path visibly changes the same headquarters identity",()=>{
 
 test("game integration makes sanctuary persistent, useful, and reachable",()=>{
   assert(html.includes("sanctuary.js?v=5288-rescue-partners"));
-  assert(html.indexOf("sanctuary.js?v=5288-rescue-partners")<html.indexOf("game.js?v=5317-assisted-escort"));
+  assert(html.indexOf("sanctuary.js?v=5288-rescue-partners")<html.indexOf("game.js?v=5318-rescue-boat-handoff"));
   assert(game.includes('"cosmeticCollection","sanctuary","achievements"'));
   assert(game.includes("recordSanctuaryCapture(tiger, source)"));
   assert(game.includes("advanceSanctuaryAfterMission(S._missionRunId, missionStats)"));
@@ -99,8 +99,8 @@ test("Shared Story keeps a separate server-backed sanctuary and read-only leader
 });
 
 test("V11.4 cache key reaches every gameplay asset",()=>{
-  assert(html.includes("V18.8 (Living Battlefield — Assisted Escort &amp; Safe Arrival)"));
+  assert(html.includes("V18.9 (Living Battlefield — Rescue Boat Handoff)"));
   for(const file of ["extraction-geometry.js","ammo-modes.js","government-policy.js","tiger-intelligence.js","living-world.js","mission-map-truth.js","post-campaign.js","sanctuary.js","game.js","story-cinematics.js","field-systems.js","tutorial.js","squad-motion.js","shared-battlefield-renderer.js","squad-coop.js","extraction-qa.js","squad-coop.css"]){
-    assert(html.includes(`${file}?v=${["squad-coop.js","shared-battlefield-renderer.js","game.js"].includes(file) ? "5317-assisted-escort" : file === "story-cinematics.js" ? "5311-battlefield-lighting" : file === "tutorial.js" ? "5311-battlefield-lighting" : file === "field-radio.js" ? "5301-wildlife-corridor" : file === "vehicle-art.js" ? "5316-transport-boarding" : "5288-rescue-partners"}`),`stale cache key for ${file}`);
+    assert(html.includes(`${file}?v=${["squad-coop.js","shared-battlefield-renderer.js","game.js"].includes(file) ? "5318-rescue-boat-handoff" : file === "story-cinematics.js" ? "5311-battlefield-lighting" : file === "tutorial.js" ? "5311-battlefield-lighting" : file === "field-radio.js" ? "5301-wildlife-corridor" : file === "vehicle-art.js" ? "5316-transport-boarding" : "5288-rescue-partners"}`),`stale cache key for ${file}`);
   }
 });

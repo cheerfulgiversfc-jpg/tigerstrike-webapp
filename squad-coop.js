@@ -2631,7 +2631,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     });
     const crew=departing?snap.players.map(person=>({person,uniformPalette:window.TigerMasteryRewards?.uniformPalette(person.masteryIdentity?.uniform?.id)})):undefined;
     window.TigerStrikeBattlefieldRenderer.drawRescueBoatScene(ctx,boat,{now,dock,moving:departing&&departure<1,wakeStrength:clamp(departure*5,0,1),
-      scale:departing?1.5:1.15,passengers,crew,livery:squadExtractionAppearance()?.extraction,
+      scale:departing?1.5:1.15,passengers,crew,deckhand:true,livery:squadExtractionAppearance()?.extraction,
       reducedMotion:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches});
   }
 

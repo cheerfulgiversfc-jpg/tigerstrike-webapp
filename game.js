@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5317";
+const TS_BUILD = "5318";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -51921,7 +51921,8 @@ function drawExtractionVehicle(ex, now=Date.now()){
       reducedMotion:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches};
     if(boatScene){
       const dock=globalThis.TigerWaterTerrain.dryPoint([boatWater],startX,launchY,9);
-      battlefield.drawRescueBoatScene(ctx,{x,y,angle},{...options,dock,moving:ex.departing,wakeStrength:clamp(departPct*5,0,1),crew});
+      battlefield.drawRescueBoatScene(ctx,{x,y,angle},{...options,dock,deckhand:true,boardingPaused:ex.boardingPaused,
+        moving:ex.departing,wakeStrength:clamp(departPct*5,0,1),crew});
     }else{
       if(crew.length)passengers.push({...crew[0],soldier:true,progress:clamp(departPct/.10,0,1)});
       const waiting=passengers.length>0||ex.holdProgressMs>0;
