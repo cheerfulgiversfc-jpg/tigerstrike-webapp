@@ -5,7 +5,7 @@
 })(typeof globalThis!=="undefined"?globalThis:this,function(waterTerrain,chapterMaps,encounters,routes,fields,vehicleArt){
   "use strict";
 
-  const VERSION="18.14";
+  const VERSION="18.15";
   const TAU=Math.PI*2;
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,Number(value)||0));
   // World-space projection from light above and to the left.
@@ -820,7 +820,10 @@
         }else{
           const bend=frame?.bends.size?frame.bends.get(`${col},${row}`):null;
           const pressure=bend&&!underObjective(frame,gx,gy,10)?grassPressure(bend,frame.now):0;
-          const lean=pressure?bend.lean*19*pressure:0,flatten=pressure?bend.flatten*8*pressure:0;
+          const storm=options.storm;
+          const gust=storm?storm.wind*(17+7*Math.sin(storm.now/540-gx*.014-gy*.009)):0;
+          const lean=gust+(pressure?bend.lean*19*pressure:0);
+          const flatten=Math.abs(gust)*.20+(pressure?bend.flatten*8*pressure:0);
           ellipse(ctx,gx+3,gy+3,8+n*8,2+n*2,"rgba(12,39,26,.12)",-.3);
           ctx.strokeStyle=pressure>.14?"rgba(182,207,125,.58)":n>.5?"rgba(177,204,112,.42)":"rgba(117,160,86,.36)";
           ctx.lineWidth=1.15;ctx.beginPath();ctx.moveTo(gx-3,gy+3);ctx.quadraticCurveTo(gx-4+lean*.35,gy-2,gx-8+lean,gy-6+flatten);
@@ -947,7 +950,7 @@
     if(!opacity)return;
     ctx.save();
     if(opacity<1)ctx.globalAlpha*=opacity;
-    if(lit)drawNightPorch(ctx,x+w*.51,y+h,Math.max(.55,w/116));
+    if(lit)drawNightPorch(ctx,x+w*.51,y+h,Math.max(.55,w/116),options.storm);
     drawStructureShadow(ctx,x,y,w,h,Math.max(12,rise*.80+h*.35),{heavy,clearZones:options.clearZones});
     const wall=ctx.createLinearGradient(x,y,x+w,y+h);wall.addColorStop(0,lit?"#c4b390":"#eddfba");wall.addColorStop(.55,lit?"#a59477":"#d3c09a");wall.addColorStop(1,lit?"#7c7669":"#a99476");
     ctx.fillStyle=wall;rounded(ctx,x,y,w,h,5*s);ctx.fill();
@@ -1122,18 +1125,79 @@
       ctx.restore();
     }
   }
+  function stormWeather(now){
+    // Smooth gusts drive both the rain drift and grass. Integrating the gusts
+    // avoids sudden jumps when a burst of wind changes speed.
+    const fallSpeed=.54,baseWind=-.47,slowPeriod=2400,fastPeriod=900,slowGust=.17,fastGust=.09;
+    const slow=now/slowPeriod,fast=now/fastPeriod;
+    const wind=baseWind+slowGust*Math.sin(slow)+fastGust*Math.sin(fast);
+    const drift=fallSpeed*(now*baseWind-slowGust*slowPeriod*Math.cos(slow)-fastGust*fastPeriod*Math.cos(fast));
+    return {now,wind,fall:now*fallSpeed,drift,
+      heavy:terrainDetailReduced({}),quiet:!!globalThis.TigerCombatFeel?.settings()?.reducedFlashes};
+  }
+
+  function drawStormRain(ctx,view,storm,illuminated=false){
+    const spacing=illuminated?(storm.heavy?43:28):(storm.heavy?178:108);
+    const margin=illuminated?8:28;
+    const rowStart=Math.floor((view.y-storm.fall-margin)/spacing);
+    const colStart=Math.floor((view.x-storm.drift-margin)/spacing);
+    const rowEnd=Math.floor((view.y+view.h-storm.fall+margin)/spacing);
+    const colEnd=Math.floor((view.x+view.w-storm.drift+margin)/spacing);
+    ctx.save();
+    ctx.lineCap='round';
+    ctx.lineWidth=illuminated?2.3:1.6;
+    ctx.strokeStyle=illuminated
+      ?(storm.quiet?'rgba(255,229,181,.40)':'rgba(255,236,194,.70)')
+      :'rgba(178,218,238,.32)';
+    ctx.beginPath();
+    for(let row=rowStart;row<=rowEnd;row++)for(let col=colStart;col<=colEnd;col++){
+      const key=col*179+row*331;
+      const x=(col+seeded(key,37))*spacing+storm.drift;
+      const y=(row+seeded(key,73))*spacing+storm.fall;
+      if(x<view.x-margin||x>view.x+view.w+margin||y<view.y-margin||y>view.y+view.h+margin)continue;
+      const length=(illuminated?12:20)+seeded(key,31)*(illuminated?13:22);
+      ctx.moveTo(x,y);ctx.lineTo(x+length*storm.wind,y+length);
+    }
+    ctx.stroke();ctx.restore();
+  }
+
+  function drawStormPuddleRipples(ctx,puddle,seed,storm){
+    const {x,y,rx,ry}=puddle;
+    const count=storm.heavy?1:3;
+    for(let i=0;i<count;i++){
+      const phase=(storm.now/(590+i*125)+seed*3+i*.42)%1;
+      const dropX=x+(seeded(i,seed)-.5)*rx*.9;
+      const dropY=y+(seeded(i,seed+15)-.5)*ry*.9;
+      const radius=1+phase*(8+i*2);
+      ctx.strokeStyle=`rgba(205,238,242,${(.67-.62*phase)*(storm.quiet?.67:1)})`;
+      ctx.lineWidth=1.05;
+      ctx.beginPath();ctx.ellipse(dropX,dropY,radius,radius*.43,0,0,TAU);ctx.stroke();
+      if(!storm.heavy&&phase<.10){
+        ctx.fillStyle='rgba(230,248,241,.52)';
+        ctx.fillRect(dropX-1,dropY-(.10-phase)*42,2,2);
+      }
+    }
+  }
+
   function drawRainPuddles(ctx,view={},options={}){
     const wet=['rain','storm'].includes(String(options.weather||'')),frame=activeTerrain(ctx);
     if(frame){frame.wet=wet;frame.puddlesUnderRoads=!!options.underRoads;}
     if(!wet)return;
-    const now=Number(options.now??Date.now()),zones=options.waterZones||[],blocked=options.blockedRects||[];
+    const now=Number(options.now??Date.now()),zones=options.waterZones||[],blocked=options.blockedRects||[],storm=options.storm;
     for(let y=Math.floor(view.y/210)*210;y<view.y+view.h;y+=210)for(let x=Math.floor(view.x/230)*230;x<view.x+view.w;x+=230){
       const n=seeded(Math.floor(x/230)*19+Math.floor(y/210)*29,83),px=x+50+n*90,py=y+60+n*65,rx=14+n*17,ry=5+n*6;
-      if(zones.some(z=>waterTerrain.overlaps(z,{x:px-rx,y:py-ry,w:rx*2,h:ry*2},8))||blocked.some(b=>px+rx>=b.x&&px-rx<=b.x+b.w&&py+ry>=b.y&&py-ry<=b.y+b.h))continue;
+      if(options.roadKeepout?.(px,py,rx)||zones.some(z=>waterTerrain.overlaps(z,{x:px-rx,y:py-ry,w:rx*2,h:ry*2},8))||blocked.some(b=>px+rx>=b.x&&px-rx<=b.x+b.w&&py+ry>=b.y&&py-ry<=b.y+b.h))continue;
       const puddle={kind:'puddle',x:px,y:py,rx,ry,rot:n};
       if(frame)frame.puddles.push(puddle);
-      const points=waterTerrain.outline(puddle);ctx.save();ctx.fillStyle='rgba(129,179,186,.27)';traceTerrainPolygon(ctx,points);ctx.fill();ctx.clip();
-      const r=3+((now/400+n*4)%1)*12;ctx.strokeStyle='rgba(213,238,237,.48)';ctx.lineWidth=.8;ctx.beginPath();ctx.ellipse(px,py,r,r*.3,0,0,TAU);ctx.stroke();ctx.restore();
+      if(storm?.heavy&&n<.40)continue;
+      const points=waterTerrain.outline(puddle);ctx.save();
+      ctx.fillStyle=storm?'rgba(116,180,208,.32)':'rgba(129,179,186,.27)';
+      traceTerrainPolygon(ctx,points);ctx.fill();ctx.clip();
+      if(storm)drawStormPuddleRipples(ctx,puddle,n,storm);
+      else{
+        const r=3+((now/400+n*4)%1)*12;ctx.strokeStyle='rgba(213,238,237,.48)';ctx.lineWidth=.8;ctx.beginPath();ctx.ellipse(px,py,r,r*.3,0,0,TAU);ctx.stroke();
+      }
+      ctx.restore();
     }
   }
 
@@ -1148,11 +1212,17 @@
     ctx.fillStyle=light;ctx.fillRect(x,y,w,h);ctx.restore();
   }
 
-  function drawNightPorch(ctx,x,thresholdY,scale){
+  function drawNightPorch(ctx,x,thresholdY,scale,storm){
     ctx.save();ctx.translate(x,thresholdY+15*scale);ctx.scale(scale,.56*scale);
     const porch=ctx.createRadialGradient(0,-23,5,0,0,109);
     porch.addColorStop(0,'rgba(255,212,137,.42)');porch.addColorStop(.55,'rgba(237,174,108,.19)');porch.addColorStop(1,'rgba(214,137,84,0)');
     ellipse(ctx,0,0,109,109,porch);ctx.restore();
+    if(storm){
+      const radius=88*scale,lightY=thresholdY+12*scale;
+      ctx.save();ctx.beginPath();ctx.ellipse(x,lightY,radius,radius*.47,0,0,TAU);ctx.clip();
+      drawStormRain(ctx,{x:x-radius,y:lightY-radius*.47,w:2*radius,h:radius*.94},storm,true);
+      ctx.restore();
+    }
   }
 
   // Park the response truck on the same geometry that paints the road. Keep
@@ -1200,11 +1270,11 @@
       ctx.fillStyle=night;
     }else ctx.fillStyle='rgba(8,21,47,.55)';
     ctx.fillRect(view.x,view.y,view.w,view.h);
-    if(truck)drawNightRoadside(ctx,view,truck,{heavy,wet,waterZones});
+    if(truck)drawRoadsideLights(ctx,view,truck,{heavy,wet,waterZones});
     ctx.restore();
   }
 
-  function drawNightRoadside(ctx,view,truck,options){
+  function drawRoadsideLights(ctx,view,truck,options={}){
     if(truck.x<view.x-335||truck.x>view.x+view.w+335||truck.y<view.y-175||truck.y>view.y+view.h+175)return;
     const {ax,ay,bx,by,width,material}=truck.road;
     const direction=Math.cos(truck.angle)<0?-1:1;
@@ -1218,7 +1288,7 @@
     ctx.clip();
     const beamBounds={x:Math.min(nose,nose+direction*reach)-28,y:truck.y-Math.abs(slope*reach)-47,
       w:reach+56,h:94+2*Math.abs(slope*reach)};
-    for(const water of options.waterZones){
+    for(const water of options.waterZones||[]){
       if(!waterTerrain.overlaps(water,beamBounds))continue;
       const bank=waterTerrain.outline(water,beamBounds);
       ctx.beginPath();
@@ -1237,6 +1307,11 @@
       const bendX=nose+(endX-nose)*.26,bendY=y+(endY-y)*.26;
       traceTerrainPolygon(ctx,[[nose,y-3],[bendX,bendY-12],[endX,endY-34],[endX,endY+34],[bendX,bendY+12],[nose,y+3]]);
       ctx.fill();
+      if(options.storm&&offset===6){
+        ctx.save();ctx.clip();
+        drawStormRain(ctx,beamBounds,options.storm,true);
+        ctx.restore();
+      }
       for(let i=0;i<reflections;i++){
         const along=(i+.65)/(reflections+1),px=nose+(endX-nose)*along,py=y+(endY-y)*along+(seeded(i,offset)-.5)*(11+along*32);
         const span=14+along*8;
@@ -1756,5 +1831,5 @@
     ctx.restore();
   }
 
-  return Object.freeze({VERSION,beginTerrainReactions,endTerrainReactions,contactStep,drawGroundShadow,drawMountainRock,drawRescueDevice,drawCaptureCageFinish,drawCommanderBanner,drawWildlifeRifle,drawMedDrone,drawSoldierPortrait,drawVehicle,drawVehicleShadow,truckExitLane,drawBoardingTransport,drawRescueBoatScene,drawCaptureCage,sceneryOpacity,routeBlockers,drawCollisionBoundary,drawObjectiveBeacon,storyFamilyForLevel,drawGroundTexture,drawTerrainPath,drawMapTree,drawMapHouse,drawMapWaterSurface,drawMapWater,drawWaterBridges,drawRainPuddles,drawMapLighting,drawNightRescueGround,nightRoadsideTruck,territorySites,drawTerritoryClues,drawStoryMapFoundation,drawSoldier,drawCivilian,drawShelterArrival,tigerVisualState,drawTiger,drawBattlefieldFinish});
+  return Object.freeze({VERSION,beginTerrainReactions,endTerrainReactions,contactStep,drawGroundShadow,drawMountainRock,drawRescueDevice,drawCaptureCageFinish,drawCommanderBanner,drawWildlifeRifle,drawMedDrone,drawSoldierPortrait,drawVehicle,drawVehicleShadow,truckExitLane,drawBoardingTransport,drawRescueBoatScene,drawCaptureCage,sceneryOpacity,routeBlockers,drawCollisionBoundary,drawObjectiveBeacon,storyFamilyForLevel,drawGroundTexture,drawTerrainPath,drawMapTree,drawMapHouse,drawMapWaterSurface,drawMapWater,drawWaterBridges,drawRainPuddles,drawMapLighting,stormWeather,drawStormRain,drawNightRescueGround,nightRoadsideTruck,drawRoadsideLights,territorySites,drawTerritoryClues,drawStoryMapFoundation,drawSoldier,drawCivilian,drawShelterArrival,tigerVisualState,drawTiger,drawBattlefieldFinish});
 });

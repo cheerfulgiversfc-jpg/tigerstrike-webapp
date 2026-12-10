@@ -500,3 +500,96 @@ test('phone-sized Squad night warnings use CSS-scaled labels and render after ac
   assert.equal(order.at(-1),'warning');
   assert.equal(harness.stats().depth,0);
 });
+
+test('windblown rain moves continuously in world space, with fewer strokes in Battery Saver',()=>{
+  const view={x:100,y:150,w:850,h:610};
+  const weather=art.stormWeather(3000);
+  const paint=(area,storm,lit=false)=>{
+    const {ctx,calls}=canvas(true);
+    art.drawStormRain(ctx,area,storm,lit);
+    const points=calls.filter(([op])=>op==='moveTo'||op==='lineTo');
+    assert.equal(calls.filter(([op])=>op==='save').length,calls.filter(([op])=>op==='restore').length);
+    for(let i=0;i<points.length;i+=2){
+      assert(points[i+1][1]<points[i][1],'rain leans in the wind direction');
+      assert(points[i+1][2]>points[i][2],'rain falls down');
+    }
+    return {calls,points};
+  };
+  const first=paint(view,weather),panned=paint({...view,x:view.x+35},weather);
+  const overlap=rows=>rows.filter(([,x])=>x>view.x+70&&x<view.x+view.w-70);
+  assert(first.points.length>20);
+  assert.deepEqual(overlap(first.points),overlap(panned.points));
+  assert.notDeepEqual(first.points,paint(view,art.stormWeather(3510)).points);
+  assert(paint(view,{...weather,heavy:true}).points.length<first.points.length*.6);
+  assert(paint(view,weather,true).calls.some(row=>row[0]==='strokeStyle'&&row[1].startsWith('rgba(255,236,194,')));
+});
+
+test('storm rain catches real headlight and shelter beams and keeps puddle impacts on the ground',()=>{
+  const view={x:0,y:0,w:1000,h:720},storm=art.stormWeather(5300);
+  const c=canvas(true),road={ax:0,ay:270,bx:1000,by:270,width:112,material:'paved'};
+  const truck={type:'truck',x:650,y:278,scale:1,angle:Math.PI,road};
+  art.drawRoadsideLights(c.ctx,view,truck,{storm,wet:true});
+  const beamRain=c.calls.findIndex(([op,value])=>op==='strokeStyle'&&value==='rgba(255,236,194,.70)');
+  assert(beamRain>0&&c.calls.slice(0,beamRain).filter(([op])=>op==='clip').length>=2,'lit rain is clipped to the beam and the road');
+  assert(c.calls.some(([op,value])=>op==='fillStyle'&&value==='#fff5cf'));
+  const shelter=canvas(true);
+  art.drawMapHouse(shelter.ctx,140,140,116,82,{roof:'#334155',lit:true,storm});
+  assert(shelter.calls.some(([op,value])=>op==='strokeStyle'&&value==='rgba(255,236,194,.70)'));
+  assert(shelter.calls.some(([op,_,value])=>op==='colorStop'&&value==='#fff5cb'));
+  const puddles=(options={})=>{
+    const {ctx,calls}=canvas(true);
+    art.drawRainPuddles(ctx,view,{weather:'storm',storm,...options});
+    return calls.filter(([op])=>op==='ellipse');
+  };
+  const drops=puddles(),battery=puddles({storm:{...storm,heavy:true}});
+  assert(drops.length>0&&battery.length>0&&battery.length<drops.length/2);
+  assert.notDeepEqual(puddles({storm:art.stormWeather(5520)}),drops);
+  assert.equal(puddles({roadKeepout:()=>true}).length,0);
+  assert.equal(puddles({weather:'clear'}).length,0);
+  const grass=weather=>{
+    const {ctx,calls}=canvas();
+    art.drawGroundTexture(ctx,view,{storm:weather});
+    return calls.filter(([op])=>op==='quadraticCurveTo');
+  };
+  assert.notDeepEqual(grass(storm),grass(art.stormWeather(8250)));
+  const still=grass();
+  assert(grass(storm).some((row,i)=>row[3]<still[i][3]),'gusts bend nearby grass in the rain direction');
+});
+
+test('Storm Extraction keeps rain behind actors, beacons and phone-scaled warnings',async()=>{
+  const server=require('./api/_lib/squad-session');
+  const {createHarness}=require('./qa/coop-harness');
+  const host={id:953490,first_name:'Local storm audit'},mate={id:953491,first_name:'Local storm partner'};
+  let room=await server.createSession(host,{launchType:'storm-extraction'});
+  room=await server.joinSession(room.code,mate);
+  room=await server.applyAction(room,host,'start');
+  const snapshot=await server.buildSnapshot(room,host.id),{x,y}=snapshot.rescueHouse;
+  snapshot.players[0]={...snapshot.players[0],x:x+45,y:y+83};
+  snapshot.tigers[0]={...snapshot.tigers[0],x:x-95,y:y+50,attackWarnings:[{startedAt:snapshot.serverNow-100,resolveAt:snapshot.serverNow+900}]};
+  snapshot.civilians[0]={...snapshot.civilians[0],x:x+105,y:y+35};
+  const harness=createHarness({snapshot,userId:host.id}),renderer=harness.ctx.TigerStrikeBattlefieldRenderer,order=[];
+  const element=harness.element('squadArena');
+  element.getBoundingClientRect=()=>({left:0,top:0,width:360,height:620});
+  for(const [name,tag] of [['drawStormRain','rain'],['drawRoadsideLights','headlights'],['drawMapHouse','shelter'],['drawTiger','tiger'],['drawCivilian','civilian'],['drawObjectiveBeacon','beacon']]){
+    const draw=renderer[name];
+    renderer[name]=(...args)=>{
+      if(tag!=='shelter'||args.at(-1)?.storm)order.push(tag);
+      return draw(...args);
+    };
+  }
+  harness.ctx.TigerEncounters={...harness.ctx.TigerEncounters,drawWarning(_ctx,_tiger,_attack,_now,opts){
+    assert(opts.uiScale>=element.width/360);
+    order.push('warning');
+  }};
+  harness.qa.drawArena();
+  for(const feature of ['rain','headlights','shelter'])assert(order.includes(feature));
+  assert(order.indexOf('rain')<order.indexOf('civilian'));
+  assert(order.indexOf('rain')<order.indexOf('tiger'));
+  assert(order.includes('beacon'));
+  assert.equal(order.at(-1),'warning');
+  assert.equal(harness.stats().depth,0);
+  order.length=0;
+  harness.seed({...snapshot,launchType:'village-siege',tigers:snapshot.tigers.map(t=>({...t,attackWarnings:[]}))});
+  harness.qa.drawArena();
+  assert(!order.some(tag=>['rain','headlights','shelter'].includes(tag)));
+});
