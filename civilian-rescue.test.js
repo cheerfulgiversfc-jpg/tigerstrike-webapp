@@ -95,7 +95,7 @@ test('assisted walking pairs only a nearby injured civilian and their owning sol
   assert.equal(rescue.supportPair([follower],{...leader,downed:true},2250,{owns}),null);
 });
 
-test('only confirmed shelter arrivals sit or wave, on a separate clock from transport',()=>{
+test('only confirmed shelter arrivals settle or sit, on a separate clock from transport',()=>{
   const event=Object.freeze(rescue.arrival({x:60,y:210},{x:120,y:140},1000));
   const injured=Object.freeze({id:'injured',injured:true,secured:true});
   const healthy=Object.freeze({id:'healthy',evac:true});
@@ -122,4 +122,37 @@ test('transport departure closes the door after the last passenger and before mo
     assert.deepEqual(rescue.transportDepartureFrame(.65,size-1,size),{travel:0,open:0,boarding:1});
     assert.deepEqual(rescue.transportDepartureFrame(1,size-1,size),{travel:1,open:0,boarding:1});
   }
+});
+
+test('expression points toward an active attacker and never toward a body or cage',()=>{
+  const civ=Object.freeze({id:4,x:200,y:100,hp:70});
+  const nearest=Object.freeze({id:'near',x:240,y:120,hp:90});
+  const pounce=Object.freeze({id:'pounce',x:78,y:150,hp:50,
+    _fieldPounceTargetKind:'civilian',_fieldPounceTargetId:4,_fieldPounceResolveAt:2300});
+  const fake=[{...nearest,x:195,captured:true},{...nearest,x:196,carcass:true},{...nearest,x:197,hp:0},{...nearest,x:198,faction:'government'}];
+  const face=rescue.reactionPose(civ,[...fake,nearest,pounce],[],2000);
+  assert(face.lookX<0&&face.lookY>0&&face.alert>0);
+  const ended=rescue.reactionPose(civ,[...fake,nearest,pounce],[],2301);
+  assert(ended.lookX>0&&ended.lookY>0&&ended.alert>0);
+  assert.equal(ended.signal,0,'a tiger already within striking distance takes priority over waving');
+  assert.equal(rescue.reactionPose(civ,fake,[],2000).alert,0);
+  assert.equal(rescue.reactionPose({...civ,dead:true},[nearest],[],2000),null);
+});
+
+test('a rescue signal follows an available rescuer, eases up and down, and stops on escort or rescue',()=>{
+  const civ=Object.freeze({id:'resident',x:100,y:90});
+  const escort=Object.freeze({x:20,y:110}),offline={x:125,y:90,online:false};
+  const p=t=>rescue.reactionPose(civ,[],[offline,escort],t);
+  const phases=Array.from({length:24},(_,i)=>p(i*100));
+  assert(phases.some(p=>p.signal>.9&&p.lookX<0&&p.waveX<0));
+  assert(phases.some(p=>p.signal===0));
+  assert.equal(rescue.reactionPose(civ,[],[escort],100,{reduced:true}).wrist,0);
+  for(const flag of ['following','boardingAt'])assert.equal(rescue.reactionPose({...civ,[flag]:true},[],[escort],100).signal,0);
+  assert.equal(rescue.reactionPose({...civ,hideUntil:300},[],[escort],100),null);
+  assert.equal(rescue.reactionPose({...civ,freezeUntil:300},[],[escort],100),null);
+  const hiding=rescue.reactionPose({...civ,hideUntil:300},[{x:35,y:90,hp:20}],[escort],100);
+  assert(hiding.lookX<0&&hiding.alert>0&&hiding.signal===0);
+  assert.equal(rescue.reactionPose({...civ,evac:true,boardedAt:500},[],[escort],400).relief,0);
+  assert.equal(rescue.reactionPose({...civ,secured:true,rescueArrival:{at:500}},[],[escort],600).relief>0,true);
+  assert.deepEqual(rescue.reactionPose({...civ,secured:true,rescueArrival:{at:500}},[],[escort],2000),{relief:1});
 });

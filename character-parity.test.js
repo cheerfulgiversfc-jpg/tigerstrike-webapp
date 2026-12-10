@@ -73,3 +73,44 @@ test('both modes use shared tiger art for bodies as well as live and captured an
   assert(game.includes('if(!globalThis.TigerStrikeBattlefieldRenderer?.drawCivilian)'));
   assert(coop.includes('uniformPalette:cloth,shotKick'));
 });
+
+test('the shared model turns its head and raises one real hand without mirroring its walking body',()=>{
+  const render=(entity,options)=>{
+    const c=canvas(),result=art.drawCivilian(c.ctx,entity,{now:10000,...options});
+    assert.equal(c.calls.filter(([op])=>op==='save').length,c.calls.filter(([op])=>op==='restore').length);
+    assert(c.calls.every(([, ...args])=>args.every(value=>typeof value!=='number'||Number.isFinite(value))));
+    return {...c,result};
+  };
+  const actor=Object.freeze({id:4,x:140,y:160,face:0,skin:'#9b6d55'});
+  const left=render(actor,{expression:{alert:1,lookX:-1,lookY:0}}),right=render(actor,{expression:{alert:1,lookX:1,lookY:0}});
+  const shifts=calls=>calls.filter(([op])=>op==='translate').at(-1);
+  assert(shifts(left.calls)[1]<0&&shifts(right.calls)[1]>0);
+  assert.deepEqual(left.calls.find(([op])=>op==='scale'),right.calls.find(([op])=>op==='scale'));
+  const wave={signal:1,request:true,wrist:.7,waveX:80},raised=render(actor,{expression:wave});
+  assert(raised.calls.some(([op,x,y,rx])=>op==='ellipse'&&x>21&&y < -36&&rx>=3));
+  assert(raised.result.labelY<render(actor,{}).result.labelY);
+  for(const options of [{blend:.8},{escort:{weight:1,dx:20,dy:5,phase:0,pace:.5}},{assist:{reach:1,rise:.5}},{swimming:true}]){
+    assert(!render(actor,{expression:wave,...options}).calls.some(([op,x,y,rx])=>op==='ellipse'&&x>21&&y < -36&&rx>=3));
+  }
+  const settle=render(actor,{relief:1});
+  assert(shifts(settle.calls)[2]>shifts(render(actor,{}).calls)[2],'the head settles at the end of the rescue');
+});
+
+test('Solo and Co-op supply real reaction data to the same civilian model',()=>{
+  const rescue=require('./civilian-rescue');
+  const c=canvas(),calls=[];
+  const renderer={...art,drawCivilian:(ctx,e,o)=>{calls.push(o);return art.drawCivilian(ctx,e,o);}};
+  const entity=Object.freeze({id:5,x:240,y:150,face:0,hp:100});
+  const scope={window:{TigerStrikeBattlefieldRenderer:renderer,TigerCivilianRescue:rescue},state:{
+    snapshot:{code:'TEST',startedAt:1,serverNow:2000,tigers:[{x:130,y:130,hp:70}],players:[{x:320,y:150}]},
+    snapshotReceivedAt:2000,walkVisual:new Map()},performance:{now:()=>2000},viewerId:()=>1,coopSwimmingAt:()=>false};
+  vm.runInNewContext(coop.slice(coop.indexOf('function drawStoryCivilian('),coop.indexOf('function drawStoryTiger(')),scope);
+  scope.drawStoryCivilian(c.ctx,entity,false,undefined,null,2.5);
+  const expression=calls[0].expression;
+  assert(expression.lookX<0&&expression.alert>0);
+  assert(c.calls.some(([op,label,x])=>op==='fillText'&&label==='Tiger nearby!'&&x>entity.x));
+  civilianAdapter(c.ctx,renderer).drawRealisticCivilianModel(entity,240,150,{expression,now:2000});
+  assert.equal(calls[1].expression,expression);
+  assert(game.includes('reactionPose?.(c,S.tigers,[S.me],nowMs'));
+  assert(!coop.includes('TigerCivilianRescue?.drawReaction'));
+});

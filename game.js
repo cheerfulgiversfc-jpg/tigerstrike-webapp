@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5324";
+const TS_BUILD = "5325";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -59084,8 +59084,9 @@ function drawRealisticCivilianModel(entity,x,y,opts={}){
   return renderer.drawCivilian(ctx,{...entity,x,y},{
     blend:clamp(Number(opts.blend??premiumGaitBlend(entity,opts.topSpeed||1.8)),0,1),
     face:opts.face??entity.face,phase:(Number(entity.step)||0)*3.1+Number(opts.phase||0),
-    scale:opts.scale||1,now:opts.now,assist:opts.assist,escort:opts.escort,swimming:typeof fieldSwimmingAt==='function'&&fieldSwimmingAt(x,y),
-    celebration:globalThis.TigerCombatReactions?.celebration(entity,opts.now??Date.now())||0
+    scale:opts.scale||1,now:opts.now,assist:opts.assist,escort:opts.escort,expression:opts.expression,
+    swimming:typeof fieldSwimmingAt==='function'&&fieldSwimmingAt(x,y),
+    celebration:opts.expression?.relief!=null?0:(globalThis.TigerCombatReactions?.celebration(entity,opts.now??Date.now())||0)
   });
 }
 
@@ -59367,7 +59368,7 @@ function drawEscortLink(from, to, color="rgba(110,231,183,.72)"){
   ctx.restore();
 }
 
-function drawCivilian(c,escortPose){
+function drawCivilian(c,escortPose,reduced=false){
   const nowMs = Date.now();
   if(c?.evac){
     const route = ensureEvacRouteState(S);
@@ -59569,15 +59570,15 @@ function drawCivilian(c,escortPose){
     });
   }
   const assist=c.escortOwner==='player'?window.TigerCivilianRescue?.assistPose?.(c,S.me,nowMs):null;
-  drawRealisticCivilianModel(c, bx, by, {
+  const expression=window.TigerCivilianRescue?.reactionPose?.(c,S.tigers,[S.me],nowMs,{reduced});
+  const drawn=drawRealisticCivilianModel(c, bx, by, {
     blend:moveBlend,
     topSpeed:c.following ? 2.1 : 1.4,
     face:assist?.reach>.08?Math.atan2(-assist.dy,-assist.dx):face,
-    assist,escort:escortPose,
+    assist,escort:escortPose,expression,now:nowMs,
     phase:(c.id || 0) * 0.31,
     scale:1
   });
-  window.TigerCivilianRescue?.drawReaction(ctx,{...c,x:bx,y:by},S.tigers||[],nowMs);
 
   const rescuedAge = nowMs - Math.max(0, Number(c._rescuedAt || 0));
   if(c.evac && rescuedAge >= 0 && rescuedAge < 1800){
@@ -59613,6 +59614,10 @@ function drawCivilian(c,escortPose){
       label = "HIDING";
       labelBg = "rgba(20,83,45,.92)";
       labelBorder = "rgba(134,239,172,.92)";
+    }else if(expression?.alert){
+      label = "TIGER NEARBY";
+      labelBg = "rgba(82,24,24,.94)";
+      labelBorder = "#fda4af";
     }else if(riskState === "critical"){
       label = "HELP";
       labelBg = "rgba(82,24,24,.92)";
@@ -59625,8 +59630,8 @@ function drawCivilian(c,escortPose){
       label = c.following ? "INJURED • FOLLOWING" : "INJURED";
       labelBg = "rgba(56,38,74,.90)";
       labelBorder = "rgba(216,180,254,.88)";
-    }else if(c.helpWanted || nowMs < Number(c.helpUntil || 0)){
-      label = "HELP";
+    }else if(expression?.request || c.helpWanted || nowMs < Number(c.helpUntil || 0)){
+      label = "HELP HERE";
       labelBg = "rgba(74,50,8,.90)";
       labelBorder = "rgba(251,191,36,.86)";
     }else if(c.following){
@@ -59643,15 +59648,19 @@ function drawCivilian(c,escortPose){
       const pulse = riskState === "critical" ? (0.84 + Math.sin(nowMs / 95) * 0.12) : 0.86;
       ctx.save();
       ctx.globalAlpha = pulse;
-      const w = Math.max(48,label.length*6+10);
+      const important=!!(expression?.alert||expression?.request);
+      const uiScale=important?Math.max(1,Math.min(2.5,cv.width/Math.max(1,cv.getBoundingClientRect().width))):1;
+      const width=Math.max(48,label.length*6+10)*uiScale,height=18*uiScale;
+      const baseline=Math.min(by-46,drawn?.labelY??by-46);
+      const top=baseline-height*.68;
       ctx.fillStyle = labelBg;
-      roundedRectFill(bx - (w * 0.5), by - 58, w, 18, 8);
+      roundedRectFill(bx - width*.5, top, width, height, 8*uiScale);
       ctx.strokeStyle = labelBorder;
-      ctx.strokeRect(bx - (w * 0.5) + 0.5, by - 57.5, w - 1, 17);
+      ctx.strokeRect(bx - width*.5 + .5, top + .5, width - 1, height - 1);
       ctx.fillStyle = "rgba(255,255,255,.94)";
-      ctx.font = "900 9px system-ui";
+      ctx.font = `900 ${(important?10.5:9)*uiScale}px system-ui`;
       ctx.textAlign = "center";
-      ctx.fillText(label, bx, by - 46);
+      ctx.fillText(label, bx, baseline,width-8);
       ctx.textAlign = "start";
       ctx.restore();
     }
@@ -63013,11 +63022,12 @@ function drawEntities(){
     drawSafe("drawEscortRouteLines", drawEscortRouteLines);
 
     if(S.mode!=="Survival"){
+      const reduced=!!(combatComfortSettings().reducedFlashes||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
       for(const c of drawCivs){
         if(c.alive) drawSafe("drawCivilian", ()=>{
           drawWithEmergencyFallback(
             "drawCivilian",
-            ()=>drawCivilian(c,escort?.id===c.id?escort.civilian:null),
+            ()=>drawCivilian(c,escort?.id===c.id?escort.civilian:null,reduced),
             ()=>drawBipedVisibilityFailsafe(c, c.x, c.y, {
               role:"civilian",
               phase:(c.id || 0) * 0.19,

@@ -2492,10 +2492,10 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     ctx.fillStyle="rgba(69,10,10,.90)";roundRect(ctx,-66,-58,132,34,10);ctx.fill();ctx.strokeStyle="#fb7185";ctx.lineWidth=2;ctx.stroke();ctx.fillStyle="#ffe4e6";ctx.font="950 12px system-ui";ctx.textAlign="center";ctx.fillText(label,0,-36);ctx.restore();
   }
 
-  function drawStoryCivilian(ctx,civ,rescued,arrivalHint,escort){
+  function drawStoryCivilian(ctx,civ,rescued,arrivalHint,escort,uiScale=1,reduced=false){
     const renderNow=Number(state.snapshot?.serverNow||Date.now())+Math.min(1000,Math.max(0,performance.now()-Number(state.snapshotReceivedAt||performance.now())));
     const arrival=arrivalHint===undefined?window.TigerCivilianRescue?.arrivalFrame(civ.rescueArrival,renderNow):arrivalHint;
-    const celebration=window.TigerCombatReactions?.celebration(civ,renderNow)||0;
+    const original=civ;
     if(civ.secured){
       if(!arrival || arrival.done)return;
       if(arrival.shelter){
@@ -2527,10 +2527,21 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       const owner=(state.snapshot?.players||[]).find(p=>p.userId===civ.followingUserId);
       const assist=owner&&window.TigerCivilianRescue?.assistPose?.(civ,owner.userId===viewerId()?state.local||owner:owner,renderNow);
       const face=assist?.reach>.08?Math.atan2(-assist.dy,-assist.dx):prior.face;
-      const drawn=window.TigerStrikeBattlefieldRenderer.drawCivilian(ctx,civ,{walking,phase:prior.phase,rescued,face,now:renderNow,alpha:arrival?.alpha??1,swimming:coopSwimmingAt(civ.x,civ.y),celebration,assist,escort});
-      if(arrival){window.TigerCivilianRescue?.drawReaction(ctx,{...civ,secured:true},[],renderNow);ctx.fillStyle='#bbf7d0';ctx.font='900 12px system-ui';ctx.textAlign='center';ctx.fillText('Thank you! • Entering safety',drawn.x,drawn.labelY);return;}
-      window.TigerCivilianRescue?.drawReaction(ctx,civ,state.snapshot?.tigers||[],renderNow);
-      ctx.font="900 12px system-ui";ctx.textAlign="center";ctx.fillStyle=rescued?"#bbf7d0":"#e0f2fe";ctx.fillText(`${window.TigerFieldRadio?.civilianStatus(civ,viewerId())||'RESCUE'} • ${civ.name}`,drawn.x,drawn.labelY);
+      const expression=arrival?{relief:Math.max(0,Math.min(1,((arrival.progress||0)-.72)/.28))}:
+        window.TigerCivilianRescue?.reactionPose?.(original,state.snapshot?.tigers,state.snapshot?.players,renderNow,{reduced});
+      const drawn=window.TigerStrikeBattlefieldRenderer.drawCivilian(ctx,civ,{walking,phase:prior.phase,rescued,face,now:renderNow,
+        alpha:arrival?.alpha??1,swimming:coopSwimmingAt(civ.x,civ.y),assist,escort,expression});
+      const needsCare=civ.injured||civ.aiState==='injured';
+      const cue=expression?.alert?"Tiger nearby!":expression?.request?(needsCare?"Injured • Help!":"Help here!"):"";
+      const status=arrival?'Entering safety':cue||(window.TigerFieldRadio?.civilianStatus(civ,viewerId())||'RESCUE');
+      const scale=cue?uiScale:1;
+      const label=arrival||(cue&&scale>1.45)?status:`${status} • ${civ.name}`;
+      const labelX=drawn.x-(expression?.alert?expression.lookX*16*scale:0);
+      ctx.save();ctx.font=`900 ${(cue?10.5:12)*scale}px system-ui`;ctx.textAlign="center";
+      ctx.lineJoin="round";ctx.lineWidth=3*scale;ctx.strokeStyle="#10202c";
+      ctx.fillStyle=expression?.alert?"#ffe4e6":rescued||arrival?"#bbf7d0":"#e0f2fe";
+      ctx.strokeText(label,labelX,drawn.labelY,172*scale);
+      ctx.fillText(label,labelX,drawn.labelY,172*scale);ctx.restore();
       return;
     }
     ctx.fillStyle="rgba(2,6,23,.32)";ctx.beginPath();ctx.ellipse(3,18,17,7,0,0,Math.PI*2);ctx.fill();
@@ -3701,10 +3712,12 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       return {p,source,draw,mine,prior,aimTarget,escort:pair?.soldier};
     });
     const boarding=!!snap.expedition?.boardingStartedAt&&(snap.expedition.boat||snap.expedition.helicopter);
+    const civilianUiScale=Math.max(1,Math.min(2.5,w/Math.max(1,canvas.getBoundingClientRect().width)));
+    const quietCivilians=!!(window.TigerCombatFeel?.settings()?.reducedFlashes||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
     for(const civ of snap.civilians||[]){
       if(aboard&&civ.following)continue;
       const arrival=boarding?rescue?.arrivalFrame(civ.rescueArrival,now):rescue?.shelterFrame(civ.rescueArrival,civ,now);
-      if(inView(arrival&&!arrival.done?arrival:civ))drawStoryCivilian(ctx,civ,(snap.rescuedIds||[]).includes(civ.id),arrival,civilianPoses.get(civ.id));
+      if(inView(arrival&&!arrival.done?arrival:civ))drawStoryCivilian(ctx,civ,(snap.rescuedIds||[]).includes(civ.id),arrival,civilianPoses.get(civ.id),civilianUiScale,quietCivilians);
       else state.civilianDraw?.delete(`${snap.code}:${snap.startedAt}:${civ.id}`);
     }
     for(const tiger of visibleTigers)drawTigerCage(ctx,tiger,now);

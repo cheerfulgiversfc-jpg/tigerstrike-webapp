@@ -1,11 +1,12 @@
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;if(root)root.TigerCivilianRescue=api;})(typeof globalThis!=='undefined'?globalThis:this,function(){
   'use strict';
-  const ARRIVAL_MS=2000;
+  const ARRIVAL_MS=2000,TAU=Math.PI*2;
   const valid=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y);
   const point=p=>({x:p.x,y:p.y});
   const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
   const unit=n=>Math.max(0,Math.min(1,Number(n)||0));
   const ease=n=>{const t=unit(n);return t*t*(3-2*t);};
+  const personSeed=id=>Array.from(String(id??'')).reduce((hash,ch)=>(Math.imul(hash,31)+ch.charCodeAt(0))>>>0,0);
   function start(civilian,leader,now=Date.now()){
     return {...point(civilian),path:[point(leader)],updatedAt:now};
   }
@@ -76,7 +77,7 @@
     if(!event||!valid(event.from)||!valid(event.door)||!Number.isFinite(event.at)||!c||
       !(c.evac||c.secured)||c.dead||c.alive===false)return null;
     const age=Math.max(0,now-event.at);
-    const slot=Array.from(String(c.id??'')).reduce((hash,ch)=>(Math.imul(hash,31)+ch.charCodeAt(0))>>>0,0)%6;
+    const slot=personSeed(c.id)%6;
     const x=event.door.x+(slot%3-1)*31,y=event.door.y+Math.floor(slot/3)*17;
     const t=unit(age/1500),progress=t+t*t-t*t*t,relief=ease((age-1450)/540),hurt=injured(c);
     const walk=Math.min(1,distance(event.from,{x,y})/36)*(1-ease((t-.75)/.25));
@@ -104,27 +105,50 @@
     if(c.following){const owner=c.escortOwner==='rescue'?'Rescue team':(!c.followingUserId||Number(c.followingUserId)===Number(viewerId)?'Following you':'Following teammate');return injured(c)?`Injured • ${owner}`:owner;}
     return injured(c)?'Injured • needs rescue':'Available to rescue';
   }
+  function nearbyTiger(c,tigers,now){
+    let closest=null,best=180*180,attacking=false;
+    for(const t of tigers){
+      if(!valid(t)||t.alive===false||t.defeated||t.captured||t.carcass||t.cage||t.faction==='government'||!(t.hp>0))continue;
+      const dx=t.x-c.x,dy=t.y-c.y,d=dx*dx+dy*dy;
+      const incoming=t._fieldPounceTargetKind==='civilian'&&String(t._fieldPounceTargetId)===String(c.id)&&now<Number(t._fieldPounceResolveAt);
+      if((incoming&&(!attacking||d<best))||(!incoming&&!attacking&&d<best)){
+        closest={dx,dy,d};best=d;attacking=incoming;
+      }
+    }
+    return closest;
+  }
+
+  function reactionPose(c,tigers=[],rescuers=[],now=Date.now(),{reduced=false}={}){
+    if(!valid(c)||c.alive===false||c.dead||(Number.isFinite(c.hp)&&c.hp<=0))return null;
+    if(c.secured||c.evac){
+      const at=Number(c.boardedAt||c.rescueArrival?.at||c._rescuedAt||0);
+      return {relief:at>0?ease((now-at)/680):1};
+    }
+    const quiet=now<Number(c.hideUntil||0)||now<Number(c.freezeUntil||0);
+    const threat=nearbyTiger(c,tigers,now);
+    if(quiet&&!threat)return null;
+    const distanceToTiger=threat?Math.sqrt(threat.d):Infinity;
+    const alert=threat ? .55+.45*unit((180-distanceToTiger)/110) : 0;
+    const request=!quiet&&!c.following&&!c.boardingAt&&now>=Number(c.fleeUntil||0)&&distanceToTiger>=105;
+    let nearest=null,best=340*340;
+    if(request)for(const player of rescuers){
+      if(!valid(player)||player.downed||player.online===false||player.alive===false)continue;
+      const dx=player.x-c.x,dy=player.y-c.y,d=dx*dx+dy*dy;
+      if(d<best){best=d;nearest={dx,dy,d};}
+    }
+    const phase=((Math.max(0,now)+(personSeed(c.id)%887)*17)%2400)/2400;
+    const signal=request?(reduced?.66:ease(phase/.085)*(1-ease((phase-.51)/.14))):0;
+    const focus=threat||nearest;
+    const range=focus?Math.max(1,Math.sqrt(focus.d)):1;
+    return {alert,request,signal,wrist:reduced?0:Math.sin(phase*TAU*4)*signal,
+      lookX:focus?focus.dx/range:0,lookY:focus?focus.dy/range:0,waveX:nearest?.dx||0};
+  }
   function reaction(c={},tigers=[],now=Date.now()){
-    if(c.secured||c.evac){const f=arrivalFrame(c.rescueArrival,now);return f&&!f.done?'Entering safety':'Safely rescued';}
     if(c.alive===false||c.dead)return '';
-    if(tigers.some(t=>t.alive!==false&&!t.defeated&&Number(t.hp||0)>0&&distance(c,t)<180))return 'Tiger nearby!';
+    if(c.secured||c.evac){const f=arrivalFrame(c.rescueArrival,now);return f&&!f.done?'Entering safety':'Safely rescued';}
+    if(valid(c)&&nearbyTiger(c,tigers,now))return 'Tiger nearby!';
     if(c.following)return 'Stay together';
     return 'Help here!';
   }
-  function drawReaction(ctx,c,tigers=[],now=Date.now()){
-    const label=reaction(c,tigers,now);if(!label)return;
-    if(label==='Stay together')return;
-    ctx.save();ctx.translate(c.x,c.y);ctx.textAlign='center';ctx.font='900 11px system-ui';
-    ctx.fillStyle=label==='Tiger nearby!'?'#fecaca':'#d1fae5';
-    ctx.fillText(label,0,-66);
-    if(label==='Entering safety'){
-      ctx.strokeStyle=c.skin||'#d7a47f';ctx.lineWidth=5;ctx.lineCap='round';
-      for(const side of [-1,1]){ctx.beginPath();ctx.moveTo(side*12,-3);ctx.lineTo(side*22,-27+Math.sin(now*.009)*4);ctx.stroke();}
-    }else if(!c.following&&!c.secured&&!c.evac){
-      const handY=-25+Math.sin(now*.009)*5;
-      ctx.strokeStyle=c.skin||'#d7a47f';ctx.lineWidth=5;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(12,-3);ctx.lineTo(22,handY);ctx.stroke();
-    }
-    ctx.restore();
-  }
-  return Object.freeze({VERSION:'18.8',ARRIVAL_MS,start,advance,arrival,arrivalFrame,assistPose,nearestAssist,supportPair,shelterFrame,boardingProgress,transportDepartureFrame,status,reaction,drawReaction});
+  return Object.freeze({VERSION:'18.16',ARRIVAL_MS,start,advance,arrival,arrivalFrame,assistPose,nearestAssist,supportPair,shelterFrame,boardingProgress,transportDepartureFrame,status,reaction,reactionPose});
 });

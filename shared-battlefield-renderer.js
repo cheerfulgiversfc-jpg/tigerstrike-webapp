@@ -5,7 +5,7 @@
 })(typeof globalThis!=="undefined"?globalThis:this,function(waterTerrain,chapterMaps,encounters,routes,fields,vehicleArt){
   "use strict";
 
-  const VERSION="18.15";
+  const VERSION="18.16";
   const TAU=Math.PI*2;
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,Number(value)||0));
   // World-space projection from light above and to the left.
@@ -447,7 +447,8 @@
   }
 
   function drawCivilian(ctx,entity={},options={}){
-    if(options.swimming&&!entity.secured)return drawSwimming(ctx,entity,options,drawCivilian);
+    const expression=options.expression;
+    if(options.swimming&&!entity.secured)return drawSwimming(ctx,entity,{...options,expression:expression&&{...expression,signal:0}},drawCivilian);
     const x=Number(entity.x)||0,y=Number(entity.y)||0,face=Number(options.face??entity.face)||0;
     const support=clamp(options.escort?.weight,0,1);
     const ownPhase=Number(options.phase)||0,now=Number(options.now??Date.now());
@@ -460,8 +461,9 @@
     const roadCrew=look==="evac_crew",flightCrew=look==="flight_crew";
     const colors=palette[look]||palette.field,shirt=entity.shirt||colors[0],pants=entity.pants||colors[1],skin=entity.skin||"#d8a47d";
     const injured=!!entity.injured||entity.aiState==="injured";
-    const relief=clamp(options.relief,0,1);
-    const panic=!relief&&(!!entity.panic||["critical","threatened"].includes(entity.riskState)||now<Number(entity._panicUntil||0));
+    const relief=clamp(options.relief??expression?.relief,0,1);
+    const alert=clamp(expression?.alert,0,1)*(1-relief);
+    const panic=!relief&&(alert>.67||!!entity.panic||["critical","threatened"].includes(entity.riskState)||now<Number(entity._panicUntil||0));
     const cheer=clamp(options.celebration,0,1);
     const assist=options.assist;
     const seated=clamp(options.seatBlend,0,1);
@@ -470,7 +472,11 @@
     const stride=Math.sin(phase)*5*blend,bob=Math.abs(Math.cos(phase))*.8*blend;
     const hair=Number(entity.hair)||0,facing=Math.cos(face)<0?-1:1;
     const supportSide=support&&options.escort.dx*facing<0?-1:1;
-    const lean=supportSide*support*4.5;
+    const lookX=clamp(expression?.lookX,-1,1)*facing,lookY=clamp(expression?.lookY,-1,1);
+    const lean=supportSide*support*4.5+lookX*alert*(1-blend)*1.8;
+    const waveSide=injured||Math.abs(expression?.waveX||0)<8?1:Math.sign(expression.waveX)*facing;
+    const signal=clamp(expression?.signal,0,1)*(1-clamp(blend/.25,0,1))*(1-support)*(1-clamp(assist?.reach,0,1));
+    const shoulders=relief*(2.4+Math.sin(now/420)*.42)-alert*2.8;
     const detail=scale>=.8&&!globalThis.TigerSmoothPlay?.policy().battery;
     const box=(x,y,w,h,color,r=2)=>{ctx.fillStyle=color;rounded(ctx,x,y,w,h,r);ctx.fill();};
     ctx.save();ctx.translate(x,y);ctx.scale(facing*scale,scale);
@@ -500,21 +506,28 @@
     line(ctx,"rgba(28,45,49,.38)",1,[[0,-11],[0,10]]);
     line(ctx,"rgba(243,232,204,.5)",1,[[-5,-13],[0,-8],[5,-13]]);
     box(-7,-5,5,6,"rgba(29,45,47,.20)",1);box(-8,10,16,3,pants,1);
-    // Civilian sleeves, natural arm swing and hands use the soldier's detail level.
+    // The raised hand remains attached to the articulated sleeve as it waves.
     for(const side of [-1,1]){
-      const wave=injured&&side<0?0:cheer;
+      const wave=side===waveSide?signal:0;
+      const victory=injured&&side<0?0:cheer;
       const helping=side>0?clamp(assist?.reach,0,1):0;
       const caring=options.caring&&side>0;
       const reachSide=side===supportSide?support:0;
-      const elbow=side*(caring?17:12+Math.abs(stride)*.12)+helping*6+side*reachSide*5;
-      const restX=(caring?24:side*(12-seated*6))+helping*13;
-      const restY=(caring?-6+Math.sin(now/350)*2:5+side*stride*.35-wave*35)-helping*15+seated*5;
+      const brace=alert*(1-wave)*(1-support)*(1-helping);
+      const elbow=side*(caring?17:12+Math.abs(stride)*.12+wave*7)+helping*6+side*reachSide*5;
+      const restX=(caring?24:side*(12-seated*6+wave*11+relief*1.6))+helping*13+clamp(expression?.wrist,-1,1)*wave*7;
+      const restY=(caring?-6+Math.sin(now/350)*2:5+side*stride*.35-victory*35-wave*47-brace*9)+shoulders-helping*15+seated*5;
       const handX=reachSide?restX+(clamp(options.escort.dx*facing/scale*.46-lean,-31,31)-restX)*reachSide:restX;
       const handY=reachSide?restY+(-10+clamp(options.escort.dy/scale*.5,-21,21)-crouch-restY)*reachSide:restY;
-      const arm=[[side*9,-10],[elbow,-2-wave*16-reachSide*4],[handX,handY]];
+      const arm=[[side*9,-10+shoulders],[elbow,-2-victory*16-wave*17-brace*3-reachSide*4+shoulders],[handX,handY]];
       line(ctx,"rgba(27,40,44,.55)",5.8,arm);
       line(ctx,shirt,4.5,arm);
-      line(ctx,pants,1.6,[[handX-1.5,handY-1],[handX+1.5,handY-1]]);ellipse(ctx,handX,handY+1,2.2,2.8,skin);
+      line(ctx,pants,1.6,[[handX-1.5,handY-1],[handX+1.5,handY-1]]);
+      ellipse(ctx,handX,handY+1,2.2+wave*.9,2.8+wave*1.1,skin);
+      if(wave>.6&&detail){
+        line(ctx,skin,1.45,[[handX-1.6,handY-1],[handX-2.3,handY-4.6]]);
+        line(ctx,skin,1.45,[[handX+.6,handY-1.4],[handX+1,handY-5]]);
+      }
     }
     if(look==="medic"||look==="doctor"){
       box(-8,-12,16,24,shirt,2);line(ctx,"#a0b4a6",1,[[-5,-11],[0,-5],[5,-11]]);
@@ -540,7 +553,9 @@
       box(-5,-2,5,5,"#efeddf",1);line(ctx,"#ac7266",1,[[-4,0],[-1,2]]);
     }
     if(look==='field'&&!child){line(ctx,pants,2.2,[[-6,-13],[-3,-8],[3,-8],[6,-13]]);line(ctx,'rgba(241,226,201,.55)',.6,[[-6,-12],[-2,-9],[3,-9]]);}
-    // Same readable eyes, brows, nose and jaw treatment as the shared soldier.
+    // A glance changes the head and eyes without turning an escort off course.
+    ctx.save();
+    ctx.translate(lookX*4.8,lookY*2.3+relief*(1.8+Math.sin(now/420)*.30)+alert*2.4);
     ellipse(ctx,-7.2,-22,2,3,skin);ellipse(ctx,7.2,-22,2,3,skin);
     ellipse(ctx,0,-23,7.7,8.7,skin);ellipse(ctx,-1,-25,4.8,3,"rgba(255,229,193,.18)",-.2);
     if(look==='driver'){box(-9,-31,18,4,pants,2);box(3,-29,10,2,pants,1);}
@@ -559,15 +574,21 @@
       line(ctx,"#8db3b4",.8,[[-6,-30],[6,-30]]);
       box(-7,-27,16,2,"#253e4a",1);
     }
-    const gaze=Math.abs(Math.cos(face))*.65;
-    line(ctx,"#584435",.8,[[-5,-25],[-2,-25.3]]);line(ctx,"#584435",.8,[[2,-25.3],[5,-25]]);
-    ellipse(ctx,-3+gaze,-23,1,1.2,"#243238");ellipse(ctx,3+gaze,-23,1,1.2,"#243238");
-    ellipse(ctx,-2.7+gaze,-23.4,.3,.35,"#fff0d5");ellipse(ctx,3.3+gaze,-23.4,.3,.35,"#fff0d5");
-    line(ctx,"rgba(139,89,64,.6)",.8,[[0,-22],[.7,-20],[-.4,-20]]);
-    if(panic){ellipse(ctx,0,-17.5,1.8,2,"#785848");}
-    else line(ctx,injured?"#946c61":"#79543f",.8,[[-2,-17],[0,injured?-17.7+relief*1.8:-16.5],[2,-17]]);
+    const gaze=expression?lookX*1.55:Math.abs(Math.cos(face))*.65;
+    const eyeY=-23+lookY*.65;
+    line(ctx,"#584435",.8,[[-5,-25-alert*.9],[-2,-25.3-alert*1.5]]);
+    line(ctx,"#584435",.8,[[2,-25.3-alert*1.5],[5,-25-alert*.9]]);
+    ellipse(ctx,-3+gaze,eyeY,1,1.2+alert*.38,"#243238");ellipse(ctx,3+gaze,eyeY,1,1.2+alert*.38,"#243238");
+    ellipse(ctx,-2.7+gaze,eyeY-.4,.3,.35,"#fff0d5");ellipse(ctx,3.3+gaze,eyeY-.4,.3,.35,"#fff0d5");
+    line(ctx,"rgba(139,89,64,.6)",.8,[[lookX*.8,-22],[.7+lookX*.8,-20],[-.4+lookX*.8,-20]]);
+    if(panic){ellipse(ctx,lookX*.7,-17.5,1.8,2,"#785848");}
+    else{
+      const mouthWidth=2+relief;
+      line(ctx,injured?"#946c61":"#79543f",.8,[[-mouthWidth,-17-relief*.4],[0,(injured?-17.7:-16.5)+relief*1.8],[mouthWidth,-17-relief*.4]]);
+    }
     ctx.restore();
-    return {x,y,labelY:y-42*scale,barY:y+33*scale};
+    ctx.restore();
+    return {x,y,labelY:y-(alert||(expression?.request&&blend<.18)?58:42)*scale,barY:y+33*scale};
   }
 
   function drawShelterArrival(ctx,civilian,frame){
@@ -585,10 +606,9 @@
       line(ctx,"#e0ba83",1,[[-14,16],[14,16]]);
       ctx.restore();
     }
-    const wave=frame.seatBlend>0?0:Math.sin(frame.relief*Math.PI)*.63;
     const drawn=drawCivilian(ctx,{...civilian,x:frame.x,y:frame.y,evac:false,secured:false,following:frame.blend>.05,
       injured:frame.injured},{face:frame.face,blend:frame.blend,phase:frame.phase,now:frame.now,
-      seatBlend:frame.seatBlend,relief:frame.relief,celebration:wave,noGround:true});
+      seatBlend:frame.seatBlend,relief:frame.relief,noGround:true});
     if(frame.relief>.15){
       const y=drawn.labelY;
       ellipse(ctx,drawn.x,y,7,7,"#183e35");
