@@ -723,6 +723,47 @@
       const parts=button.innerHTML.split(/<br\s*\/?\s*>/i),line=parts[0],space=line.indexOf(' ');
       button.innerHTML=`<span class="touchBtnIcon">${space<0?'◆':line.slice(0,space)}</span><span class="touchBtnLabel">${space<0?line:line.slice(space+1)}</span>${parts[1]?`<span class="touchBtnMini">${parts.slice(1).join(' ')}</span>`:''}`;
     }
+    syncCompactSquadControls();
+  }
+
+  function syncCompactSquadControls(){
+    const ui=window.TigerCompactControls,host=ui&&document.querySelector?.('.squadControls');
+    if(!host)return;
+    const snap=state.snapshot;
+    const enabled=window.TigerTouchLayout?.simple?.()&&snap?.status==='active';
+    if(!enabled){ui.mount(host,null);return;}
+    const button=ui.buttonAction,action=ui.action;
+    const rescueButton=$('squadRescueButton'),kind=rescueButton?.dataset.squadAction;
+    const objective=kind==='expedition-interact'?'Use':kind==='expedition-ferry'?'Board':kind==='deliver'?'Take to House':'Rescue';
+    const rescue=button('squadRescueButton',objective,'🛟');
+    const capture=button('squadCaptureButton','Capture','💉',{key:'capture'});
+    const teammate=remoteSnapshotPlayer();
+    const revive=button('squadReviveButton','Revive','♥',{
+      key:'revive',disabled:!teammate?.downed||!state.local||distance(state.local,teammate)>108
+    });
+    const mode=localSnapshotPlayer()?.ammoMode==='rubber'?'Rubber':'Real';
+    const context=revive&&!revive.disabled?revive:
+      rescue&&!rescue.disabled&&kind!=='rescue'?rescue:
+      capture&&!capture.disabled?capture:rescue;
+    ui.mount(host,{
+      enabled,run:`${snap.code}:${snap.startedAt}`,gearDisabled:!!snap.paused,
+      fire:button('squadAttackButton','Fire','🔫',{key:'fire',detail:mode}),
+      dodge:button('squadRollButton','Dodge','↷',{key:'dodge'}),
+      context,
+      heal:button('squadMedButton','Heal','♥',{key:'heal',detail:`${Number(state.profile?.supplies?.medkits||0)} left`}),
+      armor:button('squadArmorButton','Armor','🛡',{key:'armor',detail:`${Number(state.profile?.supplies?.armorPlates||0)} left`}),
+      menu:action('menu','Menu','☰',()=>{
+        const panel=document.querySelector('.squadArenaPanel .squadHowTo');
+        if(panel){panel.open=!panel.open;(panel.open?panel:$('squadArena'))?.scrollIntoView?.({block:'start'});}
+      }),
+      more:[
+        {label:'Weapons',items:[
+          button('squadAmmoModeButton','Switch Ammo',mode==='Rubber'?'🟡':'🔴',{key:'ammo',detail:mode}),
+          action('inventory','Choose Weapon','🔫',()=>dispatchCommand('inventory'))
+        ]},
+        {label:'Rescue',items:[rescue,capture,revive,button('squadRescueToolButton','Rescue Tool','🎒',{key:'tool'})]}
+      ]
+    });
   }
 
   function roleLabel(key){
@@ -1288,6 +1329,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
   function render(){
     const body = $("squadBody");
     if(!body) return;
+    if(window.TigerCompactControls)window.TigerCompactControls.mount(body.querySelector?.('.squadControls'),null);
     if(state.equipmentOpen){
       body.dataset.squadMode = "equipment";
       state.lastEquipmentMarkup = equipmentHtml();
@@ -2895,9 +2937,17 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     let rect=canvas.getBoundingClientRect();
     if(!document.querySelector?.('.squadArenaPanel .squadHowTo[open]')){
       const top=rect.top+Number(document.getElementById('liveSquadOverlay')?.scrollTop||0);
-      const docked=document.body?.classList?.contains?.('battleControlsDocked')&&Number(window.innerHeight||768)>600;
-      const available=Math.max(160,Number(window.visualViewport?.height||window.innerHeight||768)-top-12-(docked?180:0));
+      const docked=document.body?.classList?.contains?.('battleControlsDocked');
+      const height=Number(window.visualViewport?.height||window.innerHeight||768);
+      const landscape=window.TigerTouchLayout?.simple?.()&&state.snapshot?.status==='active'&&!docked&&
+        window.innerWidth>window.innerHeight&&height<550;
+      const available=Math.max(160,landscape?height-26:height-top-12-(docked&&height>600?180:0));
       if(Math.abs(rect.height-available)>1){canvas.style.setProperty?.('height',`${available}px`,'important');rect=canvas.getBoundingClientRect();window.TigerTouchLayout?.applyCoop();}
+      if(landscape&&!canvas.__compactLandscape){
+        canvas.scrollIntoView?.({block:'end'});
+        window.TigerTouchLayout?.applyCoop();
+      }
+      canvas.__compactLandscape=!!landscape;
     }
 
     const size=window.TigerDevicePlay?.cameraSize(rect.width,rect.height,window.innerHeight>window.innerWidth)||{width:1200,height:760};

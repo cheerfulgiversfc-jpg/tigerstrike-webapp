@@ -69,6 +69,7 @@
       T.movementInputSeen = true;
       if(key === "move") T.stepActionSeen = true;
     }
+    if(type === "compact_gear") T.controlsPracticed = true;
     if(type === "sprint") T.sprintUsed = true;
     if(type === "scan") T.scanUsed = true;
     if(type === "lock"){
@@ -158,6 +159,9 @@
     T.stepActionSeen = false;
   }
   function tutorialTarget(id){
+    const compactKey={compactGear:'gear',scanBtn:'scan',sprintBtn:'sprint',ammoModeBtn:'ammo',secondaryBtn:'tool',shieldBtn:'shield',atkBtn:'fire',captureBtn:'capture',medBtn:'heal',armorBtn:'armor',weaponBtn:'next-weapon',squadCmdBtn:'commands'}[id];
+    const compact=compactKey&&window.TigerCompactControls?.hint(compactKey);
+    if(compact?.getClientRects().length)return compact;
     if(id === "shopBtn") return visibleEl("shopBtn") || visibleEl("navShopBtn") || visibleSelector('button[onclick*="openShop"]');
     if(id === "invBtn") return visibleEl("invBtn") || visibleEl("navInvBtn") || visibleSelector('button[onclick*="openInventory"]');
     if(id === "scanBtn") return visibleEl("scanBtn") || visibleEl("touchScanBtn");
@@ -386,6 +390,19 @@
     const mobile = !!window.matchMedia?.("(max-width:760px)")?.matches;
     const baseTop = mobile ? 8 : 18;
     const margin = mobile ? 8 : 12;
+    if(window.innerWidth>window.innerHeight&&window.innerHeight<550&&document.querySelector('.touchOverlay.compactTouch')){
+      const target=tutorialTargetRect(step);
+      cardEl.style.width='min(48vw, 260px)';
+      cardEl.style.left='50%';
+      cardEl.style.transform='translateX(-50%)';
+      cardEl.style.maxHeight='min(52dvh, 180px)';
+      const height=cardEl.getBoundingClientRect().height;
+      const belowTarget=target&&target.left<window.innerWidth*.72&&target.right>window.innerWidth*.28&&target.top<height+8;
+      cardEl.style.top=belowTarget?'auto':'8px';
+      cardEl.style.bottom=belowTarget?'8px':'auto';
+      return;
+    }
+    cardEl.style.width='';
     const maxH = key === "squad_shop"
       ? (mobile ? "min(30vh, 240px)" : "min(34vh, 290px)")
       : (mobile ? "min(31vh, 250px)" : "min(36vh, 320px)");
@@ -490,16 +507,17 @@
       },
       {
         key:"controls_layout",
-        title:"Make the controls yours",
-        text:"Tap Open Controls below. Drag the joystick or any button inside the preview. Core controls use the same positions in Field, Combat and Squad. Leave Share core positions enabled to reuse your adjustments, or turn it off for separate layouts. Make the joystick larger, spread buttons apart, and lower Button opacity to see enemies underneath. Save applies the layout; Cancel keeps your old one. The field Attack button fires at a nearby tiger without a separate Engage press. The weapon readout shows ammunition type, Loaded rounds and Reserve rounds; L and R on Attack mean Loaded and Reserve. Rotate your device to play in portrait or landscape; controls adjust to fit. A standard Bluetooth controller uses the left stick to move, right stick to aim, A or RT to attack, B to dodge, Y to heal, and Start to pause. Hold Attack to choose a weapon; Prev and Next also switch weapons. Rubber weakens, Capture uses tranquilizers, Med heals, Armor restores protection, and Roll dodges.",
-        hint:"Open Controls, review or adjust the layout, then return and tap Next. Skip Tutorial remains available.",
+        title:"Try your buttons",
+        text:"Drag the joystick to move. Tap Fire to shoot or Dodge to roll. Gear gives you Heal and Armor. Tap More for things like Sprint and switching ammo. Use Open Controls if you want to move the buttons or make them more see-through.",
+        hint:"Tap Gear to see Heal and Armor. Then tap Next.",
+        arrow:"compactGear",
         canNext:()=>window.TigerTutorial.controlsPracticed===true
       },
       {
         key:"sprint",
         title:"Sprint + Stamina",
         text:"Sprint helps you reach civilians, clues, and extraction routes faster. Sprint uses stamina and then enters cooldown, so save it for danger moments.",
-        hint:"Tap Sprint once.",
+        hint:"Tap Gear, then More, then Sprint.",
         arrow:"sprintBtn",
         canNext: () => {
           const S = getS();
@@ -531,7 +549,7 @@
         key:"scan_line",
         title:"Scan Line",
         text:"Press Scan to locate and lock the nearest tiger. Scan creates a blue guidance line from your agent to the target tiger.",
-        hint:"Tap Scan once and look for the blue line.",
+        hint:"Tap Scan and look for the blue line. If another action is showing, find Scan under Gear → More.",
         arrow:"scanBtn",
         canNext: () => {
           const S = getS();
@@ -564,7 +582,7 @@
       {
         key:"combat_buttons",
         title:"Combat Buttons",
-        text:"During combat, the buttons become your survival kit: Attack damages, Capture uses tranquilizers, Med restores HP, Armor/Shield protects, Weapon arrows switch weapons, and Roll dodges danger. In Solo Story, read the named attack countdown, then roll in its final 0.5 seconds when it says Roll now. One roll stays engaged; two distinct rolls within three seconds disengage.",
+        text:"Fire shoots. Dodge rolls away from a tiger strike. Gear holds Heal and Armor. Use Capture when the tiger is weak enough. When the warning says Roll now, tap Dodge. Two rolls within three seconds let you back away from the fight.",
         hint:"Find the combat buttons, then tap Next.",
         arrow:"atkBtn",
         canNext: () => {
@@ -576,7 +594,7 @@
         key:"rubber_ammo",
         title:"Rubber Before Capture",
         text:"Rubber rounds weaken a tiger but never kill it, so capture stays possible. Real rounds are lethal: one Real hit injures the tiger and permanently closes capture for that tiger. Training starts safely on Rubber.",
-        hint:"Confirm the ammo button says Rubber. If it says Real, tap it once to switch back.",
+        hint:"Look for Rubber on Fire. To switch ammo, tap Gear → More → Switch Ammo.",
         arrow:"ammoModeBtn",
         canNext: () => tutorialAmmoMode() === "rubber"
       },
@@ -584,7 +602,7 @@
         key:"attack_tiger",
         title:"Use Rubber Rounds",
         text:"Tap Attack once. Your Rubber rounds slow and weaken the tiger without making it impossible to capture.",
-        hint:"Tap the highlighted Attack button.",
+        hint:"Tap the highlighted Fire button.",
         arrow:"atkBtn",
         canNext: () => window.TigerTutorial.attackedOnce === true
       },
@@ -615,7 +633,7 @@
         key:"weapon_switch",
         title:"Weapons + Ammo",
         text:"Your weapon choice should stay under your control. Different guns use different ammo families and ranges; stronger ammo should be used before weaker ammo when available.",
-        hint:"Tap the next-weapon arrow once. If the tiger is already resolved, you can continue.",
+        hint:"Tap Gear → More → Next Weapon. If the tiger is already resolved, you can continue.",
         arrow:"weaponBtn",
         canNext: () => {
           if(window.TigerTutorial.weaponSwitched === true || !!window.TigerTutorial.combatOutcome) return true;
@@ -666,8 +684,8 @@
       {
         key:"secondary_gear",
         title:"Use Your Field Gear",
-        text:"The secondary item chosen before a mission appears as a real button with limited uses and a cooldown. This training gives you a Signal Flare, which reveals tigers, civilians, and extraction routes.",
-        hint:"Tap the Signal Flare button once.",
+        text:"Your rescue tool has a limited number of uses. In training, it is a Signal Flare. It shows tigers, civilians, and extraction routes.",
+        hint:"Tap Gear → More → Rescue Tool.",
         arrow:"secondaryBtn",
         canNext: () => window.TigerTutorial.secondaryUsed === true
       },
@@ -675,7 +693,7 @@
         key:"shield",
         title:"Shield, Armor + Cooldowns",
         text:`Shield protects you and nearby civilians for ${shieldDurationSec} seconds. Shields and traps use anti-spam cooldowns that grow by 5 seconds each repeated use, starting around ${shieldCooldownSec} seconds.`,
-        hint:"Tap Shield once.",
+        hint:"Tap Gear → More → Shield.",
         arrow:"shieldBtn",
         canNext: () => {
           if(window.TigerTutorial.shieldUsed === true || Number(getS()?.shieldUntil || 0) > Date.now()) return true;
@@ -686,7 +704,7 @@
         key:"squad_command",
         title:"Squad Commands",
         text:"Owned specialists can follow Auto, Attack Target, Rescue, Regroup, and Hold. They should not appear unless owned, and downed specialists must be revived before returning.",
-        hint:"Open the squad command wheel/menu and choose a command.",
+        hint:"Tap Gear → More → Squad Orders, then choose an order.",
         arrow:"squadCmdBtn",
         canNext: () => window.TigerTutorial.squadCommandUsed === true || stepElapsedMs() > 2500 && !tutorialTarget("squadCmdBtn")
       },
@@ -791,7 +809,7 @@
     const kind=window.TigerTutorial?.practiceKind;
     const keys={movement:['intro','move','controls_layout','sprint','done'],rescue:['intro','move','escort','evac_routes','done'],combat:['intro','scan_line','lock_target','engage_tiger','combat_buttons','rubber_ammo','attack_tiger','weaken_tiger','capture_window','weapon_switch','ammo_warnings','resolve_tiger','done'],capture:['intro','scan_line','lock_target','engage_tiger','combat_buttons','rubber_ammo','attack_tiger','weaken_tiger','capture_window','weapon_switch','ammo_warnings','resolve_tiger','done']}[kind];
     if(!keys)return steps;
-    return steps.filter(step=>keys.includes(step.key)).map(step=>step.key==='controls_layout'?{...step,text:'Open Controls to resize the joystick, spread buttons apart, lower opacity and drag controls into a comfortable position. Field and Combat layouts are separate. Save applies changes; Cancel keeps your layout.'}:step.key==='intro'?{...step,title:kind==='movement'?'Movement & controls practice':kind==='rescue'?'Rescue practice':'Rubber & capture practice',text:'This is a separate training loadout. Practice uses no real supplies, awards no mission rewards and restores your original game when you leave.',hint:'Tap Next to begin. End Practice returns to HQ at any time.'}:step.key==='done'?{...step,title:'Practice complete',text:'You practiced with the real game controls. Your original supplies and progress will be restored.',hint:'Tap Finish to return to HQ.'}:step);
+    return steps.filter(step=>keys.includes(step.key)).map(step=>step.key==='controls_layout'?{...step,text:'Tap Gear to find Heal and Armor. Tap Open Controls if you want to move the buttons or change their size. Portrait and Landscape settings are saved separately.'}:step.key==='intro'?{...step,title:kind==='movement'?'Movement & controls practice':kind==='rescue'?'Rescue practice':'Rubber & capture practice',text:'This is a separate training loadout. Practice uses no real supplies, awards no mission rewards and restores your original game when you leave.',hint:'Tap Next to begin. End Practice returns to HQ at any time.'}:step.key==='done'?{...step,title:'Practice complete',text:'You practiced with the real game controls. Your original supplies and progress will be restored.',hint:'Tap Finish to return to HQ.'}:step);
   }
 
   window.TigerTutorial = {

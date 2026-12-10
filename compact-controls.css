@@ -1,0 +1,43 @@
+.compactTouch #mapTouchCluster,.compactTouch #combatTouchCluster,.compactTouch #touchCacheBtn,.compactTouch #touchSquadWheelBtn,body.customCoopControls .squadControls.compactTouch .squadActions{display:none!important}
+.compactTouchLayer{position:absolute;inset:0;pointer-events:none;z-index:14}
+.compactTouchLayer[hidden]{display:none}
+.compactOffBattlefield .compactTouchLayer,.compactOffBattlefield .squadJoystick{visibility:hidden}
+.compactTouchButton{position:absolute;box-sizing:border-box;pointer-events:auto;touch-action:none;user-select:none;margin:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:44px;min-height:44px;padding:2px;border-radius:13px;border:1.5px solid #c5e5ec9c;background:rgba(9,25,39,var(--compact-opacity,.4));color:#fff;line-height:1.05;font:800 11px/1.06 system-ui;text-shadow:0 1px 2px #000,0 1px 3px #000;box-shadow:none;transform:none}
+.compactTouchButton[data-compact-slot="fire"]{border-color:#ffd4a6c0}
+.compactTouchButton[data-compact-slot="dodge"]{border-color:#fff0a5b0}
+.compactTouchButton:active{background:#143a52df}
+.compactTouchButton:focus-visible,.compactMore button:focus-visible{outline:2px solid #ffe692;outline-offset:2px}
+.compactTouchButton:disabled{color:#e1eaf4;border-color:#dccdd464;opacity:.65}
+.compactTouchButton .compactIcon{font:700 18px/1 system-ui}
+.compactTouchButton small{font:700 9px/1 system-ui}
+body:has(.touchOverlay.compactTouch):not(.compactMenuOpen) #mobileMenuToggle{display:none!important}
+@media (max-width:760px), (orientation:landscape) and (max-height:550px){
+  body:has(.touchOverlay.compactTouch):not(.compactMenuOpen) .nav{visibility:hidden;pointer-events:none}
+  body.compactMenuOpen .touchOverlay.compactTouch .compactTouchLayer{visibility:hidden}
+}
+body:has(.touchOverlay.compactTouch) .actionStrip .actionButtons,
+body:has(.touchOverlay.compactTouch) .actionStrip #combatButtons,
+body:has(.touchOverlay.compactTouch) .actionStrip #escortTakeoverBtn{display:none!important}
+body.soloBattleDocked .touchOverlay.compactTouch,body.battleControlsDocked .squadControls.compactTouch:not(.resultOpen){position:relative!important;display:block!important;width:100%!important;height:190px!important;min-height:190px!important;box-sizing:border-box;isolation:isolate}
+body.soloBattleDocked .touchOverlay.compactTouch .touchStickShell,body.battleControlsDocked .squadControls.compactTouch .squadJoystick{position:absolute!important}
+.compactTouch .touchStickShell,.compactTouch .squadJoystick{opacity:var(--compact-opacity,.4)!important}
+.compactMore{box-sizing:border-box;width:min(420px,calc(100vw - 24px));max-height:min(550px,calc(100dvh - 24px));padding:14px;background:#102333;color:#f6faff;border:1px solid #85b7c5;border-radius:14px;overflow:auto}
+.compactMore::backdrop{background:#06101bc9}
+.compactMore h2{margin:0 0 10px;font:800 19px system-ui}
+.compactMoreList{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.compactMore h3{grid-column:1/-1;margin:8px 0 0;font:800 14px system-ui;color:#a8e3ea}
+.compactMore button{min-width:0;min-height:48px;margin:0;padding:6px;touch-action:manipulation;border:1px solid #6a99ab;border-radius:9px;background:#1b3e50;color:#fff;font:750 14px/1.15 system-ui;box-shadow:none;transform:none}
+.compactMore button:disabled{opacity:.65}
+.compactMore button span+span{margin-left:6px}
+.compactMore .compactBack{position:sticky;top:0;z-index:1;background:#244859;width:100%}
+@media (orientation:landscape) and (max-height:550px){
+  #tutorialOverlay{background:rgba(0,0,0,.1)}
+  #tutorialCard #tutorialTop{padding:5px 8px}
+  #tutorialCard #tutorialBody{padding:5px 8px}
+  #tutorialCard #tutorialBtns{padding:5px 8px}
+  #tutorialCard #tutorialTitle{font-size:14px}
+  #tutorialCard #tutorialStep{font-size:11px;margin-top:1px}
+  #tutorialCard #tutorialText,#tutorialCard #tutorialHint{font-size:12px}
+  #tutorialCard #tutorialHint{margin-top:4px}
+  #tutorialCard button{min-height:44px;padding:4px 7px}
+}

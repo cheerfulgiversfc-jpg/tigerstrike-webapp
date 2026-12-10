@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5320";
+const TS_BUILD = "5321";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -22139,6 +22139,7 @@ function toggleMobileMenu(force){
   const next = (typeof force === "boolean")
     ? !!force
     : !body.classList.contains("mobileMenuHidden");
+  if(document.querySelector('.touchOverlay.compactTouch'))body.classList.toggle('compactMenuOpen',!next);
   __mobileMenuHiddenPref = next;
   applyMobileMenuState(next);
   try{ localStorage.setItem(MOBILE_MENU_PREF_KEY, next ? "1" : "0"); }catch(e){}
@@ -43464,6 +43465,7 @@ function gameOverChoice(msg){
 
 // ===================== INPUT =====================
 cv.addEventListener("pointerdown",(e)=>{
+  if(window.TigerCompactControls?.dismiss(document.querySelector('.touchOverlay'))){e.preventDefault();return;}
   if(e.pointerType==="mouse" && e.button!==0) return;
   e.preventDefault();
   if(isSquadCommandWheelOpen()){
@@ -49444,6 +49446,50 @@ function updateCaptureReadyCue(t, ready){
 
 let __touchLayoutQueued=false;
 function requestTouchLayoutApply(){if(__touchLayoutQueued)return;__touchLayoutQueued=true;requestAnimationFrame(()=>{__touchLayoutQueued=false;window.TigerTouchLayout?.applySolo();});}
+function syncCompactSoloControls(){
+  const ui=window.TigerCompactControls,host=ui&&document.querySelector?.('.touchOverlay');
+  if(!host)return;
+  const enabled=window.TigerTouchLayout?.simple?.()&&!baseHqActive()&&!controllerOwnsUi()&&!S.gameOver&&!S.missionEnded;
+  if(!enabled){ui.mount(host,null);document.body.classList.remove('compactMenuOpen');return;}
+  const combat=S.inBattle||!!lockedRival();
+  const action=ui.action,button=ui.buttonAction;
+  const scanAction=button('touchScanBtn','Scan','🛰️',{key:'scan',disabled:S.paused});
+  const cache=document.getElementById('touchCacheBtn');
+  const interact=button('touchCacheBtn',cache?.querySelector('.touchBtnLabel')?.textContent||'Open Cache','◆');
+  const target=activeTiger()||lockedTiger();
+  const ready=target&&tigerInCaptureHpWindow(target)&&!target.lethalWounded&&bestCaptureTranqWeaponId(target);
+  const capture=S.mode!=='Survival'&&button(combat?'touchCaptureBtn':'touchFieldCaptureBtn','Capture','💉',{key:'capture',detail:ready?'Ready':''});
+  const takeover=button('escortTakeoverBtn','Take Over','🛟');
+  const context=!combat&&!interact?.disabled&&interact||!combat&&!takeover?.disabled&&takeover||
+    (combat||ready&&dist(S.me.x,S.me.y,target.x,target.y)<=equippedWeaponRange())&&capture||scanAction;
+  const fieldTool=button(combat?'touchCombatSecondaryBtn':'touchSecondaryBtn','Rescue Tool','🎒',{key:'tool'});
+  const sprintAction=button('touchSprintBtn','Sprint','⚡',{key:'sprint',disabled:combat||S.paused});
+  const weapon=getWeapon(preferredAttackWeaponId())||equippedWeapon(),mode=ammoModeDisplay(selectedAmmoModeForWeapon(weapon));
+  ui.mount(host,{
+    enabled,run:S._missionRunId,gearDisabled:S.paused,
+    fire:button(combat?'touchAttackBtn':'touchFieldAttackBtn','Fire','🔫',{key:'fire',detail:mode}),
+    dodge:button(combat?'touchRollBtn':'touchFieldRollBtn','Dodge','↷',{key:'dodge'}),
+    context,
+    heal:button(combat?'touchCombatMedkitBtn':'touchMedkitBtn','Heal','♥',{key:'heal',detail:`${totalMedkits()} left`}),
+    armor:button(combat?'touchCombatArmorBtn':'touchFieldArmorBtn','Armor','🛡',{key:'armor',detail:`${totalArmorPlates()} left`}),
+    menu:action('menu','Menu','☰',()=>toggleMobileMenu(false)),
+    more:[
+      {label:'Weapons',items:[
+        button(combat?'touchAmmoModeBtn':'touchFieldAmmoBtn','Switch Ammo',mode==='Rubber'?'🟡':'🔴',{key:'ammo',detail:mode}),
+        action('weapons','Choose Weapon','🔫',openQuickWeaponPicker),
+        combat&&button('touchPrevWeaponBtn','Previous Weapon','‹'),
+        action('next-weapon','Next Weapon','›',()=>cycleWeapon(1)),
+        combat&&action('retreat','Retreat','↩',()=>endBattle('RETREAT'))
+      ]},
+      {label:'Field tools',items:[scanAction,sprintAction,capture,fieldTool,interact,
+        button('touchShieldBtn','Shield','🛡',{key:'shield'}),
+        button('touchRepairBtn','Repair Gear','🧰',{key:'repair'}),
+        button('touchTrapBtn','Place Trap','▧',{key:'trap'})
+      ]},
+      {label:'Team',items:[takeover,!combat&&action('commands','Squad Orders','🪖',()=>toggleSquadCommandWheel())]}
+    ]
+  });
+}
 function renderCombatControls(){
   requestTouchLayoutApply();
   document.body?.classList.toggle('soloBattleDocked',window.TigerBattlefieldAwareness?.layout()==='docked'&&!baseHqActive()&&!window.TigerTutorial?.isRunning&&!controllerOwnsUi());
@@ -49475,6 +49521,7 @@ function renderCombatControls(){
   if(touchFieldRollBtn) touchFieldRollBtn.style.display = (hideTouchUi || inCombat || hqActive) ? "none" : "flex";
   if(hqActive){
     closeSquadCommandWheel();
+    syncCompactSoloControls();
     return;
   }
   if(hideTouchUi || inCombat || S.paused || S.gameOver || S.missionEnded){
@@ -49605,6 +49652,7 @@ function renderCombatControls(){
   if(medDesktop) medDesktop.innerText = `❤️ Medkit (${medCount})`;
   if(armorDesktop) armorDesktop.innerText = `🛡️ Armor (${armorPlateCountAll})`;
   syncSquadCommandWheelUi();
+  syncCompactSoloControls();
   renderAbilityCooldownUi();
   if(controllerOwnsUi() || anyGamepadOverlayVisible()) syncGamepadFocus();
 }
@@ -53287,6 +53335,7 @@ function renderHUD(){
       takeoverBtn.disabled = !showTakeover;
       if(!showTakeover) takeoverBtn.innerText = "Take Over Escort";
     }
+    syncCompactSoloControls();
 
     const desktopPointer = !!window.matchMedia?.("(pointer:fine)")?.matches;
     document.getElementById("statusLine").innerText =
