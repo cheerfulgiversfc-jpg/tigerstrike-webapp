@@ -5,7 +5,7 @@
 })(typeof globalThis!=="undefined"?globalThis:this,function(waterTerrain,chapterMaps,encounters,routes,fields,vehicleArt){
   "use strict";
 
-  const VERSION="18.16";
+  const VERSION="18.17";
   const TAU=Math.PI*2;
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,Number(value)||0));
   // World-space projection from light above and to the left.
@@ -617,6 +617,35 @@
     ctx.restore();
   }
 
+  const tigerSteering=new WeakMap(),tigerTurns=new WeakMap();
+  const turnDelta=(target,from)=>Math.atan2(Math.sin(target-from),Math.cos(target-from));
+
+  function noteTigerSteering(tiger,heading){
+    tigerSteering.set(tiger,heading);
+  }
+
+  function sampleTigerTurn(previous,{x,y,heading,lookHeading,facing=1,enabled=true},at){
+    const direction=Number.isFinite(heading)?heading:facing<0?Math.PI:0;
+    if(!previous||!enabled||!previous.enabled||at<=previous.at||at-previous.at>250||Math.hypot(x-previous.x,y-previous.y)>80){
+      return {x,y,at,enabled,bodyAngle:direction,headAngle:direction,load:0,active:false,facing};
+    }
+    const dt=at-previous.at;
+    const bodyAngle=previous.bodyAngle+turnDelta(direction,previous.bodyAngle)*(1-Math.exp(-dt/82));
+    const headGoal=bodyAngle+clamp(turnDelta(Number.isFinite(lookHeading)?lookHeading:direction,bodyAngle),-1.12,1.12);
+    const headAngle=previous.headAngle+turnDelta(headGoal,previous.headAngle)*(1-Math.exp(-dt/28));
+    const lead=turnDelta(headAngle,bodyAngle);
+    const desiredLoad=clamp((Math.max(Math.abs(lead),Math.abs(turnDelta(direction,bodyAngle)))-.10)/.85,0,1);
+    const load=previous.load+(desiredLoad-previous.load)*(1-Math.exp(-dt/(desiredLoad>previous.load?36:95)));
+    const profile=Math.cos(bodyAngle);
+    return {x,y,at,enabled,bodyAngle,headAngle,load,active:true,facing:Math.abs(profile)<.075?previous.facing:Math.sign(profile)};
+  }
+
+  function trackTigerTurn(tiger,point,at){
+    const next=sampleTigerTurn(tigerTurns.get(tiger),{...point,lookHeading:tigerSteering.get(tiger)},at);
+    tigerTurns.set(tiger,next);
+    return next;
+  }
+
   // Derive presentation from real state only; never alter damage, capture or AI.
   function tigerVisualState(entity={},options={}){
     const now=Number(options.now??Date.now()),hp=Number(entity.hp),max=Number(entity.hpMax);
@@ -647,11 +676,17 @@
     return {asleep,dead,tagged,slowed,injured,lethal,warning:!!warning,pouncing:!!pouncing,pounceProgress,coil,aggressive,striking,strikeKind,cue,label:labels.join(" • ")};
   }
   function drawTiger(ctx,entity={},options={}){
-    if(options.swimming&&!entity.captured&&!entity.carcass&&Number(entity.hp)>0)return drawSwimming(ctx,entity,options,drawTiger,true);
+    if(options.swimming&&!entity.captured&&!entity.carcass&&Number(entity.hp)>0)return drawSwimming(ctx,entity,{...options,turn:null},drawTiger,true);
     const now=Number(options.now??Date.now()),state=tigerVisualState(entity,{...options,now});
     const x=Number(entity.x)||0,y=Number(entity.y)||0,boss=!!entity.boss;
     const scale=clamp(options.scale??(boss?1.28:entity.type==="Armored"?1.08:.98),.2,4);
-    const facing=Number(options.facing)<0?-1:1,phase=Number(options.phase)||0;
+    const turn=options.turn?.active&&!state.asleep&&!state.dead&&!state.warning&&!state.pouncing&&!state.striking
+      &&!options.roaring&&now>=Number(entity.holdUntil||0)&&now>=Number(entity.staggerUntil||0)?options.turn:null;
+    const facing=Number(turn?.facing??options.facing)<0?-1:1,phase=Number(options.phase)||0;
+    const bodyWidth=turn ? .72+.28*Math.abs(Math.cos(turn.bodyAngle)) : 1;
+    const headProfile=turn?Math.cos(turn.headAngle)*facing:1;
+    const headDepth=turn?Math.sin(turn.headAngle):0;
+    const weight=turn?.load||0;
     const blend=clamp(options.blend??(options.walking?1:0),0,1);
     const moving=!!options.walking&&blend>.03&&!state.asleep&&!state.dead&&!state.warning;
     const running=moving&&(options.running||options.gait==="run"||options.gait==="sprint");
@@ -678,11 +713,11 @@
     const box=(x,y,w,h,color,r=2)=>{ctx.fillStyle=color;rounded(ctx,x,y,w,h,r);ctx.fill();};
     if(!options.noGround&&moving&&!state.pouncing)pressGrass(ctx,x,y+legBase*scale,blend,options.moveX??facing,options.moveY??0);
     if(!options.noGround)drawGroundShadow(ctx,x,y,32-leap*3,scale,leap);
-    ctx.save();ctx.translate(x,y);ctx.scale(facing*scale,scale);
+    ctx.save();ctx.translate(x,y);ctx.scale(facing*scale*bodyWidth,scale);
     ctx.translate(-state.coil*4,crouch-bob-leap*14*motion+(rest?13:0));
     if(reaction>0||leap>0){ctx.rotate(-reaction*.10-leap*.12*motion);ctx.translate(-reaction*2,reaction*2);}
     // Tail, body and chest silhouette: a flexible spine, not a sliding oval.
-    const tailWave=(moving?Math.sin(phase-.7)*(running?7:3):0)+(rest?0:posture.tail);
+    const tailWave=(moving?Math.sin(phase-.7)*(running?7:3):0)+(rest?0:posture.tail)-weight*headDepth*2;
     line(ctx,dark,6,[[-29,-3],[-45,-8+tailWave],[-57,-17+tailWave*.5],[-62,-15+tailWave*.4]]);
     line(ctx,coat,4.5,[[-29,-4],[-45,-9+tailWave],[-57,-18+tailWave*.5],[-62,-16+tailWave*.4]]);
     for(let i=0;i<4;i++)line(ctx,stripe,2,[[-42-i*5,-7-i*2+tailWave*.7],[-44-i*5,-11-i*2+tailWave*.7]]);
@@ -696,11 +731,14 @@
       const lift=state.pouncing?leap*(lx<0?5:9):(moving?step.lift*blend:0);
       const knee=lx+swing*.4+(front?2:-3),foot=lx+swing;
       const fy=legBase-lift-crouch+bob;
-      if(!options.noGround&&!rest&&!state.pouncing)drawFootContact(ctx,foot,legBase-crouch+bob+1,step,moving?blend:0,front?4.5:3.5,x+foot*facing*scale,y+(legBase+1)*scale);
-      line(ctx,dark,7,[[lx,7],[knee,16],[foot,fy]]);
-      line(ctx,front?coat:dark,5,[[lx,7],[knee,16],[foot,fy-1]]);
-      if(front)ellipse(ctx,lx-1,8,4.5,lx<0?8:6,coat,lx<0?-.25:.1);
-      line(ctx,stripe,2,[[knee-2,14],[knee+2,17]]);
+      // The chest shifts over a supporting foreleg while its paw stays on the gait path.
+      const brace=lx>0?weight*step.contact*(front?1+headDepth*.28:1-headDepth*.28):0;
+      const upper=[lx+brace*2,7+brace*3],joint=[knee+brace*2,16+brace];
+      if(!options.noGround&&!rest&&!state.pouncing)drawFootContact(ctx,foot,legBase-crouch+bob+1,step,moving?blend:0,front?4.5:3.5,x+foot*facing*scale*bodyWidth,y+(legBase+1)*scale);
+      line(ctx,dark,7,[upper,joint,[foot,fy]]);
+      line(ctx,front?coat:dark,5,[upper,joint,[foot,fy-1]]);
+      if(front)ellipse(ctx,upper[0]-1,upper[1]+1,4.5,lx<0?8:6,coat,lx<0?-.25:.1);
+      line(ctx,stripe,2,[[joint[0]-2,joint[1]-2],[joint[0]+2,joint[1]+1]]);
       ellipse(ctx,foot+2,fy+1,5.5,2.8,cream);
       for(let n=0;n<2;n++)line(ctx,"#bda98d",.6,[[foot+n*2,fy],[foot+1+n*2,fy+2]]);
     }
@@ -712,7 +750,7 @@
     body.addColorStop(0,dark);body.addColorStop(.26,coat);body.addColorStop(.60,coat);body.addColorStop(.83,dark);body.addColorStop(1,cream);
     ctx.fillStyle=body;ctx.beginPath();ctx.moveTo(-36,0);ctx.bezierCurveTo(-35,-18,-21,-20,-9,-17);ctx.bezierCurveTo(2,-18,13,-22,24,-14);ctx.quadraticCurveTo(34,-2,23,15);ctx.bezierCurveTo(12,18,7,13,-5,14);ctx.bezierCurveTo(-22,20,-36,17,-36,0);ctx.closePath();ctx.fill();
     ellipse(ctx,-24,2,12,14,body,-.16);
-    ellipse(ctx,17,-3,17,20,coat,.14);ellipse(ctx,0,11,24,5.5,cream);
+    ellipse(ctx,17+weight*1.8,-3+weight*2.6,17,20-weight*.65,coat,.14+weight*.065);ellipse(ctx,0,11,24,5.5,cream);
     // Tapered stripes and short fur marks stay clipped inside the coat silhouette.
     ctx.save();ctx.beginPath();ctx.ellipse(-5,-1,33,18,-.04,0,TAU);ctx.clip();
     for(let i=0;i<7;i++){
@@ -738,8 +776,9 @@
     ctx.restore();
     leg(-26,2,true);leg(21,3,true);
     // Head, muzzle, ears, eyes and whiskers.
-    const headY=-11+(rest?7:state.injured?Math.max(3,posture.head):posture.head),headX=30+(state.pouncing?4:0);
-    ctx.save();ctx.translate(headX,headY);ctx.scale(.86,1);
+    const headY=-11+(rest?7:state.injured?Math.max(3,posture.head):posture.head)+weight+headDepth*4;
+    const headX=30+(state.pouncing?4:0)-weight*2-(1-Math.abs(headProfile))*8;
+    ctx.save();ctx.translate(headX,headY);ctx.scale(.86*(.69+.31*Math.abs(headProfile))*(headProfile<0?-1:1),1);
     const earTilt=rest?0:posture.ears;
     ellipse(ctx,-7,-11,4.6,5.3,stripe,earTilt);ellipse(ctx,5,-12,4.3,5,stripe,-earTilt);
     ellipse(ctx,-7,-11,2.8,3.4,coat,earTilt);ellipse(ctx,5,-12,2.5,3.2,coat,-earTilt);
@@ -754,6 +793,12 @@
       line(ctx,cream,1.3,[[.5,-4],[4,-5],[7.5,-3.7]]);
       ellipse(ctx,4.5,-2.5,2.1,1.35,state.aggressive?'#d5a369':'#b1aa6b');ellipse(ctx,4.8,-2.5,.55,1.3,stripe);ellipse(ctx,5,-3,.3,.3,'#ede8d2');
       line(ctx,stripe,1,[[1,-3.2],[4.5,-4],[7,-2.7]]);
+    }
+    if(turn&&headDepth>.56&&!state.tagged){
+      ctx.save();ctx.globalAlpha=clamp((headDepth-.56)/.34,0,.85);
+      line(ctx,cream,1.15,[[-8,-4],[-5,-5],[-2,-4]]);
+      ellipse(ctx,-5,-3.3,1.6,.95,'#b1aa6b');ellipse(ctx,-4.9,-3.3,.45,.86,stripe);
+      ctx.restore();
     }
     // A broad leather nose, divided muzzle, restrained whiskers and visible canines.
     ctx.fillStyle='#463b36';ctx.beginPath();ctx.moveTo(16,2);ctx.quadraticCurveTo(19,.3,21,3);ctx.lineTo(18.5,5.3);ctx.closePath();ctx.fill();line(ctx,'#aa8277',.65,[[16.8,2],[19.4,2.1]]);
@@ -1851,5 +1896,5 @@
     ctx.restore();
   }
 
-  return Object.freeze({VERSION,beginTerrainReactions,endTerrainReactions,contactStep,drawGroundShadow,drawMountainRock,drawRescueDevice,drawCaptureCageFinish,drawCommanderBanner,drawWildlifeRifle,drawMedDrone,drawSoldierPortrait,drawVehicle,drawVehicleShadow,truckExitLane,drawBoardingTransport,drawRescueBoatScene,drawCaptureCage,sceneryOpacity,routeBlockers,drawCollisionBoundary,drawObjectiveBeacon,storyFamilyForLevel,drawGroundTexture,drawTerrainPath,drawMapTree,drawMapHouse,drawMapWaterSurface,drawMapWater,drawWaterBridges,drawRainPuddles,drawMapLighting,stormWeather,drawStormRain,drawNightRescueGround,nightRoadsideTruck,drawRoadsideLights,territorySites,drawTerritoryClues,drawStoryMapFoundation,drawSoldier,drawCivilian,drawShelterArrival,tigerVisualState,drawTiger,drawBattlefieldFinish});
+  return Object.freeze({VERSION,beginTerrainReactions,endTerrainReactions,contactStep,drawGroundShadow,drawMountainRock,drawRescueDevice,drawCaptureCageFinish,drawCommanderBanner,drawWildlifeRifle,drawMedDrone,drawSoldierPortrait,drawVehicle,drawVehicleShadow,truckExitLane,drawBoardingTransport,drawRescueBoatScene,drawCaptureCage,sceneryOpacity,routeBlockers,drawCollisionBoundary,drawObjectiveBeacon,storyFamilyForLevel,drawGroundTexture,drawTerrainPath,drawMapTree,drawMapHouse,drawMapWaterSurface,drawMapWater,drawWaterBridges,drawRainPuddles,drawMapLighting,stormWeather,drawStormRain,drawNightRescueGround,nightRoadsideTruck,drawRoadsideLights,territorySites,drawTerritoryClues,drawStoryMapFoundation,drawSoldier,drawCivilian,drawShelterArrival,noteTigerSteering,sampleTigerTurn,trackTigerTurn,tigerVisualState,drawTiger,drawBattlefieldFinish});
 });

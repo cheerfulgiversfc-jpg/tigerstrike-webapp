@@ -49,6 +49,51 @@ test('idle and captured tigers never tread in place; running and pouncing have d
   assert.notDeepEqual(draw(base,{walking:true,phase:.7}),draw(base,{walking:true,running:true,phase:.7}));
   assert.notDeepEqual(draw(base,{}),draw(base,{pouncing:true}));
 });
+test('a tiger looks into an upcoming turn and loads its forelegs before its body changes direction',()=>{
+  const first={x:120,y:150,heading:0,facing:1};
+  const straight=renderer.sampleTigerTurn(null,first,1000);
+  assert.equal(renderer.sampleTigerTurn(straight,{...first,x:126},1040).load,0);
+  const look=renderer.sampleTigerTurn(straight,{...first,x:126,lookHeading:1},1040);
+  assert.equal(look.bodyAngle,0);
+  assert(look.headAngle>.7&&look.load>.3);
+  const draw=turn=>{const c=canvas();renderer.drawTiger(c.ctx,base,{now:1040,turn,walking:true,phase:.4});return c.calls;};
+  const ready=draw(look),unloaded=draw({...look,load:0});
+  assert.notDeepEqual(ready,unloaded);
+  assert.deepEqual(ready.filter(row=>row[0]==='ellipse'&&row[3]===5.5&&row[4]===2.8),
+    unloaded.filter(row=>row[0]==='ellipse'&&row[3]===5.5&&row[4]===2.8),'the brace does not slide the paws');
+  const followed=renderer.sampleTigerTurn(look,{...first,x:130,y:157,heading:1,lookHeading:1},1120);
+  assert(followed.bodyAngle>look.bodyAngle&&followed.bodyAngle<followed.headAngle);
+  const settled=renderer.sampleTigerTurn(followed,{...first,x:132,y:162,heading:1,lookHeading:1},1335);
+  assert(settled.load<followed.load&&settled.load<.12);
+});
+test('turns take the short arc and reset on a freeze, a long frame gap or a position correction',()=>{
+  const point={x:120,y:150,heading:Math.PI-.06,facing:-1};
+  const left=renderer.sampleTigerTurn(null,point,1000);
+  const right={...point,x:118,heading:-Math.PI+.08};
+  const turned=renderer.sampleTigerTurn(left,right,1040);
+  assert(Math.abs(turned.bodyAngle-left.bodyAngle)<.1);
+  assert.equal(turned.facing,-1);
+  assert.equal(renderer.sampleTigerTurn(turned,{...right,enabled:false},1080).active,false);
+  assert.equal(renderer.sampleTigerTurn(turned,{...right,x:400},1080).load,0);
+  assert.equal(renderer.sampleTigerTurn(turned,right,1400).active,false);
+});
+test('steering pose leaves attack warnings, swimming and resting poses intact',()=>{
+  const turn={active:true,load:1,bodyAngle:1,headAngle:1.8,facing:-1};
+  const options=[
+    [base,{now:1500,attack:{kind:'claw',startedAt:1000,resolveAt:1600}}],
+    [base,{now:1700,attack:{kind:'bite',startedAt:1000,resolveAt:1600}}],
+    [base,{now:1700,attack:{kind:'pounce',startedAt:1000,resolveAt:1600}}],
+    [base,{now:1500,swimming:true}],
+    [{...base,captured:true},{now:1500}],
+    [{...base,hp:0},{now:1500}],
+  ];
+  for(const [tiger,opts] of options){
+    const regular=canvas(),turning=canvas();
+    renderer.drawTiger(regular.ctx,tiger,{walking:true,...opts});
+    renderer.drawTiger(turning.ctx,tiger,{walking:true,turn,...opts});
+    assert.deepEqual(regular.calls,turning.calls);
+  }
+});
 test('every visual state preserves simulation, balances canvas transforms and remains finite',()=>{
   for(const entity of [base,{...base,hp:10},{...base,tranqTagged:true},{...base,rubberSlowed:true},{...base,captured:true,hp:0},{...base,awarenessState:'blood_frenzy'},{...base,type:'Armored',boss:true}])for(const facing of [-1,1]){
     const before=JSON.stringify(entity),c=canvas();renderer.drawTiger(c.ctx,entity,{walking:true,phase:1.3,facing,now:10000});

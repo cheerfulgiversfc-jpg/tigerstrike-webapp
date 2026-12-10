@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5325";
+const TS_BUILD = "5326";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -47431,6 +47431,7 @@ function roamTigers(){
     }
 
     const desiredHeading = chase ? Math.atan2(uy, ux) : t.wanderAngle;
+    globalThis.TigerStrikeBattlefieldRenderer?.noteTigerSteering(t,desiredHeading);
     const burstTurnBoost = now < (t.burstUntil||0) ? 0.03 : 0;
     const maxTurn = (chase ? motion.turnRateChase : motion.turnRateWalk) + burstTurnBoost;
     t.heading += clamp(normalizeAngle(desiredHeading - t.heading), -maxTurn, maxTurn);
@@ -61844,9 +61845,15 @@ function drawSharedMissionTiger(t,x,y,scale,colors,behavior={},now=Date.now()){
   const speed=Math.hypot(Number(t.vx)||0,Number(t.vy)||0);
   const focused=typeof S==='object'&&S.inBattle&&S.activeTigerId===t.id;
   const facing=focused?(S.me.x>=x?1:-1):Number.isFinite(t.drawDir)?(t.drawDir<0?-1:1):(Math.cos(t.heading||0)<0?-1:1);
-  const gait=globalThis.TigerSoldierMotion?.track(t,{x,y,face:facing<0?Math.PI:0,strideDistance:110},performance.now());
+  const frameAt=typeof performance==='object'?performance.now():now;
+  const gait=globalThis.TigerSoldierMotion?.track(t,{x,y,face:facing<0?Math.PI:0,strideDistance:110},frameAt);
+  const swimming=typeof fieldSwimmingAt==='function'&&fieldSwimmingAt(x,y);
+  const turn=globalThis.TigerStrikeBattlefieldRenderer.trackTigerTurn?.(t,{
+    x,y,facing,heading:t.heading,enabled:speed>.15&&!focused&&!swimming&&!behavior.pounce&&!behavior.roaring&&
+      !t._battleAttack&&now>=Number(t._lastBattleAttack?.resolveAt||0)+420&&now>=Number(t._fieldPounceResolveAt||0)
+  },frameAt);
   return globalThis.TigerStrikeBattlefieldRenderer.drawTiger(ctx,{...t,x,y,boss:isBossTiger(t)},{
-    facing,scale,palette:colors,now,blend:gait?.blend,moveX:gait?.moveX,moveY:gait?.moveY,walking:gait?gait.blend>.04:speed>.15,swimming:typeof fieldSwimmingAt==='function'&&fieldSwimmingAt(x,y),
+    facing,scale,palette:colors,now,blend:gait?.blend,moveX:gait?.moveX,moveY:gait?.moveY,walking:gait?gait.blend>.04:speed>.15,swimming,turn,
     running:speed>2.1,gait:t.gaitState,phase:gait?.phase??(Number(t.step)||0)*2.18,
     pouncing:!!behavior.pounce,crouching:!!behavior.crouch,roaring:!!behavior.roaring,
     attack:t._battleAttack||t._lastBattleAttack,

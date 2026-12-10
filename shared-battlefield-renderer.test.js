@@ -9,9 +9,9 @@ const css=fs.readFileSync("squad-coop.css","utf8");
 const html=fs.readFileSync("index.html","utf8");
 
 test("V11.4 keeps one reusable premium battlefield renderer",()=>{
-  assert.equal(renderer.VERSION,"18.16");
+  assert.equal(renderer.VERSION,"18.17");
   for(const name of ["drawSoldier","drawCivilian","drawTiger","drawBattlefieldFinish"])assert.equal(typeof renderer[name],"function");
-  assert(html.includes('shared-battlefield-renderer.js?v=5325-expressive-civilians'));
+  assert(html.includes('shared-battlefield-renderer.js?v=5326-natural-tiger-turns'));
   assert(html.indexOf("shared-battlefield-renderer.js")<html.indexOf("squad-coop.js"));
   assert(coop.includes("TigerStrikeBattlefieldRenderer?.drawSoldier"));
   assert(coop.includes("TigerStrikeBattlefieldRenderer?.drawCivilian"));

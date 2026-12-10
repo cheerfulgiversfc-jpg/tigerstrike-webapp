@@ -65,6 +65,6 @@ test('real Solo scene and physics use the same single river, painted before deco
   const fast=game.slice(game.indexOf('function drawMapSceneMobileFast('),game.indexOf('function drawDynamicObjectiveMarker('));assert(!fast.includes('drawMapWater?.(ctx,water,'));
 });
 test('both clients use the same depth check for soldier and tiger swimming, and water loads before consumers',()=>{
-  assert(game.includes("fieldSwimmingAt(x,y)"));assert(coop.includes('swimming:coopSwimmingAt(tiger.x,tiger.y)'));assert(coop.includes('swimming:coopSwimmingAt(draw.x,draw.y)'));
+  assert(game.includes("fieldSwimmingAt(x,y)"));assert(coop.includes('const swimming=coopSwimmingAt(drawX,drawY)'));assert(coop.includes('swimming:coopSwimmingAt(draw.x,draw.y)'));
   assert(html.indexOf('src="./water-terrain.js')<html.indexOf('src="./extraction-geometry.js'));assert(html.indexOf('src="./water-terrain.js')<html.indexOf('src="./shared-battlefield-renderer.js'));
 });

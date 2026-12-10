@@ -2804,8 +2804,7 @@ function normalizePlayer(raw, fallbackUser=null, slot=0){
   };
 }
 
-function tigerPosition(session, tiger, at=nowMs()){
-  const world = missionDefinition(session).world;
+function tigerPosition(session, tiger, at=nowMs(), world=missionDefinition(session).world){
   if(!session?.startedAt) return { x:tiger.baseX, y:tiger.baseY };
   const elapsed = Math.max(0, sessionClockNow(session, at) - session.startedAt) / 1000;
   if(session.encounterVersion===2)return tigerEncounters.patrol(tiger,elapsed,world,session.launchType!=='endless-survival');
@@ -2815,13 +2814,25 @@ function tigerPosition(session, tiger, at=nowMs()){
   };
 }
 
-function tigerSnapshots(session, players, at=nowMs()){
+// Use the existing patrol curve for a look ahead. Do not predict a change in AI.
+function patrolTurnHint(session,tiger,position,at,world){
+  const ahead=tigerPosition(session,tiger,at+140,world);
+  const beyond=tigerPosition(session,tiger,at+340,world);
+  const dx=ahead.x-position.x,dy=ahead.y-position.y;
+  const nextX=beyond.x-ahead.x,nextY=beyond.y-ahead.y;
+  if(Math.hypot(dx,dy)<.9||Math.hypot(nextX,nextY)<.9)return undefined;
+  return {heading:Math.atan2(dy,dx),lookHeading:Math.atan2(nextY,nextX)};
+}
+
+function tigerSnapshots(session, players, at=nowMs(), includeTurn=false){
   const survivalWave = session?.launchType === "endless-survival" ? clamp(Math.floor(Number(session.survivalWave || 1)), 1, 50) : 1;
   const survivalScale = 1 + (survivalWave - 1) * 0.22;
   const balance = tigerIntelligence.balanceFor({ playerCount:postCampaignSession(session) ? Math.max(1, players.length) : Math.max(2, players.length), mode:session?.launchType === "endless-survival" ? "Survival" : "Co-op", level:session?.storyMissionLevel || session?.postCampaignOperation?.missionLevel || 1 });
   const killSites = players.flatMap((player)=>Object.values(player?.killSites || {})).filter(Boolean);
   const persistentBloodScent = clamp(Number(activeLivingWorldMission(session).bloodScent || 0) / 100, 0, 1);
-  return missionDefinition(session).tigers.map((baseDef)=>{
+  const {tigers,world}=missionDefinition(session);
+  const previewPatrol=includeTurn&&session.status==="active"&&!sessionPaused(session);
+  return tigers.map((baseDef)=>{
     const def = session?.launchType === "endless-survival"
       ? { ...baseDef, hpMax:Math.round(baseDef.hpMax * survivalScale), name:`${baseDef.name} • Wave ${survivalWave}` }
       : baseDef;
@@ -2839,7 +2850,7 @@ function tigerSnapshots(session, players, at=nowMs()){
     const captureSite = players.map((player)=>player?.captureSites?.[def.id]).find(Boolean);
     let position = captured && captureSite
       ? { x:Number(captureSite.x), y:Number(captureSite.y) }
-      : (defeated && killSite ? { x:Number(killSite.x), y:Number(killSite.y) } : tigerPosition(session, def, at));
+      : (defeated && killSite ? { x:Number(killSite.x), y:Number(killSite.y) } : tigerPosition(session, def, at,world));
     const windup=players.map(p=>p.pendingTigerAttack).find(a=>a&&a.tigerId===def.id&&a.runId===`${session.code}:${session.startedAt}`&&at<a.resolveAt+1800);
     const elapsed=Math.max(0,sessionClockNow(session,at)-session.startedAt);
     const pursuit=session.pursuitVersion===1?tigerPursuit.latest(players.map(p=>p.pursuits?.[def.id]),session.encounterRunAt):null;
@@ -2873,9 +2884,11 @@ function tigerSnapshots(session, players, at=nowMs()){
       targetVisible:nearestPlayerDistance <= (def.boss ? 310 : 250) * balance.detectMul,
       enraged:!!def.bloodRage && hp <= def.hpMax * 0.35,
     });
+    const turnHint=previewPatrol&&!defeated&&!windup&&!pursuit&&!reaction?patrolTurnHint(session,def,position,at,world):undefined;
     const snapshot = {
       ...def,
       ...position,
+      ...(turnHint?{turnHint}:{}),
       hp,
       defeated,
       captured,
@@ -3182,7 +3195,7 @@ async function memberPlayers(session){
   return Promise.all(session.memberIds.map((uid, slot)=>readPlayer(session.code, uid, uid, slot)));
 }
 
-function sessionDerived(session, players, at=nowMs()){
+function sessionDerived(session, players, at=nowMs(), includeTurn=false){
   const mission = missionDefinition(session);
   const missionCivilianIds = new Set(mission.civilians.map((civilian)=>civilian.id));
   const rescuedIds = [...new Set(players.flatMap((p)=>p.rescuedIds || []))]
@@ -3192,7 +3205,7 @@ function sessionDerived(session, players, at=nowMs()){
   const missionTigerIds = new Set(mission.tigers.map((tiger)=>tiger.id));
   const capturedIds = [...new Set(players.flatMap((p)=>p.capturedIds || []))]
     .filter((id)=>missionTigerIds.has(id));
-  const tigers = tigerSnapshots(session, players, at);
+  const tigers = tigerSnapshots(session, players, at,includeTurn);
   const boss = tigers.find((t)=>t.boss && !t.defeated) || tigers.find((t)=>t.boss) || tigers[tigers.length - 1];
   const bossHpMax = Math.max(1, Number(boss?.hpMax || BOSS_HP_MAX));
   const bossDamage = clamp(bossHpMax - Number(boss?.hp || 0), 0, bossHpMax);
@@ -3493,7 +3506,7 @@ async function buildSnapshot(session, viewerId){
   session = await maybeFinishSession(session, players);
   const at = nowMs();
   const mission = missionDefinition(session);
-  const derived = sessionDerived(session, players, at);
+  const derived = sessionDerived(session, players, at,true);
   const convoy=await convoyState(session,players,derived,at);
   const profileIds=[...new Set([userIdOf(viewerId),session.hostId,...players.map(player=>player.userId)])];
   const profiles=new Map(await Promise.all(profileIds.map(async id=>[id,await readCoopProfile(id)])));

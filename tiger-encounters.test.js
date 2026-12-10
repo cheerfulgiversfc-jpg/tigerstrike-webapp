@@ -25,13 +25,18 @@ test('actual co-op presence warns before damage, then resolves a hit or dodge',a
   let session=await squad.createSession(host,{launchType:'shared-story',storyMissionLevel:1});
   session=await squad.joinSession(session.code,mate);session=await squad.applyAction(session,host,'start');
   const initial=await squad.buildSnapshot(session,host.id),tiger=initial.tigers[0],key=`live_squad_player_${session.code}_${host.id}`;
+  assert(initial.tigers.some(t=>Number.isFinite(t.turnHint?.heading)&&Number.isFinite(t.turnHint?.lookHeading)),
+    'moving patrols expose a look ahead without changing their route');
   let player=await store.getState(key);
   await store.setState(key,{...player,x:tiger.x,y:tiger.y,hp:100,armor:100,lastHazardAt:0});
   await squad.updateOwnPresence(session,host,{});
   player=await store.getState(key);
   assert(player.pendingTigerAttack);assert.equal(player.hp,100);assert.equal(player.armor,100);
   const snapshot=await squad.buildSnapshot(session,mate.id);
-  assert(snapshot.tigers.some(t=>t.attackWarnings.some(w=>w.targetUserId===host.id)));
+  const windingTiger=snapshot.tigers.find(t=>t.attackWarnings.some(w=>w.targetUserId===host.id));
+  assert(windingTiger);assert.equal(windingTiger.turnHint,undefined);
+  assert.equal(windingTiger.x,player.pendingTigerAttack.tigerX);
+  assert.equal(windingTiger.y,player.pendingTigerAttack.tigerY);
   await store.setState(key,{...player,pendingTigerAttack:{...player.pendingTigerAttack,resolveAt:Date.now()-1}});
   await squad.updateOwnPresence(session,host,{});player=await store.getState(key);
   assert(player.hp<100||player.armor<100);
