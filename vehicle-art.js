@@ -216,6 +216,12 @@
       }
       line(c,[[left+8,17],[right-16,17]],'rgba(220,219,183,.4)',.7);for(const dx of [left+18,left+39,right-18]){box(c,dx,15,7,2,'#c8b58c',.5);line(c,[[dx,4],[dx+3,6]],'rgba(24,40,42,.4)',.7);}
       const grilleX=right-6;box(c,grilleX,4,6,13,'#273e45',1);for(let i=0;i<4;i++)line(c,[[grilleX+1,6+i*3],[grilleX+5,6+i*3]],'#b5c8c4',.7);box(c,right-2,-2,4,5,'#eae4bb',1);box(c,left,8,3,5,'#b77863',1);line(c,[[right-6,21],[right+3,21]],'#a4b8b5',3);line(c,[[right-25,-24],[right-19,-35],[right-11,-35]],'#405c65',1.5);livery(c,semi?'truck':kind,premium);
+      if(kind==='truck'&&options.headlights){
+        for(const y of [-4,6]){
+          oval(c,right+1,y,4.5,3.5,'rgba(255,219,149,.64)');
+          box(c,right-2,y-2,6,4,'#fff5cf',1);
+        }
+      }
       if(kind==='truck'&&options.boarding)paintAccess(c,'truck',options.boarding,base,premium);
     }
     if(options.damaged){line(c,[[-13,-15],[2,-1],[-8,6],[9,18]],'#543b35',2);line(c,[[12,-17],[18,-9],[12,-3]],'#d0b7a4',1);}

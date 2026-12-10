@@ -369,3 +369,62 @@ test('a completed Shared Story convoy plays a skippable road departure with the 
   assert.equal(exited.vehicle.y,boarding.vehicle.y);
   assert.equal(h.stats().depth,0);
 });
+
+test('night rescue reflections stay on pavement and remain anchored as the camera pans',()=>{
+  const shelter=Object.freeze({x:340,y:220});
+  const road=Object.freeze({y:460,width:112,length:1000});
+  const truck=Object.freeze({x:600,y:468,scale:1.12});
+  const scene=Object.freeze({shelter,road,truck});
+  const view={x:0,y:30,w:700,h:510};
+  const render=(camera)=>{
+    const {ctx,calls}=canvas();
+    art.drawNightRescueGround(ctx,camera,scene);
+    assert.equal(calls.filter(([op])=>op==='save').length,calls.filter(([op])=>op==='restore').length);
+    return calls;
+  };
+  const first=render(view),clip=first.findIndex(([op])=>op==='clip');
+  assert(clip>0);
+  assert.deepEqual(first[clip-1],['rect',0,404,1000,112]);
+  assert(first.slice(0,clip).some(([op])=>op==='createRadialGradient'),'the shelter has its own light');
+  assert(first.slice(clip).some(([op])=>op==='createLinearGradient'),'the truck lights reflect inside the road clip');
+  assert.deepEqual(first.slice(clip),render({...view,x:70,y:65}).slice(clip));
+  assert(!render({x:0,y:0,w:145,h:120}).some(([op])=>op==='clip'||op==='createRadialGradient'));
+});
+
+test('the Night Fang pilot paints the road and shelter before actors and warnings, and excludes other operations',()=>{
+  const {createHarness,crowdedSnapshot}=require('./qa/coop-harness');
+  const base=crowdedSnapshot(), world={width:4200,height:2360};
+  const shelter={x:3453,y:1577,r:105},extraction={x:3658,y:1577,r:110};
+  const [player,partner]=base.players;
+  const [tiger]=base.tigers;
+  const [civilian]=base.civilians;
+  const snapshot={...base,launchType:'live-squad',storyMissionLevel:0,world,extraction,rescueHouse:shelter,waterZones:[],
+    mission:{...base.mission,level:0,title:'Operation Night Fang',chapterName:'Night Fang District',nightVisibilityIntensity:0},
+    players:[{...player,x:3483,y:1675},{...partner,x:3548,y:1715}],
+    civilians:[{...civilian,x:3510,y:1610}],tigers:[{...tiger,x:3328,y:1669,attackWarnings:[{startedAt:99000}]}]};
+  const harness=createHarness({snapshot}),renderer=harness.ctx.TigerStrikeBattlefieldRenderer,order=[];
+  const {drawNightRescueGround,drawVehicle,drawMapHouse,drawCivilian,drawTiger}=renderer;
+  Object.assign(renderer,{
+    drawNightRescueGround(ctx,view,scene){
+      order.push('road');
+      assert.equal(scene.road.y,world.height*.76);
+      assert.equal(scene.shelter,shelter);
+      assert(Math.abs(scene.truck.y-scene.road.y)<scene.road.width/2);
+      assert(Math.hypot(scene.truck.x-extraction.x,scene.truck.y-extraction.y)>extraction.r);
+      return drawNightRescueGround(ctx,view,scene);
+    },
+    drawVehicle(ctx,vehicle,options){if(options.headlights)order.push('truck');return drawVehicle(ctx,vehicle,options);},
+    drawMapHouse(ctx,x,y,w,h,options){if(options.lit)order.push('shelter');return drawMapHouse(ctx,x,y,w,h,options);},
+    drawCivilian(...args){order.push('civilian');return drawCivilian(...args);},
+    drawTiger(...args){order.push('tiger');return drawTiger(...args);},
+  });
+  harness.ctx.TigerEncounters={...harness.ctx.TigerEncounters,drawWarning(){order.push('warning');}};
+  harness.qa.drawArena();
+  assert.deepEqual(order,['road','truck','shelter','civilian','tiger','warning']);
+  assert.equal(harness.stats().depth,0);
+  order.length=0;
+  harness.seed({...snapshot,launchType:'village-siege',mission:{...snapshot.mission,title:'Village Siege'}});
+  harness.qa.drawArena();
+  assert.deepEqual(order,['civilian','tiger','warning']);
+  assert.equal(harness.stats().depth,0);
+});
