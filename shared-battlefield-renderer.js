@@ -5,7 +5,7 @@
 })(typeof globalThis!=="undefined"?globalThis:this,function(waterTerrain,chapterMaps,encounters,routes,fields,vehicleArt){
   "use strict";
 
-  const VERSION="18.13";
+  const VERSION="18.14";
   const TAU=Math.PI*2;
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,Number(value)||0));
   // World-space projection from light above and to the left.
@@ -947,6 +947,7 @@
     if(!opacity)return;
     ctx.save();
     if(opacity<1)ctx.globalAlpha*=opacity;
+    if(lit)drawNightPorch(ctx,x+w*.51,y+h,Math.max(.55,w/116));
     drawStructureShadow(ctx,x,y,w,h,Math.max(12,rise*.80+h*.35),{heavy,clearZones:options.clearZones});
     const wall=ctx.createLinearGradient(x,y,x+w,y+h);wall.addColorStop(0,lit?"#c4b390":"#eddfba");wall.addColorStop(.55,lit?"#a59477":"#d3c09a");wall.addColorStop(1,lit?"#7c7669":"#a99476");
     ctx.fillStyle=wall;rounded(ctx,x,y,w,h,5*s);ctx.fill();
@@ -1147,54 +1148,107 @@
     ctx.fillStyle=light;ctx.fillRect(x,y,w,h);ctx.restore();
   }
 
-  // Ground and structures only. Draw actors, routes and warnings above this pass.
-  function drawNightRescueGround(ctx,view,{shelter,road,truck}){
-    ctx.save();
-    ctx.fillStyle='rgba(8,21,47,.55)';
-    ctx.fillRect(view.x,view.y,view.w,view.h);
-    if(shelter&&shelter.x+125>=view.x&&shelter.x-125<=view.x+view.w&&
-        shelter.y+130>=view.y&&shelter.y-40<=view.y+view.h){
-      ctx.save();
-      ctx.translate(shelter.x,shelter.y+59);
-      ctx.scale(1,.56);
-      const porch=ctx.createRadialGradient(0,-23,5,0,0,109);
-      porch.addColorStop(0,'rgba(255,212,137,.42)');
-      porch.addColorStop(.55,'rgba(237,174,108,.19)');
-      porch.addColorStop(1,'rgba(214,137,84,0)');
-      ellipse(ctx,0,0,109,109,porch);
-      ctx.restore();
-    }
+  function drawNightPorch(ctx,x,thresholdY,scale){
+    ctx.save();ctx.translate(x,thresholdY+15*scale);ctx.scale(scale,.56*scale);
+    const porch=ctx.createRadialGradient(0,-23,5,0,0,109);
+    porch.addColorStop(0,'rgba(255,212,137,.42)');porch.addColorStop(.55,'rgba(237,174,108,.19)');porch.addColorStop(1,'rgba(214,137,84,0)');
+    ellipse(ctx,0,0,109,109,porch);ctx.restore();
+  }
 
-    const left=truck.x-320;
-    if(left<=view.x+view.w&&truck.x+78>=view.x&&road.y+road.width/2>=view.y&&road.y-road.width/2<=view.y+view.h){
-      // Leave the shoulders, grass and neighboring scenery dry. Paint in
-      // world space so the lighting stays put as each player's camera pans.
-      ctx.beginPath();
-      ctx.rect(0,road.y-road.width/2,road.length,road.width);
-      ctx.clip();
-      const nose=truck.x-68*truck.scale;
-      const dim=!!globalThis.TigerCombatFeel?.settings()?.reducedFlashes;
-      const reflections=terrainDetailReduced({})?4:12;
-      for(const offset of [-4,6]){
-        const y=truck.y+offset*truck.scale;
-        const beam=ctx.createLinearGradient(nose,y,nose-245,y);
-        beam.addColorStop(0,`rgba(255,236,191,${dim?.20:.29})`);
-        beam.addColorStop(.45,'rgba(221,231,211,.13)');
-        beam.addColorStop(1,'rgba(181,211,235,0)');
-        ctx.fillStyle=beam;
-        traceTerrainPolygon(ctx,[[nose,y-3],[nose-61,y-12],[nose-245,y-34],[nose-245,y+34],[nose-61,y+12],[nose,y+3]]);
-        ctx.fill();
-        for(let i=0;i<reflections;i++){
-          const along=i/reflections,px=nose-20-along*211,py=y+(seeded(i,offset)-.5)*(11+along*32);
-          const gleam=ctx.createLinearGradient(px-25,py,px+8,py);
-          gleam.addColorStop(0,'rgba(186,224,238,0)');
-          gleam.addColorStop(.54,`rgba(224,242,239,${(1-along)*(dim?.20:.38)})`);
-          gleam.addColorStop(1,'rgba(246,246,213,0)');
-          ellipse(ctx,px-8,py,17+along*6,1.35+along,gleam);
+  // Park the response truck on the same geometry that paints the road. Keep
+  // the truck and projected light clear of water and real objectives.
+  function nightRoadsideTruck(roads,{anchor,waterZones=[],clearZones=[],buildings=[],world}){
+    if(!anchor)return null;
+    let best=null,bestScore=Infinity;
+    const dryRoad=(x,y)=>!waterZones.some(z=>waterTerrain.contains(z,x,y)||waterTerrain.onBridge(z,x,y,18));
+    for(const [points,width,material] of roads)for(let i=1;i<points.length;i++){
+      const [ax,ay]=points[i-1],[bx,by]=points[i];
+      const length=Math.hypot(bx-ax,by-ay);
+      if(length<345||Math.abs(bx-ax)<length*.91)continue;
+      const ux=(bx-ax)/length,uy=(by-ay)/length;
+      const projected=(anchor.x-ax)*ux+(anchor.y-ay)*uy;
+      for(const sign of [1,-1]){
+        const min=sign===1?84:263,max=sign===1?length-263:length-84;
+        for(const step of [0,-130,130,-270,270]){
+          const t=clamp(projected+step,min,max),x=ax+ux*t,y=ay+uy*t+7,direction=sign*Math.sign(ux);
+          const score=(x-anchor.x)**2+(y-anchor.y)**2+(material==='dirt'?10000:0);
+          if(score>=bestScore||x<80||x>world.width-80||y<45||y>world.height-45)continue;
+          if(clearZones.some(p=>p.objective&&Math.abs(x-p.x)<p.r+78&&Math.abs(y-p.y)<p.r+33))continue;
+          if(buildings.some(b=>Math.abs(x-b.x)<b.w/2+75&&Math.abs(y-b.y)<b.h/2+34))continue;
+          // Check the wheels and entire reflected section, including edges.
+          const reach=Math.min(310,sign===1?length-t:t);
+          let dry=true;
+          for(let d=-70;d<reach+15&&dry;d+=15)for(const dy of [-28,0,28]){
+            if(!dryRoad(x+ux*sign*Math.min(d,reach),y+uy*sign*Math.min(d,reach)+dy)){dry=false;break;}
+          }
+          if(!dry)continue;
+          bestScore=score;best={x,y,type:'truck',angle:direction<0?Math.PI:0,scale:material==='dirt'?.88:1,road:{ax,ay,bx,by,width,material}};
         }
       }
     }
+    return best;
+  }
+
+  // The grade covers the ground pass only. Actors and warnings retain their
+  // full colors even at the edges of the camera.
+  function drawNightRescueGround(ctx,view,{intensity=.55,focus=null,truck=null,heavy=false,wet=false,waterZones=[]}={}){
+    ctx.save();
+    const darkness=.38+clamp(intensity,0,.9)*.32;
+    if(focus){
+      const night=ctx.createRadialGradient(focus.x,focus.y,36,focus.x,focus.y,Math.max(37,Math.min(440,view.w*.62)));
+      night.addColorStop(0,`rgba(8,21,47,${darkness*.59})`);night.addColorStop(1,`rgba(8,21,47,${darkness})`);
+      ctx.fillStyle=night;
+    }else ctx.fillStyle='rgba(8,21,47,.55)';
+    ctx.fillRect(view.x,view.y,view.w,view.h);
+    if(truck)drawNightRoadside(ctx,view,truck,{heavy,wet,waterZones});
     ctx.restore();
+  }
+
+  function drawNightRoadside(ctx,view,truck,options){
+    if(truck.x<view.x-335||truck.x>view.x+view.w+335||truck.y<view.y-175||truck.y>view.y+view.h+175)return;
+    const {ax,ay,bx,by,width,material}=truck.road;
+    const direction=Math.cos(truck.angle)<0?-1:1;
+    const slope=(by-ay)/(bx-ax),margin=width/2*Math.hypot(1,slope);
+    const nose=truck.x+direction*68*truck.scale;
+    const reach=Math.min(235,Math.abs((direction<0?Math.min(ax,bx):Math.max(ax,bx))-nose));
+    const dim=!!globalThis.TigerCombatFeel?.settings()?.reducedFlashes;
+    const reflections=material==='dirt'&&!options.wet?0:(terrainDetailReduced(options)?4:10);
+    ctx.save();
+    traceTerrainPolygon(ctx,[[ax,ay-margin],[bx,by-margin],[bx,by+margin],[ax,ay+margin]]);
+    ctx.clip();
+    const beamBounds={x:Math.min(nose,nose+direction*reach)-28,y:truck.y-Math.abs(slope*reach)-47,
+      w:reach+56,h:94+2*Math.abs(slope*reach)};
+    for(const water of options.waterZones){
+      if(!waterTerrain.overlaps(water,beamBounds))continue;
+      const bank=waterTerrain.outline(water,beamBounds);
+      ctx.beginPath();
+      ctx.rect(beamBounds.x,beamBounds.y,beamBounds.w,beamBounds.h);
+      ctx.moveTo(...bank[0]);
+      for(const point of bank.slice(1))ctx.lineTo(...point);
+      ctx.closePath();
+      ctx.clip('evenodd');
+    }
+    for(const offset of [-4,6]){
+      const y=truck.y+offset*truck.scale,endX=nose+direction*reach,endY=y+slope*(endX-nose);
+      const beam=ctx.createLinearGradient(nose,y,endX,endY);
+      beam.addColorStop(0,`rgba(255,236,191,${dim?.20:.29})`);
+      beam.addColorStop(.45,'rgba(221,231,211,.13)');beam.addColorStop(1,'rgba(181,211,235,0)');
+      ctx.fillStyle=beam;
+      const bendX=nose+(endX-nose)*.26,bendY=y+(endY-y)*.26;
+      traceTerrainPolygon(ctx,[[nose,y-3],[bendX,bendY-12],[endX,endY-34],[endX,endY+34],[bendX,bendY+12],[nose,y+3]]);
+      ctx.fill();
+      for(let i=0;i<reflections;i++){
+        const along=(i+.65)/(reflections+1),px=nose+(endX-nose)*along,py=y+(endY-y)*along+(seeded(i,offset)-.5)*(11+along*32);
+        const span=14+along*8;
+        const gleam=ctx.createLinearGradient(px-span,py,px+span,py);
+        gleam.addColorStop(0,'rgba(186,224,238,0)');
+        gleam.addColorStop(.54,`rgba(224,242,239,${(1-along)*(dim?.20:.38)})`);
+        gleam.addColorStop(1,'rgba(246,246,213,0)');
+        ellipse(ctx,px,py,span,1.35+along,gleam,Math.atan(slope));
+      }
+    }
+    ctx.restore();
+    if(truck.x>=view.x-90&&truck.x<=view.x+view.w+90)drawVehicle(ctx,truck,{scale:truck.scale,headlights:true,color:'#36545a'});
   }
 
   function territorySites(tigers=[],view={}){
@@ -1246,11 +1300,12 @@
     const worldW=Math.max(900,Number(options.worldW)||900),worldH=Math.max(760,Number(options.worldH)||760);
     const view=options.view||{x:0,y:0,w:worldW,h:worldH},family=String(options.family||storyFamilyForLevel(options.level));
     const visible=(x,y,pad=100)=>x>=view.x-pad&&x<=view.x+view.w+pad&&y>=view.y-pad&&y<=view.y+view.h+pad;
-    const roadSegments=[];
+    const roadSegments=[],nightRoads=[],nightBuildings=[];
     const onRoad=(x,y,pad)=>roadSegments.some(([points,width])=>points.slice(1).some((b,i)=>{const a=points[i],dx=b[0]-a[0],dy=b[1]-a[1],u=clamp(((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy||1),0,1);return Math.hypot(x-a[0]-dx*u,y-a[1]-dy*u)<width/2+pad;}));
     const wet=(x,y,pad)=>(options.waterZones||[]).some(zone=>waterTerrain.overlaps(zone,{x:x-pad,y:y-pad,w:pad*2,h:pad*2}));
     const path=(points,width,color,edge="rgba(15,23,42,.45)",dash=false)=>{
       roadSegments.push([points,width]);
+      if(options.night)nightRoads.push([points,width,dash?"dirt":"paved"]);
       ctx.save();
       for(const zone of options.waterZones||[]){const bank=waterTerrain.outline(zone,view);ctx.beginPath();ctx.rect(view.x-200,view.y-200,view.w+400,view.h+400);ctx.moveTo(...bank[0]);for(const p of bank.slice(1))ctx.lineTo(...p);ctx.closePath();ctx.clip('evenodd');}
       drawTerrainPath(ctx,points,width,{surface:dash?'dirt':'paved',color,edge,view,heavy:options.heavy});
@@ -1260,7 +1315,10 @@
     const tree=(x,y,s=1)=>{if(visible(x,y,58*s)&&!onRoad(x,y,20*s)&&!wet(x,y,16*s))drawMapTree(ctx,x,y,s,{heavy:options.heavy,clearZones:options.clearZones});};
     const house=(x,y,s=1)=>{if(visible(x,y,85*s)&&!onRoad(x,y,43*s)&&!wet(x,y,40*s))drawMapHouse(ctx,x-34*s,y-21*s,68*s,48*s,{roof:'#8f5437',roofRise:27*s,heavy:options.heavy,clearZones:options.clearZones});};
     const building=(x,y,w,h)=>{
-      if(!visible(x,y,Math.max(w,h))||wet(x,y,Math.max(w,h)*.65))return;
+      const inView=visible(x,y,Math.max(w,h));
+      if(!inView&&!options.night||wet(x,y,Math.max(w,h)*.65))return;
+      if(options.night)nightBuildings.push({x,y,w,h});
+      if(!inView)return;
       const opacity=sceneryOpacity({x:x-w/2,y:y-h/2,w:w+12,h:h+14},options.clearZones);if(!opacity)return;
       ctx.save();if(opacity<1)ctx.globalAlpha*=opacity;
       drawStructureShadow(ctx,x-w/2,y-h/2,w,h,h*.72,{heavy:terrainDetailReduced(options),clearZones:options.clearZones});
@@ -1307,7 +1365,12 @@
     }
     drawWaterBridges(ctx,options.waterZones,{view,heavy:options.heavy});
     drawMapLighting(ctx,view,{worldW,worldH,weather:options.weather});
-    routes?.drawShelters(ctx,options.routesEnabled===false?0:options.level,{width:worldW,height:worldH},view);
+    const world={width:worldW,height:worldH};
+    if(options.night){
+      const truck=nightRoadsideTruck(nightRoads,{anchor:options.night.anchor,world,waterZones:options.waterZones,clearZones:options.clearZones,buildings:nightBuildings});
+      drawNightRescueGround(ctx,view,{...options.night,truck,heavy:options.heavy,wet:/rain|storm/.test(options.weather),waterZones:options.waterZones});
+    }
+    routes?.drawShelters(ctx,options.routesEnabled===false?0:options.level,world,view,{lit:!!options.night});
     return {family};
   }
 
@@ -1693,5 +1756,5 @@
     ctx.restore();
   }
 
-  return Object.freeze({VERSION,beginTerrainReactions,endTerrainReactions,contactStep,drawGroundShadow,drawMountainRock,drawRescueDevice,drawCaptureCageFinish,drawCommanderBanner,drawWildlifeRifle,drawMedDrone,drawSoldierPortrait,drawVehicle,drawVehicleShadow,truckExitLane,drawBoardingTransport,drawRescueBoatScene,drawCaptureCage,sceneryOpacity,routeBlockers,drawCollisionBoundary,drawObjectiveBeacon,storyFamilyForLevel,drawGroundTexture,drawTerrainPath,drawMapTree,drawMapHouse,drawMapWaterSurface,drawMapWater,drawWaterBridges,drawRainPuddles,drawMapLighting,drawNightRescueGround,territorySites,drawTerritoryClues,drawStoryMapFoundation,drawSoldier,drawCivilian,drawShelterArrival,tigerVisualState,drawTiger,drawBattlefieldFinish});
+  return Object.freeze({VERSION,beginTerrainReactions,endTerrainReactions,contactStep,drawGroundShadow,drawMountainRock,drawRescueDevice,drawCaptureCageFinish,drawCommanderBanner,drawWildlifeRifle,drawMedDrone,drawSoldierPortrait,drawVehicle,drawVehicleShadow,truckExitLane,drawBoardingTransport,drawRescueBoatScene,drawCaptureCage,sceneryOpacity,routeBlockers,drawCollisionBoundary,drawObjectiveBeacon,storyFamilyForLevel,drawGroundTexture,drawTerrainPath,drawMapTree,drawMapHouse,drawMapWaterSurface,drawMapWater,drawWaterBridges,drawRainPuddles,drawMapLighting,drawNightRescueGround,nightRoadsideTruck,territorySites,drawTerritoryClues,drawStoryMapFoundation,drawSoldier,drawCivilian,drawShelterArrival,tigerVisualState,drawTiger,drawBattlefieldFinish});
 });

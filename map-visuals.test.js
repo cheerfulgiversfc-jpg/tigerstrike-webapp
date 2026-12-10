@@ -371,10 +371,9 @@ test('a completed Shared Story convoy plays a skippable road departure with the 
 });
 
 test('night rescue reflections stay on pavement and remain anchored as the camera pans',()=>{
-  const shelter=Object.freeze({x:340,y:220});
-  const road=Object.freeze({y:460,width:112,length:1000});
-  const truck=Object.freeze({x:600,y:468,scale:1.12});
-  const scene=Object.freeze({shelter,road,truck});
+  const road=Object.freeze({ax:0,ay:460,bx:1000,by:460,width:112,material:'paved'});
+  const truck=Object.freeze({type:'truck',x:600,y:468,scale:1.12,angle:Math.PI,road});
+  const scene=Object.freeze({truck});
   const view={x:0,y:30,w:700,h:510};
   const render=(camera)=>{
     const {ctx,calls}=canvas();
@@ -384,8 +383,7 @@ test('night rescue reflections stay on pavement and remain anchored as the camer
   };
   const first=render(view),clip=first.findIndex(([op])=>op==='clip');
   assert(clip>0);
-  assert.deepEqual(first[clip-1],['rect',0,404,1000,112]);
-  assert(first.slice(0,clip).some(([op])=>op==='createRadialGradient'),'the shelter has its own light');
+  assert.deepEqual(first.slice(clip-6,clip),[['beginPath'],['moveTo',0,404],['lineTo',1000,404],['lineTo',1000,516],['lineTo',0,516],['closePath']]);
   assert(first.slice(clip).some(([op])=>op==='createLinearGradient'),'the truck lights reflect inside the road clip');
   assert.deepEqual(first.slice(clip),render({...view,x:70,y:65}).slice(clip));
   assert(!render({x:0,y:0,w:145,h:120}).some(([op])=>op==='clip'||op==='createRadialGradient'));
@@ -403,28 +401,102 @@ test('the Night Fang pilot paints the road and shelter before actors and warning
     players:[{...player,x:3483,y:1675},{...partner,x:3548,y:1715}],
     civilians:[{...civilian,x:3510,y:1610}],tigers:[{...tiger,x:3328,y:1669,attackWarnings:[{startedAt:99000}]}]};
   const harness=createHarness({snapshot}),renderer=harness.ctx.TigerStrikeBattlefieldRenderer,order=[];
-  const {drawNightRescueGround,drawVehicle,drawMapHouse,drawCivilian,drawTiger}=renderer;
+  const {drawNightRescueGround,drawMapHouse,drawCivilian,drawTiger}=renderer;
   Object.assign(renderer,{
     drawNightRescueGround(ctx,view,scene){
       order.push('road');
-      assert.equal(scene.road.y,world.height*.76);
-      assert.equal(scene.shelter,shelter);
-      assert(Math.abs(scene.truck.y-scene.road.y)<scene.road.width/2);
+      assert.equal(scene.truck.road.ay,world.height*.76);
+      assert(Math.abs(scene.truck.y-scene.truck.road.ay)<scene.truck.road.width/2);
       assert(Math.hypot(scene.truck.x-extraction.x,scene.truck.y-extraction.y)>extraction.r);
       return drawNightRescueGround(ctx,view,scene);
     },
-    drawVehicle(ctx,vehicle,options){if(options.headlights)order.push('truck');return drawVehicle(ctx,vehicle,options);},
     drawMapHouse(ctx,x,y,w,h,options){if(options.lit)order.push('shelter');return drawMapHouse(ctx,x,y,w,h,options);},
     drawCivilian(...args){order.push('civilian');return drawCivilian(...args);},
     drawTiger(...args){order.push('tiger');return drawTiger(...args);},
   });
   harness.ctx.TigerEncounters={...harness.ctx.TigerEncounters,drawWarning(){order.push('warning');}};
   harness.qa.drawArena();
-  assert.deepEqual(order,['road','truck','shelter','civilian','tiger','warning']);
+  assert.deepEqual(order,['road','shelter','civilian','tiger','warning']);
   assert.equal(harness.stats().depth,0);
   order.length=0;
   harness.seed({...snapshot,launchType:'village-siege',mission:{...snapshot.mission,title:'Village Siege'}});
   harness.qa.drawArena();
   assert.deepEqual(order,['civilian','tiger','warning']);
+  assert.equal(harness.stats().depth,0);
+});
+
+test('all authored low-light missions use the shared scenery pass in Solo and Squad',async()=>{
+  const maps=require('./chapter-maps');
+  const server=require('./api/_lib/squad-session');
+  const levels=[67,83,89,90,93,99,100];
+  assert.deepEqual(Array.from({length:100},(_,i)=>i+1).filter(maps.nightIntensityForMission),levels);
+  const soloState={window:{},TigerChapterMaps:maps,ARCADE_CAMPAIGN_OBJECTIVES:Array.from({length:17},(_,i)=>i===16?'Night mission':''),missionIndexForMode:()=>17};
+  vm.runInNewContext(game.slice(game.indexOf('function soloNightIntensity('),game.indexOf('function drawMapSceneMobileFast(')),soloState);
+  assert.equal(soloState.soloNightIntensity('Story',66,'day'),0);
+  assert.equal(soloState.soloNightIntensity('Story',66,'night'),.55);
+  assert.equal(soloState.soloNightIntensity('Arcade',0,'day'),.55);
+  assert.equal(soloState.soloNightIntensity('Survival',0,'night'),.55);
+  for(const level of levels){
+    const definition=server.missionDefinition({launchType:'shared-story',storyMissionLevel:level});
+    const host={id:902700+level,first_name:'Local lighting audit'};
+    const session=await server.createSession(host,{launchType:'shared-story',storyMissionLevel:level});
+    const snap=await server.buildSnapshot(session,host.id);
+    const plan=maps.forMission(level),intensity=maps.nightIntensityForMission(level);
+    assert.equal(snap.mission.nightVisibilityIntensity,intensity);
+    assert.equal(soloState.soloNightIntensity('Story',level,'day'),intensity);
+    const {width:w,height:h}=plan.world;
+    const c=canvas(true);
+    art.drawStoryMapFoundation(c.ctx,{level,worldW:w,worldH:h,view:{x:0,y:0,w,h},
+      night:{intensity,focus:snap.extraction,anchor:snap.extraction},weather:'rain',
+      clearZones:[{...snap.extraction,objective:true}],now:5000});
+    assert(c.calls.some(([op,x,y])=>op==='createRadialGradient'&&x===snap.extraction.x&&y===snap.extraction.y),`night terrain for mission ${level}`);
+    assert(c.calls.some(([op,color])=>op==='fillStyle'&&color==='#fff5cf'),`roadside truck lights for mission ${level}`);
+    assert(c.calls.some(([op,_,color])=>op==='colorStop'&&color==='#fff5cb'),`warm shelter windows for mission ${level}`);
+    assert.equal(definition.waterZones,plan.waterZones);
+  }
+  soloState.window.__TUTORIAL_MODE__=true;
+  assert.equal(soloState.soloNightIntensity('Story',67,'night'),0);
+});
+
+test('night road placement keeps lamps away from the river, bridges and mission objectives',()=>{
+  const world={width:1500,height:1000};
+  const road=[[[0,500],[1500,500]],110,'paved'];
+  const anchor=Object.freeze({x:580,y:510,r:100,objective:true});
+  const pond=Object.freeze({kind:'pond',x:480,y:500,rx:145,ry:84});
+  const place=(roads)=>art.nightRoadsideTruck(roads,{anchor,world,waterZones:[pond],clearZones:[anchor]});
+  const truck=place([road]);
+  assert(truck);
+  const ahead=Math.cos(truck.angle);
+  for(let d=-66;d<=300;d+=12)assert(!waterTerrain.contains(pond,truck.x+ahead*d,truck.y));
+  assert(Math.abs(truck.x-anchor.x)>anchor.r+77);
+  assert.equal(place([[[[0,0],[50,250]],45,'dirt']]),null);
+});
+
+test('phone-sized Squad night warnings use CSS-scaled labels and render after actors and beacons',()=>{
+  const {createHarness,crowdedSnapshot}=require('./qa/coop-harness');
+  const snapshot=crowdedSnapshot(),plan=require('./chapter-maps').forMission(67);
+  snapshot.storyMissionLevel=67;snapshot.mission.level=67;snapshot.mission.nightVisibilityIntensity=.78;
+  snapshot.world=plan.world;snapshot.waterZones=plan.waterZones;snapshot.routeVersion=1;
+  snapshot.tigers=snapshot.tigers.slice(0,1);snapshot.tigers[0].attackWarnings=[{startedAt:99000}];
+  snapshot.civilians=snapshot.civilians.slice(0,1);
+  const harness=createHarness({snapshot}),renderer=harness.ctx.TigerStrikeBattlefieldRenderer,order=[];
+  const element=harness.element('squadArena');
+  element.getBoundingClientRect=()=>({left:0,top:0,width:360,height:620});
+  for(const [name,tag] of [['drawStoryMapFoundation','ground'],['drawTiger','tiger'],['drawCivilian','civilian'],['drawObjectiveBeacon','beacon']]){
+    const draw=renderer[name];
+    renderer[name]=(...args)=>{
+      if(tag==='ground')assert.equal(args[1].night.intensity,.78);
+      order.push(tag);return draw(...args);
+    };
+  }
+  harness.ctx.TigerEncounters={...harness.ctx.TigerEncounters,drawWarning(_ctx,_tiger,_warning,_now,options){
+    assert(options.uiScale>=element.width/360);
+    order.push('warning');
+  }};
+  harness.qa.drawArena();
+  assert(order.indexOf('ground')<order.indexOf('civilian'));
+  assert(order.indexOf('ground')<order.indexOf('tiger'));
+  assert(order.includes('beacon'));
+  assert.equal(order.at(-1),'warning');
   assert.equal(harness.stats().depth,0);
 });

@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5322";
+const TS_BUILD = "5323";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -26897,6 +26897,7 @@ function tickDynamicDayNight(){
 function drawDynamicDayNightOverlay(now=Date.now()){
   if(window.__TUTORIAL_MODE__ || !ctx || !cv) return;
   const phase = dynamicDayNightPhase(now, S);
+  if(phase.key === "night") return; // Night is drawn beneath the actors.
   if(phase.key === "day" && phase.progress < 0.88) return;
   const w = Math.max(cv.width, worldWidth(S));
   const h = Math.max(cv.height, worldHeight(S));
@@ -26911,29 +26912,18 @@ function drawDynamicDayNightOverlay(now=Date.now()){
   }else if(phase.key === "sunset"){
     darkness = 0.10 + (phase.progress * 0.26);
     tint = "rgba(238,105,62,";
-  }else if(phase.key === "night"){
-    darkness = 0.44;
-    tint = "rgba(5,12,36,";
   }
   const weather = activeDynamicWeather2(S, now);
   if(weather?.type === "storm" || weather?.type === "fog") darkness += 0.06;
   darkness = clamp(darkness, 0, 0.54);
   ctx.save();
-  const lightRadius = phase.key === "night" ? (isMobileViewport() ? 235 : 290) : 420;
+  const lightRadius = 420;
   const gradient = ctx.createRadialGradient(S.me.x, S.me.y, 32, S.me.x, S.me.y, lightRadius);
   gradient.addColorStop(0, `${tint}${Math.max(0.01, darkness * 0.12)})`);
   gradient.addColorStop(0.42, `${tint}${darkness * 0.46})`);
   gradient.addColorStop(1, `${tint}${darkness})`);
   ctx.fillStyle = gradient;
   ctx.fillRect(0, 0, w, h);
-  if(phase.key === "night" && frameLagTier() < 2){
-    ctx.globalCompositeOperation = "screen";
-    const lamp = ctx.createRadialGradient(S.me.x, S.me.y, 0, S.me.x, S.me.y, 150);
-    lamp.addColorStop(0, "rgba(255,224,158,.18)");
-    lamp.addColorStop(1, "rgba(255,224,158,0)");
-    ctx.fillStyle = lamp;
-    ctx.fillRect(S.me.x - 160, S.me.y - 160, 320, 320);
-  }
   ctx.restore();
 }
 
@@ -49846,7 +49836,7 @@ function drawObjectiveHighlight(now=Date.now()){
     const until=Number(tiger._fieldPounceResolveAt||0);
     if(until>now){
       const target=fieldPounceTarget(tiger);
-      if(target&&tiger._fieldPounceTargetKind!=='player')window.TigerEncounters?.drawWarning(ctx,tiger,{x:target.x,y:target.y,startedAt:tiger.attackTelegraphStart,resolveAt:until},now,{view:{...cameraOffsetSnapshot(S),w:cv.width,h:cv.height}});
+      if(target&&tiger._fieldPounceTargetKind!=='player')window.TigerEncounters?.drawWarning(ctx,tiger,{x:target.x,y:target.y,startedAt:tiger.attackTelegraphStart,resolveAt:until},now,{uiScale:cv.width/Math.max(1,cv.getBoundingClientRect().width),view:{...cameraOffsetSnapshot(S),w:cv.width,h:cv.height}});
       if(target&&tiger._fieldPounceTargetKind==='player')window.TigerCombatReactions?.drawWarning(ctx,tiger,{kind:'pounce',x:target.x,y:target.y,startedAt:tiger.attackTelegraphStart,resolveAt:until},now,combatComfortSettings(),{canRoll:true,countdown:true,uiScale:cv.width/Math.max(1,cv.getBoundingClientRect().width),view:{...cameraOffsetSnapshot(S),w:cv.width,h:cv.height}});
     }
     if(now<Number(tiger.rubberSlowUntil||0)){
@@ -54368,7 +54358,14 @@ function drawSharedStoryDistrictFoundation(w, h, heavy=false, view={x:0,y:0,w,h}
   }
   globalThis.TigerStrikeBattlefieldRenderer?.drawRainPuddles?.(ctx,view,{weather:terrainOptions.weather,now:terrainOptions.now,waterZones,blockedRects:houseRects});
   for(let oy=Math.max(0,Math.floor((view.y-160)/1100)*1100);oy<Math.min(h,view.y+view.h+160);oy+=1100)for(let ox=Math.max(0,Math.floor((view.x-180)/1200)*1200);ox<Math.min(w,view.x+view.w+180);ox+=1200)drawSharedStoryDistrictScenery(ox,oy,heavy,view,clearZones,waterZones);
-  globalThis.TigerStrikeBattlefieldRenderer?.drawMapLighting?.(ctx,view,{worldW:w,worldH:h,weather:terrainOptions.weather});
+  renderer?.drawMapLighting?.(ctx,view,{worldW:w,worldH:h,weather:terrainOptions.weather});
+  if(terrainOptions.night&&renderer?.nightRoadsideTruck){
+    const {anchor}=terrainOptions.night,roads=[];
+    const row=Math.floor(anchor.y/1100)*1100;
+    for(const y of [row-564,row+536,row+1636])if(y>40&&y<h-40)roads.push([[[0,y],[w,y]],108,"paved"]);
+    const truck=renderer.nightRoadsideTruck(roads,{anchor,world:{width:w,height:h},waterZones,clearZones});
+    renderer.drawNightRescueGround(ctx,view,{...terrainOptions.night,truck,heavy,waterZones});
+  }
 }
 
 function drawMissionMapTruthOverlay(opts={}){
@@ -54473,6 +54470,16 @@ function drawMissionMapTruthOverlay(opts={}){
   ctx.restore();
 }
 
+function soloNightIntensity(mode,level,phase){
+  if(window.__TUTORIAL_MODE__)return 0;
+  if(mode==="Story"){
+    const authored=globalThis.TigerChapterMaps?.nightIntensityForMission(level);
+    if(authored)return authored;
+  }
+  if(mode==="Arcade"&&/\bnight\b/i.test(ARCADE_CAMPAIGN_OBJECTIVES[missionIndexForMode(mode)-1]||""))return .55;
+  return phase==="night"?.55:0;
+}
+
 function drawMapSceneMobileFast(frameNow, worldW, worldH, viewW, viewH, themeKey, chapterStyle, camX=0, camY=0){
   const lagTier = frameLagTier();
   const perfMode = performanceMode() === "PERFORMANCE";
@@ -54484,10 +54491,16 @@ function drawMapSceneMobileFast(frameNow, worldW, worldH, viewW, viewH, themeKey
   const drawX = Number.isFinite(camX) ? Number(camX) : 0;
   const drawY = Number.isFinite(camY) ? Number(camY) : 0;
   const zone = missionEvacZoneSafe(S);
-  if(normalizeModeName(S?.mode)==='Story'&&!window.__TUTORIAL_MODE__&&globalThis.TigerChapterMaps){
-    globalThis.TigerStrikeBattlefieldRenderer.drawStoryMapFoundation(ctx,{level:missionProgressForWorld(S),worldW:w,worldH:h,heavy,view:{x:drawX,y:drawY,w:drawW,h:drawH},tigers:S.tigers,clearZones:mapSceneryClearZones(S),now:frameNow,weather:lightingAtmosphereMood(frameNow).weatherFx});
+  const mode=normalizeModeName(S?.mode),story=mode==="Story"&&!window.__TUTORIAL_MODE__;
+  const view={x:drawX,y:drawY,w:drawW,h:drawH},clearZones=mapSceneryClearZones(S);
+  const level=story?missionProgressForWorld(S):0;
+  const weather=lightingAtmosphereMood(frameNow).weatherFx;
+  const intensity=soloNightIntensity(mode,level,dynamicDayNightPhase(frameNow,S).key);
+  const night=intensity>0?{intensity,focus:S.me,anchor:zone}:null;
+  if(story&&globalThis.TigerChapterMaps){
+    globalThis.TigerStrikeBattlefieldRenderer.drawStoryMapFoundation(ctx,{level,worldW:w,worldH:h,heavy,view,tigers:S.tigers,clearZones,now:frameNow,weather,night});
   }else{
-    drawSharedStoryDistrictFoundation(w, h, heavy,{x:drawX,y:drawY,w:drawW,h:drawH},mapSceneryClearZones(S),{now:frameNow,weather:lightingAtmosphereMood(frameNow).weatherFx});
+    drawSharedStoryDistrictFoundation(w,h,heavy,view,clearZones,{now:frameNow,weather,night});
   }
 
   if(S.mode !== "Survival"){
@@ -54539,7 +54552,7 @@ function drawMapSceneMobileFast(frameNow, worldW, worldH, viewW, viewH, themeKey
       ctx.fillStyle = "rgba(220,255,235,.96)";
       ctx.fillRect(ex - 2, ey - 8, 4, 16);
       ctx.fillRect(ex - 8, ey - 2, 16, 4);
-      drawEvacSafeHouseMarker(ex, ey, er, safeHue, { heavy });
+      drawEvacSafeHouseMarker(ex, ey, er, safeHue, { heavy, lit:!!night });
 
       rounded(ex - 72, ey - er - 34, 144, 26, 12, "rgba(16,56,34,.92)", safeHue);
       ctx.fillStyle = "rgba(220,255,235,.98)";
@@ -56344,28 +56357,34 @@ function drawEvacSafeHouseMarker(ex, ey, er, safeHue="rgba(74,222,128,.95)", opt
   ctx.ellipse(ex, ey + 24, houseW * 0.62, 9, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.fillStyle = safeStyle.glow || "rgba(20,83,45,.96)";
-  roundedRectFill(hx, hy, houseW, houseH, 7);
-  ctx.strokeStyle = safeHue;
-  ctx.lineWidth = heavy ? 2 : 2.5;
-  ctx.strokeRect(hx + 0.5, hy + 0.5, houseW - 1, houseH - 1);
+  const art=globalThis.TigerStrikeBattlefieldRenderer;
+  if(opts.lit&&art?.drawMapHouse){
+    art.drawMapHouse(ctx,hx,hy,houseW,houseH,{roof:safeHue,roofRise:heavy?18:23,lit:true,heavy});
+  }else{
+    ctx.fillStyle = safeStyle.glow || "rgba(20,83,45,.96)";
+    roundedRectFill(hx, hy, houseW, houseH, 7);
+    ctx.strokeStyle = safeHue;
+    ctx.lineWidth = heavy ? 2 : 2.5;
+    ctx.strokeRect(hx + 0.5, hy + 0.5, houseW - 1, houseH - 1);
 
-  ctx.fillStyle = safeStyle.color || "rgba(15,118,70,.98)";
-  ctx.beginPath();
-  ctx.moveTo(ex - (houseW * 0.58), hy + 3);
-  ctx.lineTo(ex, hy - (heavy ? 18 : 23));
-  ctx.lineTo(ex + (houseW * 0.58), hy + 3);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = "rgba(187,247,208,.86)";
-  ctx.lineWidth = 2;
-  ctx.stroke();
+    ctx.fillStyle = safeStyle.color || "rgba(15,118,70,.98)";
+    ctx.beginPath();
+    ctx.moveTo(ex - (houseW * 0.58), hy + 3);
+    ctx.lineTo(ex, hy - (heavy ? 18 : 23));
+    ctx.lineTo(ex + (houseW * 0.58), hy + 3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "rgba(187,247,208,.86)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
 
-  ctx.fillStyle = safeStyle.accent || "rgba(220,255,235,.96)";
-  roundedRectFill(ex - 5, hy + houseH - 17, 10, 17, 2.5);
-  ctx.fillStyle = "rgba(187,247,208,.80)";
-  roundedRectFill(ex - 20, hy + 10, 10, 9, 2);
-  roundedRectFill(ex + 10, hy + 10, 10, 9, 2);
+    ctx.fillStyle = safeStyle.accent || "rgba(220,255,235,.96)";
+    roundedRectFill(ex - 5, hy + houseH - 17, 10, 17, 2.5);
+    ctx.fillStyle = "rgba(187,247,208,.80)";
+    roundedRectFill(ex - 20, hy + 10, 10, 9, 2);
+    roundedRectFill(ex + 10, hy + 10, 10, 9, 2);
+
+  }
 
   ctx.fillStyle = "rgba(8,18,14,.92)";
   roundedRectFill(ex - 28, hy - 34, 56, 16, 8);

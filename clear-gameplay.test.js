@@ -57,7 +57,7 @@ test('objective beacons remain readable above scenery and both clients draw them
   assert(c.calls.some(row=>row[0]==='set'&&row[1]==='globalAlpha'&&row[2]===1));
   assert.equal(c.calls.filter(row=>row[0]==='save').length,c.calls.filter(row=>row[0]==='restore').length);
   assert(game.indexOf('drawSafe("drawFieldObjectiveBeacons"')>game.indexOf('drawSafe("drawSoldier"'));
-  assert(coop.indexOf('const drawBeacon=')>coop.indexOf('drawNightVisibilityOverlay(ctx,snap,view)'));
+  assert(coop.indexOf('const drawBeacon=')>coop.indexOf('drawExpandedDistrict(ctx,snap,view);',coop.indexOf('function drawArena(')));
 });
 test('lightweight Solo map delegates water to the foundation, never overlays scenery',()=>{
   const fast=cut(game,'function drawMapSceneMobileFast(','function drawDynamicObjectiveMarker(');

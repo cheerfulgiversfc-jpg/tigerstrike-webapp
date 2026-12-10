@@ -27,5 +27,8 @@
     return {id:`story_chapter_${i+1}_v1`,chapter:i+1,name,family,seed:137*(i+1),palette:palettes[i],world:{width,height},waterZones:zones};
   }));
   function forMission(level){return chapters[Math.max(0,Math.min(9,Math.floor((Math.max(1,Number(level)||1)-1)/10)))];}
-  return Object.freeze({VERSION:1,chapters,forMission});
+  // Existing authored low-light encounters, shared across Solo and Squad.
+  const nightMissions=Object.freeze({67:.78,83:.32,89:.24,90:.38,93:.28,99:.30,100:.34});
+  const nightIntensityForMission=level=>nightMissions[Number(level)]||0;
+  return Object.freeze({VERSION:1,chapters,forMission,nightIntensityForMission});
 });

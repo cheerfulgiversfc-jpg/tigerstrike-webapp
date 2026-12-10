@@ -1269,7 +1269,7 @@ const SHARED_STORY_MISSIONS = Object.freeze({
   67:Object.freeze({
     level:67, chapter:7, chapterName:"Tiger Territory", title:"Story Mission 67",
     objective:"Survive the night ambush, activate three signal beacons, clear eight stealth tigers, and extract together.", rescueRequired:0,
-    dangerNote:"Visibility is severely reduced. Activate the beacons in order so both soldiers can reveal the extraction route.", aggressionLabel:"Night Stalker Ambush", hazardDamageBonus:6, hazardCooldownMs:720, nightVisibilityIntensity:.78,
+    dangerNote:"Visibility is severely reduced. Activate the beacons in order so both soldiers can reveal the extraction route.", aggressionLabel:"Night Stalker Ambush", hazardDamageBonus:6, hazardCooldownMs:720,
     timeLimitMs:16 * 60 * 1000, world:WORLD, extraction:EXTRACTION, spawns:SPAWNS,
     checkpoints:Object.freeze([
       Object.freeze({ id:"s67_beacon_1", x:325, y:405, r:125, label:"West Night Beacon" }),
@@ -1498,7 +1498,7 @@ const SHARED_STORY_MISSIONS = Object.freeze({
     level:83, chapter:9, chapterName:"The Hidden Jungle", title:"Story Mission 83",
     objective:"Use Rubber ammunition to capture Shadeclaw, the stealth tiger, alive; clear its four guards and extract together.", rescueRequired:0, captureRequired:1,
     captureTargetIds:Object.freeze(["s83_shadeclaw"]),
-    dangerNote:"Shadeclaw must remain alive. Any Real-ammo hit permanently blocks its capture.", aggressionLabel:"Stealth Tiger Capture", hazardDamageBonus:7, nightVisibilityIntensity:.32,
+    dangerNote:"Shadeclaw must remain alive. Any Real-ammo hit permanently blocks its capture.", aggressionLabel:"Stealth Tiger Capture", hazardDamageBonus:7,
     timeLimitMs:19 * 60 * 1000, world:WORLD, extraction:EXTRACTION, spawns:SPAWNS, civilians:Object.freeze([]),
     tigers:Object.freeze([
       Object.freeze({ id:"s83_shadeclaw", name:"Shadeclaw Stealth Tiger", type:"Stalker", hpMax:1250, baseX:665, baseY:530, rangeX:235, rangeY:175, speed:1.08, phase:1.7 }),
@@ -1594,7 +1594,7 @@ const SHARED_STORY_MISSIONS = Object.freeze({
   89:Object.freeze({
     level:89, chapter:9, chapterName:"The Hidden Jungle", title:"Story Mission 89",
     objective:"Prepare for the Phantom Tiger by activating four tracking stations, defeating its fourteen-tiger vanguard, and extracting together.", rescueRequired:0,
-    dangerNote:"Preparation is real gameplay. Both soldiers must activate the signal, medical, armory, and phantom-tracking stations in order.", aggressionLabel:"Phantom Tiger Preparation", hazardDamageBonus:9, nightVisibilityIntensity:.24,
+    dangerNote:"Preparation is real gameplay. Both soldiers must activate the signal, medical, armory, and phantom-tracking stations in order.", aggressionLabel:"Phantom Tiger Preparation", hazardDamageBonus:9,
     timeLimitMs:23 * 60 * 1000, world:WORLD, extraction:EXTRACTION, spawns:SPAWNS,
     checkpoints:Object.freeze([
       Object.freeze({ id:"s89_signal", x:270, y:360, r:125, label:"Hidden Signal Relay" }),
@@ -1608,7 +1608,7 @@ const SHARED_STORY_MISSIONS = Object.freeze({
   90:Object.freeze({
     level:90, chapter:9, chapterName:"The Hidden Jungle", title:"Story Mission 90",
     objective:"Defeat or capture the Phantom Tiger, then reach extraction together to finish Chapter 9.", rescueRequired:0,
-    dangerNote:"The Phantom Tiger is a fast stealth boss that enters Phantom Rage below 35% health.", aggressionLabel:"Phantom Tiger Boss", hazardDamageBonus:12, hazardCooldownMs:560, nightVisibilityIntensity:.38,
+    dangerNote:"The Phantom Tiger is a fast stealth boss that enters Phantom Rage below 35% health.", aggressionLabel:"Phantom Tiger Boss", hazardDamageBonus:12, hazardCooldownMs:560,
     timeLimitMs:24 * 60 * 1000, world:WORLD, extraction:EXTRACTION, spawns:SPAWNS, civilians:Object.freeze([]),
     tigers:Object.freeze([
       Object.freeze({ id:"s90_phantom_tiger", name:"Phantom Tiger", type:"Stalker", hpMax:6000, baseX:650, baseY:545, rangeX:290, rangeY:215, speed:.78, phase:1.4, boss:true, bloodRage:true }),
@@ -1646,7 +1646,7 @@ const SHARED_STORY_MISSIONS = Object.freeze({
     level:93, chapter:10, chapterName:"The Ancient Guardian", title:"Story Mission 93",
     objective:"Use Rubber ammunition to capture the elite Guardian Tiger alive, clear its five temple guards, and extract together.", rescueRequired:0, captureRequired:1,
     captureTargetIds:Object.freeze(["s93_guardian_tiger"]),
-    dangerNote:"The Guardian Tiger must remain alive. Any Real-ammo hit permanently blocks the required capture.", aggressionLabel:"Elite Guardian Capture", hazardDamageBonus:10, nightVisibilityIntensity:.28,
+    dangerNote:"The Guardian Tiger must remain alive. Any Real-ammo hit permanently blocks the required capture.", aggressionLabel:"Elite Guardian Capture", hazardDamageBonus:10,
     timeLimitMs:23 * 60 * 1000, world:WORLD, extraction:EXTRACTION, spawns:SPAWNS, civilians:Object.freeze([]),
     tigers:Object.freeze([
       Object.freeze({ id:"s93_guardian_tiger", name:"Elite Guardian Tiger", type:"Armored", hpMax:1650, baseX:660, baseY:535, rangeX:245, rangeY:180, speed:.91, phase:1.6 }),
@@ -1736,7 +1736,7 @@ const SHARED_STORY_MISSIONS = Object.freeze({
   99:Object.freeze({
     level:99, chapter:10, chapterName:"The Ancient Guardian", title:"Story Mission 99",
     objective:"Enter the ancient jungle temple by securing four guardian seals in order, defeat the fourteen temple guards, and extract together.", rescueRequired:0,
-    dangerNote:"The temple is a playable route. Both soldiers must activate all four guardian seals before the final chamber opens.", aggressionLabel:"Ancient Temple Entry", hazardDamageBonus:12, nightVisibilityIntensity:.30,
+    dangerNote:"The temple is a playable route. Both soldiers must activate all four guardian seals before the final chamber opens.", aggressionLabel:"Ancient Temple Entry", hazardDamageBonus:12,
     timeLimitMs:27 * 60 * 1000, world:WORLD, extraction:EXTRACTION, spawns:SPAWNS,
     checkpoints:Object.freeze([
       Object.freeze({ id:"s99_outer_seal", x:255, y:350, r:125, label:"Outer Guardian Seal" }),
@@ -1750,7 +1750,7 @@ const SHARED_STORY_MISSIONS = Object.freeze({
   100:Object.freeze({
     level:100, chapter:10, chapterName:"The Ancient Guardian", title:"Story Mission 100",
     objective:"Defeat or capture the Ancient Tiger, then reach extraction together to complete the Story campaign.", rescueRequired:0,
-    dangerNote:"The Ancient Tiger is the final threat. It enters Guardian Rage below 35% health and must be faced by both soldiers.", aggressionLabel:"The Ancient Tiger", hazardDamageBonus:15, hazardCooldownMs:475, nightVisibilityIntensity:.34,
+    dangerNote:"The Ancient Tiger is the final threat. It enters Guardian Rage below 35% health and must be faced by both soldiers.", aggressionLabel:"The Ancient Tiger", hazardDamageBonus:15, hazardCooldownMs:475,
     timeLimitMs:30 * 60 * 1000, world:WORLD, extraction:EXTRACTION, spawns:SPAWNS, civilians:Object.freeze([]),
     tigers:Object.freeze([
       Object.freeze({ id:"s100_ancient_tiger", name:"The Ancient Tiger", type:"Alpha", hpMax:8500, baseX:650, baseY:545, rangeX:310, rangeY:225, speed:.82, phase:1.4, boss:true, bloodRage:true }),
@@ -2118,7 +2118,7 @@ function expandMissionDefinition(base, targetWorld){
 const EXPANDED_SHARED_STORY_MISSIONS = Object.freeze(Object.fromEntries(
   Object.entries(SHARED_STORY_MISSIONS).map(([level, mission])=>[
     level,
-    expandMissionDefinition(mission, chapterMaps.forMission(level).world),
+    expandMissionDefinition({...mission,nightVisibilityIntensity:chapterMaps.nightIntensityForMission(level)}, chapterMaps.forMission(level).world),
   ])
 ));
 const EXPANDED_NIGHT_FANG_MISSION = expandMissionDefinition({

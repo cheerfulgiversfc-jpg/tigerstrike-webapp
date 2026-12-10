@@ -32,7 +32,8 @@ test('base-map drawing is identical from first through boss mission in every cha
     const expected=draw(first);assert(expected.length>100);
     for(let level=first+1;level<first+10;level++)assert.deepEqual(draw(level),expected,`chapter ${plan.chapter}, mission ${level}`);
   }
-  assert(game.includes('BattlefieldRenderer.drawStoryMapFoundation(ctx,{level:missionProgressForWorld(S)'));
+  assert(game.includes('const level=story?missionProgressForWorld(S):0;'));
+  assert(game.includes('BattlefieldRenderer.drawStoryMapFoundation(ctx,{level,worldW:w'));
   assert(coop.includes('BattlefieldRenderer.drawStoryMapFoundation(ctx,{level:storyLevel'));
   assert(!coop.includes('ctx.fillStyle=chapterTint;ctx.fillRect'));
 });
