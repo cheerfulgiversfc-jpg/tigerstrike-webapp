@@ -2540,6 +2540,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       ctx.save();ctx.font=`900 ${(cue?10.5:12)*scale}px system-ui`;ctx.textAlign="center";
       ctx.lineJoin="round";ctx.lineWidth=3*scale;ctx.strokeStyle="#10202c";
       ctx.fillStyle=expression?.alert?"#ffe4e6":rescued||arrival?"#bbf7d0":"#e0f2fe";
+      window.TigerStrikeBattlefieldRenderer.reserveCanopyLabel?.(ctx,labelX,drawn.labelY,Math.min(172,label.length*6.4)*scale,12*scale);
       ctx.strokeText(label,labelX,drawn.labelY,172*scale);
       ctx.fillText(label,labelX,drawn.labelY,172*scale);ctx.restore();
       return;
@@ -2987,6 +2988,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
   }
 
   function drawMissionBanner(ctx,x,y,label,border,background){
+    window.TigerStrikeBattlefieldRenderer?.reserveCanopyLabel?.(ctx,x,y-31,390,52);
     ctx.fillStyle=background;roundRect(ctx,x-195,y-82,390,54,13);ctx.fill();ctx.strokeStyle=border;ctx.lineWidth=4;ctx.stroke();ctx.fillStyle="#f8fafc";ctx.font="950 18px system-ui";ctx.textAlign="center";ctx.fillText(label,x,y-48);
   }
 
@@ -3111,12 +3113,8 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     const baseY=spawns.length?spawns.reduce((sum,row)=>sum+row.y,0)/spawns.length:worldH*.78;
     if(sharedStoryFoundation){
       const family=window.TigerStrikeBattlefieldRenderer.storyFamilyForLevel(storyLevel);
-      const canopy=snap.launchType==="shared-story"&&storyLevel===1&&snap.status==='active'&&!snap.expedition;
-      const canopyClearZones=canopy?[...sceneryClearZones,
-        {x:baseX,y:baseY-72,r:123,top:baseY-117,bottom:baseY-29,objective:true},
-        ...(snap.fieldVersion===1?window.TigerFieldOperations?.fixtures(storyLevel,{width:worldW,height:worldH})||[]:[])
-          .map(point=>({...point,r:128,objective:true}))
-      ]:sceneryClearZones;
+      const canopy=snap.launchType==="shared-story"&&!!window.TigerChapterMaps?.forMission(storyLevel).canopySpacing&&snap.status==='active'&&!snap.expedition;
+      const canopyClearZones=canopy?[{x:baseX,y:baseY-72,r:123,top:baseY-117,bottom:baseY-29,objective:true}]:[];
       window.TigerStrikeBattlefieldRenderer.drawStoryMapFoundation(ctx,{level:storyLevel,family,worldW,worldH,view,waterZones:snap.waterZones,useMissionWater:!!snap.expedition,trails:['mountain','corridor'].includes(snap.expedition?.scene?.kind)?snap.expedition.scene.path:null,mountain:snap.expedition?.scene?.kind==='mountain'?snap.expedition.scene:null,clearZones:sceneryClearZones,now:Date.now(),canopy,canopyClearZones,weather:stormExtraction?'storm':String(snap.mission?.weatherFx||'clear'),tigers:snap.tigers,routesEnabled:snap.routeVersion===1,fieldsEnabled:snap.fieldVersion===1,night:intensity>0?{intensity,focus:state.local||localSnapshotPlayer(),anchor:(Number(snap.mission.rescueRequired)>0?snap.rescueHouse:null)||snap.extraction}:null});
       // Chapter color is owned by the shared foundation in both play modes.
       // Shared foundation textures the ground before roads and buildings.
@@ -3777,7 +3775,9 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       const grade=ctx.createLinearGradient(0,0,0,h);grade.addColorStop(0,"rgba(186,230,253,.055)");grade.addColorStop(.58,"rgba(255,255,255,0)");grade.addColorStop(1,"rgba(2,6,23,.18)");ctx.fillStyle=grade;ctx.fillRect(0,0,w,h);
       const vignette=ctx.createRadialGradient(w*.5,h*.46,Math.min(w,h)*.22,w*.5,h*.46,Math.max(w,h)*.72);vignette.addColorStop(.62,"rgba(2,6,23,0)");vignette.addColorStop(1,"rgba(2,6,23,.28)");ctx.fillStyle=vignette;ctx.fillRect(0,0,w,h);
     }
-    // Attack cues belong above the scene grade and keep their server positions.
+    ctx.fillStyle="rgba(2,6,23,.84)";roundRect(ctx,18,18,350,54,12);ctx.fill();ctx.fillStyle="#d1fae5";ctx.font="950 16px system-ui";ctx.textAlign="left";ctx.fillText(sharedStoryActive()?`STORY MISSION ${Math.max(1,Number(snap.storyMissionLevel||1))} • ${String(snap.mission?.chapterName||"STORY DISTRICT").toUpperCase()}`:String(selectedOperation().mapLabel||"SPECIAL OPERATION").toUpperCase(),34,43);ctx.fillStyle="#93c5fd";ctx.font="850 12px system-ui";ctx.fillText(`${Math.round(worldW/100)/10}km × ${Math.round(worldH/100)/10}km • CAMERA FOLLOW`,34,61);
+    drawCoopMiniMap(ctx,snap,view,w);drawOffscreenTeammate(ctx,snap,view,w,h);
+    // Attack cues belong above the scene grade and map labels and keep their server positions.
     if(snap.status==='active'&&!snap.paused){
       ctx.save();ctx.translate(-view.x+impactShake.x,-view.y+impactShake.y);
       for(const tiger of (snap.tigers||[]))for(const warning of (tiger.attackWarnings||[])){
@@ -3785,8 +3785,6 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       }
       ctx.restore();
     }
-    ctx.fillStyle="rgba(2,6,23,.84)";roundRect(ctx,18,18,350,54,12);ctx.fill();ctx.fillStyle="#d1fae5";ctx.font="950 16px system-ui";ctx.textAlign="left";ctx.fillText(sharedStoryActive()?`STORY MISSION ${Math.max(1,Number(snap.storyMissionLevel||1))} • ${String(snap.mission?.chapterName||"STORY DISTRICT").toUpperCase()}`:String(selectedOperation().mapLabel||"SPECIAL OPERATION").toUpperCase(),34,43);ctx.fillStyle="#93c5fd";ctx.font="850 12px system-ui";ctx.fillText(`${Math.round(worldW/100)/10}km × ${Math.round(worldH/100)/10}km • CAMERA FOLLOW`,34,61);
-    drawCoopMiniMap(ctx,snap,view,w);drawOffscreenTeammate(ctx,snap,view,w,h);
   }
 
   function startParam(){

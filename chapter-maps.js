@@ -6,6 +6,9 @@
   'use strict';
   const names=['Border Jungle','Blood Path Villages','Deep Jungle Corridor','Abandoned Villages','River Territory','Mountain Edge','Tiger Territory','Jungle Warfront','Hidden Jungle Rim','Ancient Temple Zone'];
   const families=['forest','suburbs','forest','downtown','suburbs','industrial','forest','downtown','suburbs','industrial'];
+  // Spacing follows the chapter terrain. Street and temple chapters only
+  // use the wider groves that fit between their existing structures.
+  const canopySpacing=[348,381,322,0,0,0,340,428,369,406];
   const palettes=[['#286b40','#17462c'],['#397a4c','#235b39'],['#215a39','#123c2a'],['#436254','#293e37'],['#36784c','#205a3d'],['#586450','#34453b'],['#28633a','#16452c'],['#4b6250','#2d4536'],['#346b49','#1c4934'],['#55654b','#344635']];
   const freeze=value=>{if(value&&typeof value==='object'){Object.values(value).forEach(freeze);Object.freeze(value);}return value;};
   const chapters=freeze(names.map((name,i)=>{
@@ -24,7 +27,7 @@
     });
     const zones=[river];
     if(i===4)zones.push({id:'chapter_5_capture_pool',kind:'pond',label:'Currentstripe Pool',x:width*.51,y:height*.34,rx:240,ry:120});
-    return {id:`story_chapter_${i+1}_v1`,chapter:i+1,name,family,seed:137*(i+1),palette:palettes[i],world:{width,height},waterZones:zones};
+    return {id:`story_chapter_${i+1}_v1`,chapter:i+1,name,family,seed:137*(i+1),canopySpacing:canopySpacing[i],palette:palettes[i],world:{width,height},waterZones:zones};
   }));
   function forMission(level){return chapters[Math.max(0,Math.min(9,Math.floor((Math.max(1,Number(level)||1)-1)/10)))];}
   // Existing authored low-light encounters, shared across Solo and Squad.

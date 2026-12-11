@@ -54,3 +54,37 @@ test('new chapter dependency loads before both map clients and rendering',()=>{
   assert(at>html.indexOf('src="./water-terrain.js'));
   for(const file of ['shared-battlefield-renderer.js','game.js','squad-coop.js'])assert(at<html.indexOf(`src="./${file}`));
 });
+
+test('jungle canopy placement is stable per chapter and stays off riverbeds and bridge decks',()=>{
+  const jungleChapters=[1,2,3,7,8,9,10];
+  for(const plan of maps.chapters){
+    const enabled=jungleChapters.includes(plan.chapter),level=(plan.chapter-1)*10+1;
+    const view={x:510,y:1580,w:2300,h:1040};
+    assert.equal(plan.canopySpacing>0,enabled,plan.name);
+    function paint(level,night){
+      const c=canvas();
+      art.beginTerrainReactions(c.ctx,{id:'canopy-test',now:4800,view,waterZones:plan.waterZones});
+      art.drawStoryMapFoundation(c.ctx,{level,worldW:plan.world.width,worldH:plan.world.height,view,now:4800,canopy:true,night});
+      art.drawCanopyForeground(c.ctx);
+      art.endTerrainReactions(c.ctx);
+      const roots=[];let point=[];
+      for(const [op,a,b] of c.calls){
+        if(op==='translate')point=[a,b];
+        if(op==='color'&&b==='#373d2c')roots.push(point);
+      }
+      return {roots,calls:c.calls};
+    }
+    const first=paint(level),last=paint(level+9);
+    assert.deepEqual(first.roots,last.roots,plan.name);
+    assert.equal(first.roots.length>0,enabled,plan.name);
+    for(const [x,y] of first.roots){
+      assert(Number.isFinite(x)&&Number.isFinite(y));
+      assert(!plan.waterZones.some(zone=>water.contains(zone,x,y)||water.onBridge(zone,x,y)));
+    }
+    if(!enabled)continue;
+    const night=paint(level,{intensity:.7});
+    assert.deepEqual(first.roots,night.roots,plan.name);
+    assert(night.calls.some(([op,_offset,color])=>op==='color'&&color==='#1b3931'));
+    assert(!night.calls.some(([op,_offset,color])=>op==='color'&&String(color).startsWith('rgba(249,222,142,')));
+  }
+});

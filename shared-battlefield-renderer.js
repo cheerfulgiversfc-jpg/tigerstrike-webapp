@@ -5,7 +5,7 @@
 })(typeof globalThis!=="undefined"?globalThis:this,function(waterTerrain,chapterMaps,encounters,routes,fields,vehicleArt){
   "use strict";
 
-  const VERSION="18.18";
+  const VERSION="18.19";
   const TAU=Math.PI*2;
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,Number(value)||0));
   // World-space projection from light above and to the left.
@@ -1047,6 +1047,11 @@
     return light*canopy.daylight;
   }
 
+  function reserveCanopyLabel(ctx,x,y,width,height){
+    const canopy=activeTerrain(ctx)?.canopy;
+    if(canopy)canopy.labels.push({x,y,r:width/2+5,top:y-height-5,bottom:y+6});
+  }
+
   function paintedLeaf(ctx,x,y,dx,dy,width,color){
     const len=Math.hypot(dx,dy)||1,sideX=dy/len*width,sideY=-dx/len*width;
     ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(x,y);
@@ -1073,31 +1078,58 @@
     ctx.restore();
   }
 
-  function drawCanopyGround(ctx,view,{weather,night,canopyClearZones=[],waterZones=[],heavy=false},onRoad){
+  function canopyTreesInView(view,chapter,river,onRoad,waterZones,structures,zones){
+    const trees=[],spacing=chapter.canopySpacing,{width,height}=chapter.world;
+    const onlyDry=(x,y,s)=>!waterZones.some(zone=>waterTerrain.overlaps(zone,{x:x-35*s,y:y-12*s,w:70*s,h:27*s}));
+    function add(id,x,y,s){
+      const pad=174*s;
+      if(x+pad<view.x||x-pad>view.x+view.w||y+pad<view.y||y-pad>view.y+view.h||
+        onRoad(x,y,26*s)||!onlyDry(x,y,s)||
+        structures.some(rect=>x+33*s>=rect.x&&x-33*s<=rect.x+rect.w&&y+12*s>=rect.y&&y-18*s<=rect.y+rect.h)||
+        zones.some(p=>p.objective&&Math.hypot(p.x-x,p.y-y)<p.r+32*s))return;
+      trees.push({id,x,y,s});
+    }
+    if(chapter.chapter===1){
+      for(const [id,[x,groundY,s]] of borderJungleTrees.entries()){
+        add(id,x,groundY||waterTerrain.banks(river,x).top-32*s,s);
+      }
+    }
+    const rowStart=Math.max(0,Math.floor((view.y-285)/spacing));
+    const rowEnd=Math.min(Math.ceil(height/spacing)-1,Math.floor((view.y+view.h+285)/spacing));
+    const colStart=Math.max(0,Math.floor((view.x-285)/spacing));
+    const colEnd=Math.min(Math.ceil(width/spacing)-1,Math.floor((view.x+view.w+285)/spacing));
+    for(let row=rowStart;row<=rowEnd;row++)for(let col=colStart;col<=colEnd;col++){
+      const id=100+row*97+col,pattern=id+chapter.seed;
+      const x=(col+.22+seeded(pattern,25)*.56)*spacing;
+      const y=(row+.23+seeded(pattern,81)*.54)*spacing;
+      if(x>width-70||y>height-65||chapter.chapter===1&&x<2370&&y>485&&y<2250)continue;
+      add(id,x,y,1.09+seeded(pattern,52)*.43);
+    }
+    return trees;
+  }
+
+  function drawCanopyGround(ctx,view,{weather,night,clearZones,canopyClearZones=[],waterZones=[],heavy=false},chapter,onRoad,structures){
     const frame=activeTerrain(ctx);
     const river=waterZones.find(zone=>zone.kind==='river');
     if(!frame||!river)return;
     const lite=frame.heavy||terrainDetailReduced({heavy});
     const quiet=frame.soft||!!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
     const clouded=weather==='fog'||/rain|storm/.test(weather);
-    const daylight=night?.intensity>0?0:(clouded ? .45 : 1);
+    const darkness=clamp(night?.intensity,0,1);
+    const daylight=darkness>0?0:(clouded ? .45 : 1);
     const sky=lite||quiet?0:frame.now/2050;
-    const trees=[];
-    const zones=canopyClearZones.map(zone=>zone.objective?{
-      ...zone,r:Math.max(125,zone.r),top:zone.top??zone.y-zone.r-90,bottom:zone.bottom??zone.y+zone.r+15
-    }:{...zone,top:zone.y-96,bottom:zone.y+44});
+    const zones=[...clearZones,...canopyClearZones].map(zone=>{
+      if(!zone.objective)return {...zone,top:zone.y-96,bottom:zone.y+44};
+      const r=Math.max(125,zone.r);
+      return {...zone,r,top:zone.top??zone.y-r-93,bottom:zone.bottom??zone.y+r+15};
+    });
     const bends=frame.canopyBends;
-    for(const [id,[x,groundY,s]] of borderJungleTrees.entries()){
-      const y=groundY||waterTerrain.banks(river,x).top-32*s;
-      const pad=145*s;
-      if(x+pad<view.x||x-pad>view.x+view.w||y+pad<view.y||y-pad>view.y+view.h||
-        onRoad(x,y,4)||waterTerrain.overlaps(river,{x:x-20*s,y:y-10*s,w:40*s,h:18*s})||
-        zones.some(p=>p.objective&&Math.hypot(p.x-x,p.y-y)<p.r+32*s))continue;
+    const trees=canopyTreesInView(view,chapter,river,onRoad,waterZones,structures,zones).map(tree=>{
+      const {id,x,y,s}=tree;
       const air=sky?Math.sin(sky+id*1.73):0;
-      const sunX=x+(83+air*10)*s,sunY=y+(17+air*4)*s;
-      trees.push({id,x,y,s,air,sunX,sunY});
-    }
-    frame.canopy={trees,zones,actors:[],lite,quiet,daylight,bends};
+      return {...tree,air,sunX:x+(83+air*10)*s,sunY:y+(17+air*4)*s};
+    });
+    frame.canopy={trees,zones,actors:[],labels:[],lite,quiet,daylight,darkness,bends};
     for(const tree of trees){
       const {x,y,s,air,sunX,sunY}=tree;
       ctx.save();ctx.translate(x+36*s,y+29*s);ctx.scale(1,.53);ctx.rotate(.22);
@@ -1127,7 +1159,7 @@
       // Keep a soft rear crown under nearby actors so the tree stays rooted
       // when overlapping branches give way in the foreground pass.
       if(zones.some(p=>!p.objective&&Math.abs(p.x-x)<245*s&&Math.abs(p.y-y)<225*s)){
-        drawCanopyCrown(ctx,tree,zones,bend,lite,true);
+        drawCanopyCrown(ctx,tree,zones,bend,lite,darkness,true);
       }
       for(const side of [-1,1]){
         const fx=x+side*23*s,fy=y+6*s;
@@ -1149,8 +1181,8 @@
   function drawCanopyForeground(ctx){
     const frame=activeTerrain(ctx),canopy=frame?.canopy;
     if(!canopy?.trees.length)return;
-    const {trees,actors,zones,lite,quiet,bends}=canopy;
-    const clearance=[...actors,...zones];
+    const {trees,actors,zones,lite,quiet,darkness,bends}=canopy;
+    const clearance=[...actors,...zones,...canopy.labels];
     const now=frame.now;
     for(const tree of trees){
       const {x,y,s,id}=tree;
@@ -1166,12 +1198,12 @@
       const old=previous&&now-previous.at<550?previous.bend:0;
       const bend=lite||quiet?0:old+(pressure-old)*(1-Math.exp(-dt/(pressure?62:155)));
       if(bend||pressure)bends.set(id,{at:now,bend});else bends.delete(id);
-      drawCanopyCrown(ctx,tree,clearance,bend,lite);
+      drawCanopyCrown(ctx,tree,clearance,bend,lite,darkness);
     }
     for(const [id,bend] of bends)if(now-bend.at>550)bends.delete(id);
   }
 
-  function drawCanopyCrown(ctx,{x,y,s,id,air},clearance,bend,lite,rear=false){
+  function drawCanopyCrown(ctx,{x,y,s,id,air},clearance,bend,lite,darkness,rear=false){
     const opacity=bounds=>{
       const front=canopyFade(bounds,clearance);
       return rear?(1-front)*.87:front;
@@ -1191,7 +1223,9 @@
       if(alpha<=.02)continue;
       ctx.save();ctx.translate(px,py);ctx.scale(radius,radius*.77);ctx.globalAlpha*=alpha;
       const crown=ctx.createRadialGradient(-.36,-.45,.02,0,0,1.17);
-      crown.addColorStop(0,i%2?'#739955':'#568d52');crown.addColorStop(.49,i%2?'#3e7648':'#316e49');crown.addColorStop(1,'#194832');
+      crown.addColorStop(0,darkness>0?'#466557':i%2?'#739955':'#568d52');
+      crown.addColorStop(.49,darkness>0?'#2b5144':i%2?'#3e7648':'#316e49');
+      crown.addColorStop(1,darkness>0?'#1b3931':'#194832');
       ctx.fillStyle=crown;ctx.beginPath();ctx.moveTo(1,0);
       for(let j=1;j<=10;j++){
         const a=j*TAU/10,mid=a-TAU/20,ruff=1.12+seeded(id*79+i*10+j,74)*.18;
@@ -1201,7 +1235,7 @@
       for(let j=0;j<(lite?2:7);j++){
         const ax=seeded(id*97+i*8+j,53)*1.3-.64,ay=seeded(id*97+i*8+j,29)*1.22-.62;
         const dx=.18+seeded(id*73+i*8+j,16)*.20,dy=j%2?.18:-.20;
-        paintedLeaf(ctx,ax,ay,dx,dy,.10,j%3===0?'rgba(192,210,129,.39)':'rgba(119,167,93,.53)');
+        paintedLeaf(ctx,ax,ay,dx,dy,.10,darkness>0?'rgba(139,178,144,.24)':j%3===0?'rgba(192,210,129,.39)':'rgba(119,167,93,.53)');
         if(!lite)line(ctx,'rgba(196,215,151,.35)',.014,[[ax,ay],[ax+dx*.72,ay+dy*.69]]);
       }
       ctx.restore();
@@ -1649,7 +1683,7 @@
     const worldW=Math.max(900,Number(options.worldW)||900),worldH=Math.max(760,Number(options.worldH)||760);
     const view=options.view||{x:0,y:0,w:worldW,h:worldH},family=String(options.family||storyFamilyForLevel(options.level));
     const visible=(x,y,pad=100)=>x>=view.x-pad&&x<=view.x+view.w+pad&&y>=view.y-pad&&y<=view.y+view.h+pad;
-    const roadSegments=[],nightRoads=[],nightBuildings=[];
+    const roadSegments=[],nightRoads=[],nightBuildings=[],canopyStructures=[];
     const onRoad=(x,y,pad)=>roadSegments.some(([points,width])=>points.slice(1).some((b,i)=>{const a=points[i],dx=b[0]-a[0],dy=b[1]-a[1],u=clamp(((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy||1),0,1);return Math.hypot(x-a[0]-dx*u,y-a[1]-dy*u)<width/2+pad;}));
     const wet=(x,y,pad)=>(options.waterZones||[]).some(zone=>waterTerrain.overlaps(zone,{x:x-pad,y:y-pad,w:pad*2,h:pad*2}));
     const path=(points,width,color,edge="rgba(15,23,42,.45)",dash=false)=>{
@@ -1662,10 +1696,15 @@
       ctx.strokeStyle=family==="forest"?"rgba(214,180,125,.36)":"rgba(250,204,21,.78)";ctx.lineWidth=Math.max(3,width*.055);ctx.setLineDash(dash?[22,24]:[36,30]);ctx.beginPath();ctx.moveTo(points[0][0],points[0][1]);for(const p of points.slice(1))ctx.lineTo(p[0],p[1]);ctx.stroke();ctx.setLineDash([]);ctx.restore();
     };
     const tree=(x,y,s=1)=>{if(visible(x,y,58*s)&&!onRoad(x,y,20*s)&&!wet(x,y,16*s))drawMapTree(ctx,x,y,s,{heavy:options.heavy,clearZones:options.clearZones});};
-    const house=(x,y,s=1)=>{if(visible(x,y,85*s)&&!onRoad(x,y,43*s)&&!wet(x,y,40*s))drawMapHouse(ctx,x-34*s,y-21*s,68*s,48*s,{roof:'#8f5437',roofRise:27*s,heavy:options.heavy,clearZones:options.clearZones});};
+    const house=(x,y,s=1)=>{
+      if(!visible(x,y,options.canopy?420:85*s)||onRoad(x,y,43*s)||wet(x,y,40*s))return;
+      if(options.canopy)canopyStructures.push({x:x-46*s,y:y-49*s,w:92*s,h:87*s});
+      if(visible(x,y,85*s))drawMapHouse(ctx,x-34*s,y-21*s,68*s,48*s,{roof:'#8f5437',roofRise:27*s,heavy:options.heavy,clearZones:options.clearZones});
+    };
     const building=(x,y,w,h)=>{
       const inView=visible(x,y,Math.max(w,h));
-      if(!inView&&!options.night||wet(x,y,Math.max(w,h)*.65))return;
+      if((!inView&&!options.night&&!(options.canopy&&visible(x,y,420)))||wet(x,y,Math.max(w,h)*.65))return;
+      if(options.canopy)canopyStructures.push({x:x-w/2-14,y:y-h/2-15,w:w+28,h:h+30});
       if(options.night)nightBuildings.push({x,y,w,h});
       if(!inView)return;
       const opacity=sceneryOpacity({x:x-w/2,y:y-h/2,w:w+12,h:h+14},options.clearZones);if(!opacity)return;
@@ -1714,7 +1753,7 @@
     }
     drawWaterBridges(ctx,options.waterZones,{view,heavy:options.heavy});
     drawMapLighting(ctx,view,{worldW,worldH,weather:options.weather});
-    if(options.canopy&&Number(options.level)===1)drawCanopyGround(ctx,view,options,onRoad);
+    if(options.canopy&&chapterMap?.canopySpacing)drawCanopyGround(ctx,view,options,chapterMap,onRoad,canopyStructures);
     const world={width:worldW,height:worldH};
     if(options.night){
       const truck=nightRoadsideTruck(nightRoads,{anchor:options.night.anchor,world,waterZones:options.waterZones,clearZones:options.clearZones,buildings:nightBuildings});
@@ -2106,5 +2145,5 @@
     ctx.restore();
   }
 
-  return Object.freeze({VERSION,beginTerrainReactions,endTerrainReactions,drawCanopyForeground,contactStep,drawGroundShadow,drawMountainRock,drawRescueDevice,drawCaptureCageFinish,drawCommanderBanner,drawWildlifeRifle,drawMedDrone,drawSoldierPortrait,drawVehicle,drawVehicleShadow,truckExitLane,drawBoardingTransport,drawRescueBoatScene,drawCaptureCage,sceneryOpacity,routeBlockers,drawCollisionBoundary,drawObjectiveBeacon,storyFamilyForLevel,drawGroundTexture,drawTerrainPath,drawMapTree,drawMapHouse,drawMapWaterSurface,drawMapWater,drawWaterBridges,drawRainPuddles,drawMapLighting,stormWeather,drawStormRain,drawNightRescueGround,nightRoadsideTruck,drawRoadsideLights,territorySites,drawTerritoryClues,drawStoryMapFoundation,drawSoldier,drawCivilian,drawShelterArrival,noteTigerSteering,sampleTigerTurn,trackTigerTurn,tigerVisualState,drawTiger,drawBattlefieldFinish});
+  return Object.freeze({VERSION,beginTerrainReactions,endTerrainReactions,drawCanopyForeground,reserveCanopyLabel,contactStep,drawGroundShadow,drawMountainRock,drawRescueDevice,drawCaptureCageFinish,drawCommanderBanner,drawWildlifeRifle,drawMedDrone,drawSoldierPortrait,drawVehicle,drawVehicleShadow,truckExitLane,drawBoardingTransport,drawRescueBoatScene,drawCaptureCage,sceneryOpacity,routeBlockers,drawCollisionBoundary,drawObjectiveBeacon,storyFamilyForLevel,drawGroundTexture,drawTerrainPath,drawMapTree,drawMapHouse,drawMapWaterSurface,drawMapWater,drawWaterBridges,drawRainPuddles,drawMapLighting,stormWeather,drawStormRain,drawNightRescueGround,nightRoadsideTruck,drawRoadsideLights,territorySites,drawTerritoryClues,drawStoryMapFoundation,drawSoldier,drawCivilian,drawShelterArrival,noteTigerSteering,sampleTigerTurn,trackTigerTurn,tigerVisualState,drawTiger,drawBattlefieldFinish});
 });

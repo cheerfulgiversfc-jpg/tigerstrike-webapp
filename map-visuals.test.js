@@ -616,7 +616,8 @@ test('Mission 1 canopy drifts in world space, clears actors and reserves objecti
   assert(color(forest,'#194832')>0);
   assert(forest.ground.some(([op,_step,style])=>op==='colorStop'&&style==='rgba(249,222,142,0.2)'));
   assert.notDeepEqual(forest.calls,shifted.calls,'light and crowns respond to the passing frame clock');
-  assert.equal(paint({level:2}).calls.length,0);
+  assert.deepEqual(paint({level:2}).calls,forest.calls);
+  assert.equal(paint({level:31}).calls.length,0);
   assert.deepEqual(lighter.calls,paint({heavy:true,now:2700}).calls,'Battery Saver keeps stable canopy shapes');
   assert(lighter.calls.length<forest.calls.length);
   assert(color(paint({actors:true}),'#194832')<color(forest,'#194832'));
@@ -626,11 +627,12 @@ test('Mission 1 canopy drifts in world space, clears actors and reserves objecti
   assert.equal(forest.calls.filter(row=>row[0]==='save').length,forest.calls.filter(row=>row[0]==='restore').length);
 });
 
-test('Mission 1 Co-op keeps phone-width warnings and rescue beacons above the canopy',()=>{
-  const {createHarness,crowdedSnapshot}=require('./qa/coop-harness'),plan=require('./chapter-maps').forMission(1);
+for(const level of [1,24,67,84,94])test(`Mission ${level} Co-op keeps phone-width warnings and rescue beacons above the canopy`,()=>{
+  const {createHarness,crowdedSnapshot}=require('./qa/coop-harness'),maps=require('./chapter-maps'),plan=maps.forMission(level);
   const snapshot=crowdedSnapshot();
-  Object.assign(snapshot,{storyMissionLevel:1,world:plan.world,waterZones:plan.waterZones,rescueHouse:{x:1100,y:2060,r:90}});
-  snapshot.mission.level=1;
+  Object.assign(snapshot,{storyMissionLevel:level,world:plan.world,waterZones:plan.waterZones,rescueHouse:{x:1100,y:2060,r:90}});
+  snapshot.mission.level=level;
+  snapshot.mission.nightVisibilityIntensity=maps.nightIntensityForMission(level);
   snapshot.players.forEach((p,i)=>{p.x=950+i*65;p.y=2070;});
   snapshot.civilians=[{...snapshot.civilians[0],x:930,y:1950}];
   snapshot.tigers=[{...snapshot.tigers[0],x:1040,y:1910,attackWarnings:[{kind:'claw',x:950,y:2070,startedAt:99000,resolveAt:101000}]}];
