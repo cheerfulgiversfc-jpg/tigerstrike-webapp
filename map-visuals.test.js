@@ -765,3 +765,71 @@ test('one low branch follows a brush and springs back without shifting its attac
   const soft=lite(1100,'soldier');
   assert(soft[1]>-39&&soft[1]<-29);
 });
+
+test('Mission 44 river poses deepen from wading to swimming and keep actor anchors steady',()=>{
+  const map=require('./chapter-maps').forMission(44);
+  const [river]=map.waterZones,x=1400,bank=waterTerrain.banks(river,x);
+  for(const render of [art.drawSoldier,art.drawCivilian,art.drawTiger]){
+    const {ctx,calls}=canvas(true),options={scale:1,walking:true,blend:.7,phase:3,moveX:0,moveY:1};
+    let now=1000;
+    function pose(y,id='crossing'){
+      art.beginTerrainReactions(ctx,{id,now,waterZones:map.waterZones,riverCrossing:true});
+      const entity=Object.freeze({id:'actor',x,y,hp:100});
+      calls.length=0;
+      const result=render(ctx,entity,options);
+      const cut=calls.find(row=>row[0]==='rect'&&row[3]===200);
+      const body=calls.find(row=>row[0]==='translate'&&row[1]===x);
+      assert.equal(result.y,y);
+      assert(Number.isFinite(result.labelY));
+      art.endTerrainReactions(ctx);
+      now+=100;
+      return {cut,body};
+    }
+    const dry=pose(bank.top-8);
+    const shallow=pose(bank.top+12);
+    const deep=pose(bank.top+80);
+    assert(!dry.cut);
+    assert(shallow.cut&&deep.cut&&shallow.cut[4]>deep.cut[4]);
+    assert(deep.body[2]>bank.top+80);
+    pose(bank.center+8);
+    pose(bank.bottom-10);
+    const exit=pose(bank.bottom+18);
+    const nextMission=pose(bank.bottom+18,'another-run');
+    assert(!exit.cut&&exit.body[2]<bank.bottom+18);
+    assert.equal(nextMission.body[2],bank.bottom+18);
+    const bridge=river.bridges[0],bridgeX=bridge.x+bridge.w/2,bridgeY=bridge.y+bridge.h/2;
+    art.beginTerrainReactions(ctx,{id:'bridge',now,waterZones:map.waterZones,riverCrossing:true});
+    calls.length=0;
+    render(ctx,{id:'actor',x:bridgeX,y:bridgeY,hp:100},options);
+    assert(!calls.some(row=>row[0]==='rect'&&row[3]===200),'standing on a bridge never clips the actor');
+    art.endTerrainReactions(ctx);
+  }
+});
+
+test('the river entry and wake draw on the map layer, with fewer moving strokes in Battery Saver',()=>{
+  const {waterZones,world}=require('./chapter-maps').forMission(44);
+  const x=1400,bank=waterTerrain.banks(waterZones[0],x),view={x:1220,y:1150,w:360,h:540};
+  function surface(heavy=false,riverCrossing=true){
+    const {ctx,calls}=canvas(true);
+    const frame=(now,y)=>{
+      art.beginTerrainReactions(ctx,{id:'river',now,view,waterZones,riverCrossing,heavy});
+      art.drawTiger(ctx,{id:'river-tiger',x,y,hp:100},{scale:1,blend:.65,walking:true,phase:3,moveX:0,moveY:1});
+      art.endTerrainReactions(ctx);
+    };
+    frame(1000,bank.top-6);
+    frame(1100,bank.top+9);
+    frame(1200,bank.top+78);
+    calls.length=0;
+    art.beginTerrainReactions(ctx,{id:'river',now:1220,view,waterZones,riverCrossing,heavy});
+    art.drawStoryMapFoundation(ctx,{level:44,worldW:world.width,worldH:world.height,view,waterZones,heavy,now:1220});
+    art.endTerrainReactions(ctx);
+    return calls;
+  }
+  const entry=calls=>calls.findIndex(([op,value])=>op==='strokeStyle'&&value.startsWith('rgba(197,235,229,'));
+  const wakes=calls=>calls.filter(([op,value])=>op==='strokeStyle'&&value.startsWith('rgba(183,231,228,')).length;
+  const detailed=surface(),saver=surface(true);
+  assert(entry(detailed)>0&&detailed.slice(0,entry(detailed)).some(([op])=>op==='clip'));
+  assert.equal(wakes(detailed),4);
+  assert.equal(wakes(saver),2);
+  assert.equal(wakes(surface(false,false)),0);
+});

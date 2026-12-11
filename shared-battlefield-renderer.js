@@ -5,7 +5,7 @@
 })(typeof globalThis!=="undefined"?globalThis:this,function(waterTerrain,chapterMaps,encounters,routes,fields,vehicleArt){
   "use strict";
 
-  const VERSION="18.21";
+  const VERSION="18.22";
   const TAU=Math.PI*2;
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,Number(value)||0));
   // World-space projection from light above and to the left.
@@ -71,12 +71,14 @@
   // and a new mission cannot inherit an old field of bent grass.
   const terrainFrames=new WeakMap();
   const GRASS_CELL=58,GRASS_RECOVERY_MS=430;
-  function beginTerrainReactions(ctx,{id,now=Date.now(),view,waterZones=[],heavy=false}={}){
+  function beginTerrainReactions(ctx,{id,now=Date.now(),view,waterZones=[],heavy=false,riverCrossing=false}={}){
     const previous=terrainFrames.get(ctx);
     const bends=previous&&previous.id===id?previous.bends:new Map();
     for(const [key,bend] of bends)if(now-bend.at>=GRASS_RECOVERY_MS||now<bend.at)bends.delete(key);
     const inView=view?(x,y)=>x>=view.x-32&&x<=view.x+view.w+32&&y>=view.y-32&&y<=view.y+view.h+32:()=>true;
-    terrainFrames.set(ctx,{active:true,id,now,inView,waterZones,heavy:terrainDetailReduced({heavy}),
+    const river=riverCrossing?waterZones.find(zone=>zone.kind==='river'):null;
+    const riverActors=river?(previous?.id===id&&previous.riverActors?previous.riverActors:new Map()):null;
+    terrainFrames.set(ctx,{active:true,id,now,inView,waterZones,river,riverActors,heavy:terrainDetailReduced({heavy}),
       soft:!!globalThis.TigerCombatFeel?.settings().reducedFlashes,bends,
       canopyBends:previous&&previous.id===id?previous.canopyBends:new Map(),
       canopyBranches:previous&&previous.id===id?previous.canopyBranches:new Map(),
@@ -209,6 +211,156 @@
     '#75518e':'scout','#d4be86':'ancient'
   });
   const NPC_UNIFORMS=Object.freeze({government:Object.freeze({body:'#586c78',light:'#9bacb4',dark:'#273b48',vest:'#314b5a',helmet:'#536b79',trim:'#b8d5df'})});
+  function clipWaterNear(ctx,zone,x,y,margin){
+    traceTerrainPolygon(ctx,waterTerrain.outline(zone,{x:x-margin,w:margin*2}));
+    ctx.clip();
+    const nearby=(zone.bridges||[]).filter(b=>b.x+b.w>=x-margin&&b.x<=x+margin&&b.y+b.h>=y-margin&&b.y<=y+margin);
+    if(nearby.length){
+      ctx.beginPath();ctx.rect(x-margin,y-margin,margin*2,margin*2);
+      for(const b of nearby)ctx.rect(b.x,b.y,b.w,b.h);
+      ctx.clip('evenodd');
+    }
+  }
+
+  const riverEase=(a,b,value)=>{
+    const t=clamp((value-a)/(b-a),0,1);
+    return t*t*(3-2*t);
+  };
+
+  function sampleRiverActor(frame,entity,options,kind){
+    const {x,y}=entity,{river,riverActors,now}=frame;
+    const id=entity.userId??entity.id??(options.mine?'local':null),key=id==null?null:`${kind}:${id}`;
+    if(waterTerrain.onBridge(river,x,y)){if(key!==null)riverActors.delete(key);return null;}
+    const depth=waterTerrain.depth(river,x,y);
+    const last=key===null?null:riverActors.get(key);
+    const travel=last?Math.hypot(x-last.x,y-last.y):0;
+    const previous=last&&now>=last.at&&now-last.at<=320&&travel<=88?last:null;
+    if(!depth&&!previous?.depth&&!previous?.exit){
+      const bank=waterTerrain.banks(river,x);
+      if(x<river.x-river.rx||x>river.x+river.rx||y<bank.top-74||y>bank.bottom+74)return null;
+    }
+    const pace=clamp(options.blend??(options.walking ? .66 : 0),0,1);
+    const facing=Number(options.face??entity.face??entity.heading??(options.facing===-1?Math.PI:0))||0;
+    const angle=previous&&travel>.06?Math.atan2(y-previous.y,x-previous.x):
+      Number.isFinite(options.moveX)&&Number.isFinite(options.moveY)?Math.atan2(options.moveY,options.moveX):
+      previous?.angle??facing;
+    let entry=previous?.entry,exit=previous?.exit;
+    if(depth&&previous&&!previous.depth){
+      const bank=waterTerrain.banks(river,x);
+      entry={x,y:previous.y<bank.center?bank.top+2:bank.bottom-2,at:now};
+      exit=null;
+    }
+    if(!depth&&previous?.depth){exit={at:now};}
+    if(entry&&now-entry.at>=750)entry=null;
+    if(exit&&now-exit.at>=800)exit=null;
+    const swim=riverEase(.12,.42,depth),wade=riverEase(0,.19,depth);
+    const climb=exit&&!depth?1-riverEase(0,320,now-exit.at):0;
+    const defaultScale=kind==='tiger'?(entity.boss?1.28:entity.type==='Armored'?1.08:.98):1;
+    const trail={x,y,depth,swim,wade,climb,kind,pace,angle,at:now,entry,exit,
+      phase:Number(options.phase)||0,scale:clamp(options.scale??defaultScale,.2,4)};
+    if(key!==null)riverActors.set(key,trail);
+    return trail;
+  }
+
+  function drawPilotRiverActor(ctx,entity,options,paint,kind){
+    const frame=activeTerrain(ctx);
+    if(!frame?.river||options.noGround||!Number.isFinite(entity.x)||!Number.isFinite(entity.y))return null;
+    const trace=sampleRiverActor(frame,entity,options,kind);
+    if(!trace?.depth&&!trace?.climb)return null;
+    const {x,y,swim,wade,climb,scale}=trace,animal=kind==='tiger';
+    const strain=clamp(swim*.74+wade*.26,0,1);
+    const bob=Math.sin(frame.now/155+trace.phase*.25)*swim*(frame.soft ? .45 : 1.15);
+    const poseY=y+((animal?5:10)*swim+wade*2-2*climb+bob)*scale;
+    const cut=y+((animal?29:32)-(animal?22:26)*strain)*scale;
+    if(climb||strain<.40)drawGroundShadow(ctx,x,y,animal?29:16,scale,0,1-strain*1.7);
+    ctx.save();
+    if(trace.depth){
+      ctx.beginPath();ctx.rect(x-100*scale,y-130*scale,200*scale,cut-y+130*scale);ctx.clip();
+    }
+    const drawn=paint(ctx,{...entity,y:poseY},{
+      ...options,swimming:false,noGround:true,
+      riverPose:{stride:1-wade*.40-swim*.34,climb,swim,paddle:swim*trace.pace*Math.sin(frame.now/140)},
+      running:swim<.14&&options.running,gait:swim>.14?'walk':options.gait,turn:swim>.28?null:options.turn,
+      blend:trace.pace*(1-swim*.92),
+      lowerWeapon:options.lowerWeapon||kind==='soldier'&&swim>.44&&!options.aiming&&!(options.shotKick>.05),
+      assist:swim>.28?null:options.assist,escort:swim>.28?null:options.escort
+    });
+    ctx.restore();
+    return {...drawn,x,y,labelY:drawn.labelY-(poseY-y),barY:drawn.barY-(poseY-y)};
+  }
+
+  function drawRiverRipples(ctx,trace,frame){
+    const {x,y,kind,swim,pace,angle,entry,scale}=trace;
+    const {now,river,heavy,soft}=frame,animal=kind==='tiger';
+    if(entry&&frame.inView(entry.x,entry.y)){
+      const age=(now-entry.at)/750;
+      ctx.save();clipWaterNear(ctx,river,entry.x,entry.y,42*scale);
+      ctx.strokeStyle=`rgba(197,235,229,${(1-age)*(soft ? .39 : .64)})`;ctx.lineWidth=1.4;
+      ctx.beginPath();ctx.ellipse(entry.x,entry.y,(6+30*age)*scale,(2+11*age)*scale,0,0,TAU);ctx.stroke();
+      ctx.restore();
+    }
+    if(!frame.inView(x,y))return;
+    if(!trace.depth){
+      const age=trace.exit?(now-trace.exit.at)/800:1;
+      if(age>=1)return;
+      const count=heavy?2:4;
+      for(let i=0;i<count;i++){
+        const dropAge=(age+i*.21)%1,back=(i+1)*6*pace*scale;
+        const dx=x-Math.cos(angle)*back+Math.sin(angle)*(i%2?4:-4)*scale;
+        const dy=y+(23+dropAge*6)*scale-Math.sin(angle)*back;
+        if(waterTerrain.contains(river,dx,dy)||waterTerrain.onBridge(river,dx,dy))continue;
+        ellipse(ctx,dx,dy,(1.4+dropAge)*scale,.85*scale,`rgba(168,222,218,${(1-age)*(1-dropAge)*.63})`);
+      }
+      return;
+    }
+    ctx.save();clipWaterNear(ctx,river,x,y,100*scale);
+    ctx.translate(x,y);ctx.scale(scale,scale);
+    const calm=soft||underObjective(frame,x,y,32) ? .56 : 1;
+    if(swim>.04){
+      ctx.strokeStyle=`rgba(187,230,222,${(.24+swim*.22)*calm})`;ctx.lineWidth=1.35;
+      ctx.beginPath();ctx.ellipse(0,5,(animal?23:13)+swim*8,4+swim*3,0,0,TAU);ctx.stroke();
+      ctx.rotate(angle);
+      const strokes=heavy?2:4;
+      if(pace>.04)for(let i=0;i<strokes;i++){
+        const age=(now/730+i/strokes)%1,back=-(animal?22:11)-(9+pace*31)*age;
+        const spread=(animal?10:7)+age*(8+swim*8);
+        ctx.strokeStyle=`rgba(183,231,228,${Math.sin(age*Math.PI)*swim*pace*.73*calm})`;ctx.lineWidth=1.45;
+        ctx.beginPath();ctx.moveTo(back-17,-spread);
+        ctx.quadraticCurveTo(back-5,-spread*.7,back,0);
+        ctx.quadraticCurveTo(back-5,spread*.7,back-17,spread);ctx.stroke();
+      }
+      // The alternate surface strokes trail the animal's submerged paws.
+      if(pace>.04)for(const side of [-1,1]){
+        const phase=now/115+(side>0?Math.PI:0),sweep=(Math.sin(phase)+1)*.5;
+        ctx.strokeStyle=`rgba(219,249,241,${(.12+sweep*.34)*pace*swim*calm})`;ctx.lineWidth=1.45;
+        ctx.beginPath();ctx.moveTo((animal?7:4)-sweep*12,side*(animal?13:8));
+        ctx.quadraticCurveTo(-sweep*12,side*(13+sweep*5),-9-sweep*12,side*(10+sweep*5));ctx.stroke();
+      }
+    }
+    if(swim<.55&&pace>.08){
+      const footSpan=animal?14:7;
+      for(const side of [-1,1]){
+        const step=contactStep(trace.phase+(side>0?Math.PI:0),8,3);
+        if(!(step.settle>0))continue;
+        const rise=1-step.settle,alpha=step.settle*pace*(1-swim)*calm;
+        const px=side*footSpan+step.offset*.4,py=11+rise*3;
+        ctx.strokeStyle=`rgba(216,249,240,${alpha*.75})`;ctx.lineWidth=1.4;
+        ctx.beginPath();ctx.ellipse(px,py,4+rise*10,2+rise*3,0,0,TAU);ctx.stroke();
+        if(!heavy)ellipse(ctx,px+side*(3+rise*6),py-2-Math.sin(rise*Math.PI)*7,1.7,1.1,`rgba(228,250,244,${alpha*.70})`);
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawRiverCrossingGround(ctx){
+    const frame=activeTerrain(ctx);
+    if(!frame?.river)return;
+    for(const [key,trace] of frame.riverActors){
+      if(frame.now<trace.at||frame.now-trace.at>360){frame.riverActors.delete(key);continue;}
+      drawRiverRipples(ctx,trace,frame);
+    }
+  }
+
   function drawSwimming(ctx,entity,options,paint,animal=false){
     const x=Number(entity.x)||0,y=Number(entity.y)||0,scale=Number(options.scale)||1,now=Number(options.now??Date.now());
     const frame=activeTerrain(ctx),heavy=frame?.heavy??terrainDetailReduced(options);
@@ -218,18 +370,7 @@
       Number(options.face??entity.face??(options.facing===-1?Math.PI:0))||0;
     const zone=frame?.waterZones.find(zone=>waterTerrain.depth(zone,x,y)>.18);
     ctx.save();
-    if(zone){
-      // Limit the shoreline trace to the actor's neighborhood on large maps.
-      const margin=95*scale;
-      traceTerrainPolygon(ctx,waterTerrain.outline(zone,{x:x-margin,w:margin*2}));
-      ctx.clip();
-      const nearby=(zone.bridges||[]).filter(b=>b.x+b.w>=x-margin&&b.x<=x+margin&&b.y+b.h>=y-margin&&b.y<=y+margin);
-      if(nearby.length){
-        ctx.beginPath();ctx.rect(x-margin,y-margin,margin*2,margin*2);
-        for(const b of nearby)ctx.rect(b.x,b.y,b.w,b.h);
-        ctx.clip('evenodd');
-      }
-    }
+    if(zone)clipWaterNear(ctx,zone,x,y,95*scale);
     ctx.translate(x,y);ctx.scale(scale,scale);
     ctx.strokeStyle=`rgba(177,227,226,${(.19+strength*.12)*subdued})`;ctx.lineWidth=1;
     ctx.beginPath();ctx.ellipse(0,1,(animal?26:16)+strength*8,4+strength*3,0,0,TAU);ctx.stroke();
@@ -256,6 +397,8 @@
     return {...drawn,x,y,labelY:y-(animal?63:43)*scale,barY:y+28*scale};
   }
   function drawSoldier(ctx,entity={},options={}){
+    const crossing=!entity.downed&&drawPilotRiverActor(ctx,entity,options,drawSoldier,'soldier');
+    if(crossing)return crossing;
     if(options.swimming&&!entity.downed)return drawSwimming(ctx,entity,options,drawSoldier);
     const x=Number(entity.x)||0,y=Number(entity.y)||0,face=Number(entity.face)||0;
     const blend=clamp(options.blend??(options.walking?1:0),0,1),phase=Number(options.phase)||0;
@@ -286,10 +429,11 @@
     if(reaction>0){ctx.translate(-reaction*1.8,reaction*1.5);ctx.rotate(-reaction*.085);}
     // Independent articulated legs keep the character upright while walking.
     for(const side of [-1,1]){
-      const step=contactStep(phase+(side<0?Math.PI:0),9,4);
+      const step=contactStep(phase+(side<0?Math.PI:0),9*(options.riverPose?.stride??1),4);
       const dx=Number.isFinite(options.moveX)?options.moveX*facing:1,dy=Number(options.moveY)||0;
       const swing=step.offset*blend,hip=side*5.5,knee=hip+swing*dx*.4+(side>0?10:-7)*reach,foot=hip+swing*dx+(side>0?5:-5)*reach;
-      const kneeY=19-(side>0?11:3)*reach,footY=29+bob-kneel-step.lift*blend+swing*dy*.38;
+      const plant=side>0?(options.riverPose?.climb||0):0;
+      const kneeY=19-(side>0?11:3)*reach-6*plant,footY=29+bob-kneel-step.lift*blend+swing*dy*.38-3*plant;
       if(!options.noGround&&!downed)drawFootContact(ctx,foot,footY+2,step,blend,4,x+foot*facing*scale,y+(footY+2-bob+kneel)*scale);
       line(ctx,dark,7,[[hip,8],[knee,kneeY],[foot,footY]]);
       line(ctx,body,5,[[hip,8],[knee,kneeY],[foot,footY-2]]);
@@ -401,7 +545,7 @@
     // Mirroring handles left-facing aim; only the two-arm weapon rig pitches.
     const salute=elite.soldier==='crimson_commander'&&!downed?clamp(options.celebration,0,1):0;
     const aimed=Math.atan2(Math.sin(face),Math.abs(Math.cos(face)))*(1-reach)+.88*reach;
-    const aim=salute>0?.8:options.lowerWeapon?.7:aimed+(.81-aimed)*support;
+    const aim=salute>0?.8:options.lowerWeapon?.7+(options.riverPose?.paddle||0)*.12:aimed+(.81-aimed)*support;
     const recoil=clamp(options.shotKick,0,1)*2;
     ctx.save();ctx.translate(0,-5);ctx.rotate(aim+reaction*.14);ctx.translate(-recoil,0);
     if(support<.25||supportSide>0){
@@ -459,6 +603,8 @@
 
   function drawCivilian(ctx,entity={},options={}){
     const expression=options.expression;
+    const crossing=entity.alive!==false&&!entity.secured&&drawPilotRiverActor(ctx,entity,options,drawCivilian,'civilian');
+    if(crossing)return crossing;
     if(options.swimming&&!entity.secured)return drawSwimming(ctx,entity,{...options,expression:expression&&{...expression,signal:0}},drawCivilian);
     const x=Number(entity.x)||0,y=Number(entity.y)||0,face=Number(options.face??entity.face)||0;
     const support=clamp(options.escort?.weight,0,1);
@@ -487,7 +633,7 @@
     const lean=supportSide*support*4.5+lookX*alert*(1-blend)*1.8;
     const sun=options.noGround?0:canopyActor(ctx,x,y,scale,blend,48,{protect:alert>.6||injured||entity.secured||assist?.reach>.08});
     const waveSide=injured||Math.abs(expression?.waveX||0)<8?1:Math.sign(expression.waveX)*facing;
-    const signal=clamp(expression?.signal,0,1)*(1-clamp(blend/.25,0,1))*(1-support)*(1-clamp(assist?.reach,0,1));
+    const signal=clamp(expression?.signal,0,1)*(1-(options.riverPose?.swim||0))*(1-clamp(blend/.25,0,1))*(1-support)*(1-clamp(assist?.reach,0,1));
     const shoulders=relief*(2.4+Math.sin(now/420)*.42)-alert*2.8;
     const detail=scale>=.8&&!globalThis.TigerSmoothPlay?.policy().battery;
     const box=(x,y,w,h,color,r=2)=>{ctx.fillStyle=color;rounded(ctx,x,y,w,h,r);ctx.fill();};
@@ -498,10 +644,10 @@
     if(!options.noGround){ctx.save();ctx.scale(facing,1);drawGroundShadow(ctx,0,0,15,1,0);ctx.restore();}
     ctx.translate(0,crouch-bob);
     for(const side of [-1,1]){
-      const step=contactStep(phase+(side<0?Math.PI:0),7,3);
+      const step=contactStep(phase+(side<0?Math.PI:0),7*(options.riverPose?.stride??1),3);
       const seatReach=relief*seated*(side>0?5:3);
       const swing=step.offset*blend*(injured&&side<0?.5:1),foot=side*5+swing+side*3*seated+seatReach;
-      const lift=step.lift*blend-bob;
+      const lift=step.lift*blend-bob+(side>0?3*(options.riverPose?.climb||0):0);
       const knee=side*5+swing*.4+side*crouch*.30+seatReach*1.45,footY=25-lift-crouch;
       if(!options.noGround&&!entity.secured)drawFootContact(ctx,foot,footY+2,step,blend,3.5,x+foot*facing*scale,y+27*scale);
       line(ctx,"#23343a",6,[[side*5,8],[knee,17-crouch*.65],[foot,footY]]);
@@ -527,8 +673,9 @@
       const reachSide=side===supportSide?support:0;
       const brace=alert*(1-wave)*(1-support)*(1-helping);
       const elbow=side*(caring?17:12+Math.abs(stride)*.12+wave*7)+helping*6+side*reachSide*5;
-      const restX=(caring?24:side*(12-seated*6+wave*11+relief*1.6))+helping*13+clamp(expression?.wrist,-1,1)*wave*7;
-      const restY=(caring?-6+Math.sin(now/350)*2:5+side*stride*.35-victory*35-wave*47-brace*9)+shoulders-helping*15+seated*5;
+      const paddle=side*(options.riverPose?.paddle||0);
+      const restX=(caring?24:side*(12-seated*6+wave*11+relief*1.6))+helping*13+paddle*11+clamp(expression?.wrist,-1,1)*wave*7;
+      const restY=(caring?-6+Math.sin(now/350)*2:5+side*stride*.35-victory*35-wave*47-brace*9)+shoulders-helping*15+seated*5-Math.max(0,paddle)*9;
       const handX=reachSide?restX+(clamp(options.escort.dx*facing/scale*.46-lean,-31,31)-restX)*reachSide:restX;
       const handY=reachSide?restY+(-10+clamp(options.escort.dy/scale*.5,-21,21)-crouch-restY)*reachSide:restY;
       const arm=[[side*9,-10+shoulders],[elbow,-2-victory*16-wave*17-brace*3-reachSide*4+shoulders],[handX,handY]];
@@ -689,6 +836,8 @@
     return {asleep,dead,tagged,slowed,injured,lethal,warning:!!warning,pouncing:!!pouncing,pounceProgress,coil,aggressive,striking,strikeKind,cue,label:labels.join(" • ")};
   }
   function drawTiger(ctx,entity={},options={}){
+    const crossing=!entity.captured&&!entity.carcass&&!entity.defeated&&entity.alive!==false&&Number(entity.hp)>0&&drawPilotRiverActor(ctx,entity,options,drawTiger,'tiger');
+    if(crossing)return crossing;
     if(options.swimming&&!entity.captured&&!entity.carcass&&Number(entity.hp)>0)return drawSwimming(ctx,entity,{...options,turn:null},drawTiger,true);
     const now=Number(options.now??Date.now()),state=tigerVisualState(entity,{...options,now});
     const x=Number(entity.x)||0,y=Number(entity.y)||0,boss=!!entity.boss;
@@ -733,6 +882,7 @@
     ctx.save();ctx.translate(x,y);ctx.scale(facing*scale*bodyWidth,scale);
     ctx.translate(-state.coil*4,crouch-bob-leap*14*motion+(rest?13:0));
     if(reaction>0||leap>0){ctx.rotate(-reaction*.10-leap*.12*motion);ctx.translate(-reaction*2,reaction*2);}
+    else if(!rest&&!state.warning&&!state.striking&&options.riverPose?.paddle)ctx.rotate(options.riverPose.paddle*.035);
     // Tail, body and chest silhouette: a flexible spine, not a sliding oval.
     const tailWave=(moving?Math.sin(phase-.7)*(running?7:3):0)+(rest?0:posture.tail)-weight*headDepth*2;
     line(ctx,dark,6,[[-29,-3],[-45,-8+tailWave],[-57,-17+tailWave*.5],[-62,-15+tailWave*.4]]);
@@ -741,13 +891,13 @@
     function leg(lx,index,front){
       const paired=index===0||index===3;
       const legPhase=phase+(running?(paired?0:Math.PI):[0,Math.PI*.5,Math.PI,Math.PI*1.5][index]);
-      const step=contactStep(legPhase,running?12:7,running?7:3);
+      const step=contactStep(legPhase,(running?12:7)*(options.riverPose?.stride??1),running?7:3);
       const gaitSwing=moving?step.offset*blend:0;
       const reach=state.pouncing?(lx<0?-14*leap+8*landing:21*leap+8*landing):state.coil*(lx<0?6:-3);
       const swing=rest?0:state.pouncing||state.coil?reach:state.striking&&lx>0?Math.sin(flight*Math.PI)*15:gaitSwing*(state.injured&&index===2?.45:1);
       const lift=state.pouncing?leap*(lx<0?5:9):(moving?step.lift*blend:0);
       const knee=lx+swing*.4+(front?2:-3),foot=lx+swing;
-      const fy=legBase-lift-crouch+bob;
+      const fy=legBase-lift-crouch+bob-(lx>0?4*(options.riverPose?.climb||0):0);
       // The chest shifts over a supporting foreleg while its paw stays on the gait path.
       const brace=lx>0?weight*step.contact*(front?1+headDepth*.28:1-headDepth*.28):0;
       const upper=[lx+brace*2,7+brace*3],joint=[knee+brace*2,16+brace];
@@ -1874,6 +2024,7 @@
       ctx.strokeStyle="rgba(250,204,21,.48)";ctx.lineWidth=7;for(let i=0;i<12;i++){ctx.beginPath();ctx.moveTo(worldW*(.04+i*.08),worldH*.69);ctx.lineTo(worldW*(.09+i*.08),worldH*.79);ctx.stroke();}
     }
     drawWaterBridges(ctx,options.waterZones,{view,heavy:options.heavy});
+    drawRiverCrossingGround(ctx);
     drawMapLighting(ctx,view,{worldW,worldH,weather:options.weather});
     if(options.canopy&&chapterMap?.canopySpacing)drawCanopyGround(ctx,view,options,chapterMap,onRoad,canopyStructures);
     const world={width:worldW,height:worldH};
