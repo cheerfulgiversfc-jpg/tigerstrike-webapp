@@ -593,3 +593,61 @@ test('Storm Extraction keeps rain behind actors, beacons and phone-scaled warnin
   harness.qa.drawArena();
   assert(!order.some(tag=>['rain','headlights','shelter'].includes(tag)));
 });
+
+test('Mission 1 canopy drifts in world space, clears actors and reserves objective labels',()=>{
+  const view={x:510,y:1760,w:740,h:590},worldW=4800,worldH=2800;
+  const color=(draw,c)=>draw.calls.filter(([op,_at,value])=>op==='colorStop'&&value===c).length;
+  function paint({level=1,now=1400,heavy=false,protect=[],actors=false}={}){
+    const draw=canvas();
+    art.beginTerrainReactions(draw.ctx,{id:'canopy',view,now,heavy});
+    art.drawStoryMapFoundation(draw.ctx,{level,worldW,worldH,view,now,heavy,canopy:true,canopyClearZones:protect});
+    const ground=draw.calls.splice(0);
+    if(actors){
+      art.drawSoldier(draw.ctx,{x:846,y:1976},{blend:.8});
+      art.drawTiger(draw.ctx,{x:1020,y:1905,hp:100,hpMax:100});
+      art.drawCivilian(draw.ctx,{x:690,y:1820});
+      draw.calls.length=0;
+    }
+    art.drawCanopyForeground(draw.ctx);
+    art.endTerrainReactions(draw.ctx);
+    return {ground,calls:draw.calls};
+  }
+  const forest=paint(),shifted=paint({now:2700}),lighter=paint({heavy:true});
+  assert(color(forest,'#194832')>0);
+  assert(forest.ground.some(([op,_step,style])=>op==='colorStop'&&style==='rgba(249,222,142,0.2)'));
+  assert.notDeepEqual(forest.calls,shifted.calls,'light and crowns respond to the passing frame clock');
+  assert.equal(paint({level:2}).calls.length,0);
+  assert.deepEqual(lighter.calls,paint({heavy:true,now:2700}).calls,'Battery Saver keeps stable canopy shapes');
+  assert(lighter.calls.length<forest.calls.length);
+  assert(color(paint({actors:true}),'#194832')<color(forest,'#194832'));
+  const protectedPaint=paint({protect:[{x:846,y:1995,r:780,objective:true}]});
+  assert.equal(color(protectedPaint,'#194832'),0);
+  for(const row of [...forest.ground,...forest.calls])for(const arg of row.slice(1))if(typeof arg==='number')assert(Number.isFinite(arg));
+  assert.equal(forest.calls.filter(row=>row[0]==='save').length,forest.calls.filter(row=>row[0]==='restore').length);
+});
+
+test('Mission 1 Co-op keeps phone-width warnings and rescue beacons above the canopy',()=>{
+  const {createHarness,crowdedSnapshot}=require('./qa/coop-harness'),plan=require('./chapter-maps').forMission(1);
+  const snapshot=crowdedSnapshot();
+  Object.assign(snapshot,{storyMissionLevel:1,world:plan.world,waterZones:plan.waterZones,rescueHouse:{x:1100,y:2060,r:90}});
+  snapshot.mission.level=1;
+  snapshot.players.forEach((p,i)=>{p.x=950+i*65;p.y=2070;});
+  snapshot.civilians=[{...snapshot.civilians[0],x:930,y:1950}];
+  snapshot.tigers=[{...snapshot.tigers[0],x:1040,y:1910,attackWarnings:[{kind:'claw',x:950,y:2070,startedAt:99000,resolveAt:101000}]}];
+  const harness=createHarness({snapshot}),renderer=harness.ctx.TigerStrikeBattlefieldRenderer,steps=[];
+  const elem=harness.element('squadArena');
+  elem.getBoundingClientRect=()=>({left:0,top:0,width:360,height:630});
+  for(const [name,tag] of [['drawStoryMapFoundation','ground'],['drawCivilian','civilian'],['drawTiger','tiger'],['drawCanopyForeground','canopy'],['drawObjectiveBeacon','beacon']]){
+    const draw=renderer[name];
+    renderer[name]=(...args)=>{if(tag==='ground')assert.equal(args[1].canopy,true);steps.push(tag);return draw(...args);};
+  }
+  harness.ctx.TigerEncounters={...harness.ctx.TigerEncounters,drawWarning(_ctx,_tiger,attack,_now,options){
+    assert.equal(attack.kind,'claw');assert(options.uiScale>=elem.width/360);steps.push('warning');
+  }};
+  harness.qa.drawArena();
+  assert(steps.includes('civilian')&&steps.includes('tiger'));
+  assert(steps.lastIndexOf('tiger')<steps.indexOf('canopy'));
+  assert(steps.indexOf('canopy')<steps.indexOf('beacon'));
+  assert.equal(steps.at(-1),'warning');
+  assert.equal(harness.stats().depth,0);
+});

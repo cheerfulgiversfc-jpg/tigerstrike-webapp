@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5326";
+const TS_BUILD = "5327";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -54499,7 +54499,12 @@ function drawMapSceneMobileFast(frameNow, worldW, worldH, viewW, viewH, themeKey
   const intensity=soloNightIntensity(mode,level,dynamicDayNightPhase(frameNow,S).key);
   const night=intensity>0?{intensity,focus:S.me,anchor:zone}:null;
   if(story&&globalThis.TigerChapterMaps){
-    globalThis.TigerStrikeBattlefieldRenderer.drawStoryMapFoundation(ctx,{level,worldW:w,worldH:h,heavy,view,tigers:S.tigers,clearZones,now:frameNow,weather,night});
+    const canopy=level===1&&!!S._missionStartAt&&!S.missionEnded&&!baseHqActive()&&
+      (S.storyVariant||STORY_VARIANTS.CAMPAIGN)===STORY_VARIANTS.CAMPAIGN;
+    const canopyClearZones=canopy?[...clearZones,
+      ...(window.TigerFieldOperations?.fixtures(level,{width:w,height:h})||[]).map(point=>({...point,r:128,objective:true}))
+    ]:clearZones;
+    globalThis.TigerStrikeBattlefieldRenderer.drawStoryMapFoundation(ctx,{level,worldW:w,worldH:h,heavy,view,tigers:S.tigers,clearZones,now:frameNow,weather,night,canopy,canopyClearZones});
   }else{
     drawSharedStoryDistrictFoundation(w,h,heavy,view,clearZones,{now:frameNow,weather,night});
   }
@@ -63082,6 +63087,7 @@ function drawEntities(){
       );
     });
   }
+  drawSafe("drawCanopyForeground",()=>window.TigerStrikeBattlefieldRenderer?.drawCanopyForeground?.(ctx));
   drawSafe("drawTigerCaptureStruggles", ()=>drawTigerCaptureStruggles(Date.now()));
   drawSafe("drawBossArenaMoments", ()=>drawBossArenaMoments(Date.now()));
   drawSafe("drawPhase18CinematicEvents", ()=>drawPhase18CinematicEvents(Date.now()));

@@ -3106,9 +3106,18 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       const truck={type:"truck",x:snap.extraction.x-65,y:y+8,angle:Math.PI,scale:1.12,road};
       battlefield?.drawNightRescueGround?.(ctx,view,{truck,waterZones:snap.waterZones});
     }
+    const spawns=(snap.spawns||snap.players||[]).map((player)=>({x:Number(player.x||0),y:Number(player.y||0)}));
+    const baseX=spawns.length?spawns.reduce((sum,row)=>sum+row.x,0)/spawns.length:worldW*.12;
+    const baseY=spawns.length?spawns.reduce((sum,row)=>sum+row.y,0)/spawns.length:worldH*.78;
     if(sharedStoryFoundation){
       const family=window.TigerStrikeBattlefieldRenderer.storyFamilyForLevel(storyLevel);
-      window.TigerStrikeBattlefieldRenderer.drawStoryMapFoundation(ctx,{level:storyLevel,family,worldW,worldH,view,waterZones:snap.waterZones,useMissionWater:!!snap.expedition,trails:['mountain','corridor'].includes(snap.expedition?.scene?.kind)?snap.expedition.scene.path:null,mountain:snap.expedition?.scene?.kind==='mountain'?snap.expedition.scene:null,clearZones:sceneryClearZones,now:Date.now(),weather:stormExtraction?'storm':String(snap.mission?.weatherFx||'clear'),tigers:snap.tigers,routesEnabled:snap.routeVersion===1,fieldsEnabled:snap.fieldVersion===1,night:intensity>0?{intensity,focus:state.local||localSnapshotPlayer(),anchor:(Number(snap.mission.rescueRequired)>0?snap.rescueHouse:null)||snap.extraction}:null});
+      const canopy=snap.launchType==="shared-story"&&storyLevel===1&&snap.status==='active'&&!snap.expedition;
+      const canopyClearZones=canopy?[...sceneryClearZones,
+        {x:baseX,y:baseY-72,r:123,top:baseY-117,bottom:baseY-29,objective:true},
+        ...(snap.fieldVersion===1?window.TigerFieldOperations?.fixtures(storyLevel,{width:worldW,height:worldH})||[]:[])
+          .map(point=>({...point,r:128,objective:true}))
+      ]:sceneryClearZones;
+      window.TigerStrikeBattlefieldRenderer.drawStoryMapFoundation(ctx,{level:storyLevel,family,worldW,worldH,view,waterZones:snap.waterZones,useMissionWater:!!snap.expedition,trails:['mountain','corridor'].includes(snap.expedition?.scene?.kind)?snap.expedition.scene.path:null,mountain:snap.expedition?.scene?.kind==='mountain'?snap.expedition.scene:null,clearZones:sceneryClearZones,now:Date.now(),canopy,canopyClearZones,weather:stormExtraction?'storm':String(snap.mission?.weatherFx||'clear'),tigers:snap.tigers,routesEnabled:snap.routeVersion===1,fieldsEnabled:snap.fieldVersion===1,night:intensity>0?{intensity,focus:state.local||localSnapshotPlayer(),anchor:(Number(snap.mission.rescueRequired)>0?snap.rescueHouse:null)||snap.extraction}:null});
       // Chapter color is owned by the shared foundation in both play modes.
       // Shared foundation textures the ground before roads and buildings.
       // Water was drawn beneath the foundation's roads, bridges and scenery.
@@ -3406,9 +3415,6 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       ctx.fillStyle="rgba(2,6,23,.88)";roundRect(ctx,checkpoint.x-120,checkpoint.y-58,240,38,10);ctx.fill();ctx.fillStyle=completed?"#dcfce7":"#dbeafe";ctx.font="950 13px system-ui";ctx.textAlign="center";ctx.fillText(`${completed?"CHECKPOINT SAVED":checkpoint.label}${checkpoint.manual?"":` • ${playerReady}/${snap.mission.playerCount||2}`}`,checkpoint.x,checkpoint.y-33);
     }
 
-    const spawns=(snap.spawns||snap.players||[]).map((player)=>({x:Number(player.x||0),y:Number(player.y||0)}));
-    const baseX=spawns.length?spawns.reduce((sum,row)=>sum+row.x,0)/spawns.length:worldW*.12;
-    const baseY=spawns.length?spawns.reduce((sum,row)=>sum+row.y,0)/spawns.length:worldH*.78;
     if(visible(baseX,baseY,260)){
       ctx.fillStyle="rgba(15,23,42,.86)";roundRect(ctx,baseX-118,baseY-112,236,78,16);ctx.fill();ctx.strokeStyle="#67e8f9";ctx.lineWidth=3;ctx.stroke();ctx.fillStyle="#cffafe";ctx.font="950 19px system-ui";ctx.textAlign="center";ctx.fillText("🛡️ BASE CAMP",baseX,baseY-82);ctx.font="800 13px system-ui";ctx.fillText("Respawn • Rally • Safe Start",baseX,baseY-57);
     }
@@ -3736,6 +3742,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       const {p,source,draw,mine}=frame;
       ctx.globalAlpha=p.online===false?.5:1;drawStorySoldier(ctx,p,source,draw,mine,frame);ctx.globalAlpha=1;
     }
+    battlefield?.drawCanopyForeground?.(ctx);
     battlefield?.endTerrainReactions?.(ctx);
     combatPresentation?.draw(ctx,Date.now());
     reactionPresentation?.draw(ctx,Date.now(),window.TigerCombatFeel?.settings(),view);

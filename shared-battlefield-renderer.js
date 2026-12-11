@@ -5,7 +5,7 @@
 })(typeof globalThis!=="undefined"?globalThis:this,function(waterTerrain,chapterMaps,encounters,routes,fields,vehicleArt){
   "use strict";
 
-  const VERSION="18.17";
+  const VERSION="18.18";
   const TAU=Math.PI*2;
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,Number(value)||0));
   // World-space projection from light above and to the left.
@@ -77,7 +77,7 @@
     for(const [key,bend] of bends)if(now-bend.at>=GRASS_RECOVERY_MS||now<bend.at)bends.delete(key);
     const inView=view?(x,y)=>x>=view.x-32&&x<=view.x+view.w+32&&y>=view.y-32&&y<=view.y+view.h+32:()=>true;
     terrainFrames.set(ctx,{active:true,id,now,inView,waterZones,heavy:terrainDetailReduced({heavy}),
-      soft:!!globalThis.TigerCombatFeel?.settings().reducedFlashes,bends,roads:[],soil:[],puddles:[],objectives:[],wet:false,urban:false});
+      soft:!!globalThis.TigerCombatFeel?.settings().reducedFlashes,bends,canopyBends:previous&&previous.id===id?previous.canopyBends:new Map(),roads:[],soil:[],puddles:[],objectives:[],wet:false,urban:false});
   }
   function endTerrainReactions(ctx){
     const frame=terrainFrames.get(ctx);
@@ -248,6 +248,7 @@
     // Paddles alternate at the waterline; legs are submerged, not walking.
     for(const side of [-1,1])line(ctx,animal?'#c78d42':(options.uniformPalette?.body||'#687d53'),animal?4:5,[[side*(animal?20:9),0],[side*((animal?20:9)+strength*10),2+Math.sin(phase+side)*strength*4]]);
     ctx.restore();ctx.save();ctx.beginPath();ctx.rect(x-130*scale,y-140*scale,260*scale,140*scale);ctx.clip();
+    canopyActor(ctx,x,y,scale,0,animal?79:44,animal);
     const drawn=paint(ctx,{...entity,y:y+(animal?5:15)*scale+Math.sin(phase)*.6},{...options,swimming:false,walking:false,running:false,pouncing:false,assist:null,escort:null,blend:0,noGround:true});ctx.restore();
     return {...drawn,x,y,labelY:y-(animal?63:43)*scale,barY:y+28*scale};
   }
@@ -272,6 +273,7 @@
     const bob=(1-Math.cos(phase*2))*.28*blend,scale=clamp(options.scale??1,.25,4);
     const detail=scale>=.8&&!globalThis.TigerSmoothPlay?.policy().battery,skin=entity.skin||options.skin||"#c69978";
     const box=(x,y,w,h,color,r=2)=>{ctx.fillStyle=color;rounded(ctx,x,y,w,h,r);ctx.fill();};
+    const sun=options.noGround?0:canopyActor(ctx,x,y,scale,downed?0:blend,46);
     if(!options.noGround&&!downed)pressGrass(ctx,x,y+27*scale,blend,options.moveX??Math.cos(face),options.moveY??Math.sin(face));
     if(!options.noGround)drawGroundShadow(ctx,x,y,17,scale,0,downed?.7:1);
     ctx.save();ctx.translate(x,y);ctx.scale(facing*scale,scale);
@@ -441,6 +443,10 @@
     if(role==="medic"||role==="rescue"){
       box(-5,-11,10,7,"#edf3df",1);box(-1,-10,2,5,"#c9584b",.5);box(-3,-8,6,1.5,"#c9584b",.5);
     }
+    if(sun>.025){
+      line(ctx,`rgba(255,222,151,${sun*.67})`,1.55,[[-10,-29],[-5,-33],[1,-34],[6,-32]]);
+      line(ctx,`rgba(255,230,165,${sun*.57})`,1.45,[[-13,-12],[-8,-15],[-4,-15]]);
+    }
     if(options.showMarker!==false){line(ctx,accent,2.2,[[-13,15],[-7,17],[7,17],[13,15]]);}
     ctx.restore();
     return {x,y,labelY:y-43,barY:y+34,accent};
@@ -474,6 +480,7 @@
     const supportSide=support&&options.escort.dx*facing<0?-1:1;
     const lookX=clamp(expression?.lookX,-1,1)*facing,lookY=clamp(expression?.lookY,-1,1);
     const lean=supportSide*support*4.5+lookX*alert*(1-blend)*1.8;
+    const sun=options.noGround?0:canopyActor(ctx,x,y,scale,blend,48);
     const waveSide=injured||Math.abs(expression?.waveX||0)<8?1:Math.sign(expression.waveX)*facing;
     const signal=clamp(expression?.signal,0,1)*(1-clamp(blend/.25,0,1))*(1-support)*(1-clamp(assist?.reach,0,1));
     const shoulders=relief*(2.4+Math.sin(now/420)*.42)-alert*2.8;
@@ -574,6 +581,7 @@
       line(ctx,"#8db3b4",.8,[[-6,-30],[6,-30]]);
       box(-7,-27,16,2,"#253e4a",1);
     }
+    if(sun>.025)line(ctx,`rgba(255,230,172,${sun*.59})`,1.45,[[-8,-27],[-5,-31],[1,-32],[5,-31]]);
     const gaze=expression?lookX*1.55:Math.abs(Math.cos(face))*.65;
     const eyeY=-23+lookY*.65;
     line(ctx,"#584435",.8,[[-5,-25-alert*.9],[-2,-25.3-alert*1.5]]);
@@ -710,6 +718,7 @@
     const hit=!globalThis.TigerCombatFeel?.settings().reducedFlashes&&now<Number(entity.hitFlashUntil||entity.hitUntil||0);
     const detail=scale>=.8&&!globalThis.TigerSmoothPlay?.policy().battery;
     const legBase=rest?17:26;
+    const sun=options.noGround?0:canopyActor(ctx,x,y,scale,moving?blend:0,79,true);
     const box=(x,y,w,h,color,r=2)=>{ctx.fillStyle=color;rounded(ctx,x,y,w,h,r);ctx.fill();};
     if(!options.noGround&&moving&&!state.pouncing)pressGrass(ctx,x,y+legBase*scale,blend,options.moveX??facing,options.moveY??0);
     if(!options.noGround)drawGroundShadow(ctx,x,y,32-leap*3,scale,leap);
@@ -764,6 +773,10 @@
       line(ctx,i%3===0?"rgba(255,237,201,.38)":"rgba(107,65,27,.3)",.45,[[fx,fy],[fx+3,fy+1.2]]);
     }
     ctx.restore();
+    if(sun>.025){
+      ctx.strokeStyle=`rgba(255,218,147,${sun*.71})`;ctx.lineWidth=1.7;ctx.beginPath();
+      ctx.moveTo(-31,-10);ctx.quadraticCurveTo(-23,-19,-10,-17);ctx.moveTo(-3,-17);ctx.quadraticCurveTo(13,-22,22,-15);ctx.stroke();
+    }
     // Chest ruff breaks up the outline and catches the same warm rim light.
     for(let i=0;i<5;i++){
       ctx.fillStyle=i%2?coat:cream;ctx.beginPath();ctx.moveTo(19+i*.8,-3+i*3);
@@ -999,6 +1012,202 @@
     }
     ctx.restore();
   }
+  // Border Jungle's west-bank approach. Positions are in the shared chapter's
+  // world coordinates. Bank trees follow the real shoreline as it curves.
+  const borderJungleTrees=[
+    [312,1888,1.16],[470,1985,1.40],[678,1902,1.23],[846,2063,1.34],[1080,1870,1.56],
+    [735,1650,1.60],[932,1596,1.20],[1195,1500,1.50],[1452,1580,1.26],[1628,1718,1.40],
+    [1280,2008,1.28],[1510,1955,1.48],[1830,1992,1.34],[2065,1908,1.62],[2240,2008,1.43],
+    [770,1234,1.48],[970,1034,1.15],[1172,830,1.60],[785,690,1.40],[1140,596,1.37],
+    [349,0,1.35],[626,0,1.10],[1055,0,1.42],[1345,0,1.29],[1604,0,1.60],[1938,0,1.42],[2178,0,1.24]
+  ];
+
+  function canopyFade(bounds,zones){
+    let alpha=1;
+    for(const {x,y,r,top=y-r,bottom=y+r} of zones){
+      const dx=Math.max(0,Math.abs(bounds.x-x)-bounds.rx-r);
+      const dy=Math.max(0,top-bounds.y-bounds.ry,bounds.y-bounds.ry-bottom);
+      const edge=(dx*dx+dy*dy)/924;
+      if(edge===0)return 0;
+      if(edge<1)alpha=Math.min(alpha,edge);
+    }
+    return alpha;
+  }
+
+  function canopyActor(ctx,x,y,scale,pace,r,tiger=false){
+    const frame=activeTerrain(ctx),canopy=frame?.canopy;
+    if(!canopy)return 0;
+    canopy.actors.push({x,y,r:Math.max(30,r*scale),top:y-(tiger?113:85)*scale,bottom:y+44*scale,pace,foot:y+25*scale});
+    let light=0;
+    for(const tree of canopy.trees){
+      const dx=(x-tree.sunX)/(69*tree.s),dy=(y+18*scale-tree.sunY)/(36*tree.s);
+      const local=clamp(1-dx*dx-dy*dy,0,1);
+      light=Math.max(light,local*local);
+    }
+    return light*canopy.daylight;
+  }
+
+  function paintedLeaf(ctx,x,y,dx,dy,width,color){
+    const len=Math.hypot(dx,dy)||1,sideX=dy/len*width,sideY=-dx/len*width;
+    ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(x,y);
+    ctx.quadraticCurveTo(x+dx*.48+sideX,y+dy*.48+sideY,x+dx,y+dy);
+    ctx.quadraticCurveTo(x+dx*.64-sideX,y+dy*.64-sideY,x,y);ctx.fill();
+  }
+
+  function drawCanopyTrunk(ctx,tree){
+    const {x,y,s}=tree;
+    ctx.save();ctx.translate(x,y);ctx.scale(s,s);
+    ellipse(ctx,5,4,33,8,'rgba(10,27,19,.26)',-.09);
+    ctx.fillStyle='#5a5137';ctx.beginPath();ctx.moveTo(-32,6);ctx.quadraticCurveTo(-12,-4,-9,-25);
+    ctx.lineTo(-7,-86);ctx.lineTo(9,-96);ctx.quadraticCurveTo(5,-42,12,-15);
+    ctx.quadraticCurveTo(14,-1,30,3);ctx.quadraticCurveTo(16,8,4,1);
+    ctx.quadraticCurveTo(-5,12,-32,6);ctx.fill();
+    const bark=ctx.createLinearGradient(-12,0,12,0);
+    bark.addColorStop(0,'#373d2c');bark.addColorStop(.36,'#887351');bark.addColorStop(.58,'#736448');bark.addColorStop(1,'#3a432d');
+    ctx.fillStyle=bark;ctx.beginPath();ctx.moveTo(-13,2);ctx.quadraticCurveTo(-3,-27,-8,-58);
+    ctx.lineTo(-11,-89);ctx.lineTo(10,-99);ctx.quadraticCurveTo(3,-46,14,0);
+    ctx.quadraticCurveTo(6,-3,0,4);ctx.quadraticCurveTo(-8,-1,-13,2);ctx.fill();
+    line(ctx,'#9b8457',1.25,[[-25,5],[-13,0],[-5,-14],[-1,-37],[-2,-60]]);
+    line(ctx,'#4c4934',1.55,[[10,1],[5,-15],[3,-36],[4,-58],[5,-73]]);
+    line(ctx,'#819053',1.65,[[-16,2],[-8,-5],[-5,-19],[-4,-25]]);
+    ctx.restore();
+  }
+
+  function drawCanopyGround(ctx,view,{weather,night,canopyClearZones=[],waterZones=[],heavy=false},onRoad){
+    const frame=activeTerrain(ctx);
+    const river=waterZones.find(zone=>zone.kind==='river');
+    if(!frame||!river)return;
+    const lite=frame.heavy||terrainDetailReduced({heavy});
+    const quiet=frame.soft||!!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    const clouded=weather==='fog'||/rain|storm/.test(weather);
+    const daylight=night?.intensity>0?0:(clouded ? .45 : 1);
+    const sky=lite||quiet?0:frame.now/2050;
+    const trees=[];
+    const zones=canopyClearZones.map(zone=>zone.objective?{
+      ...zone,r:Math.max(125,zone.r),top:zone.top??zone.y-zone.r-90,bottom:zone.bottom??zone.y+zone.r+15
+    }:{...zone,top:zone.y-96,bottom:zone.y+44});
+    const bends=frame.canopyBends;
+    for(const [id,[x,groundY,s]] of borderJungleTrees.entries()){
+      const y=groundY||waterTerrain.banks(river,x).top-32*s;
+      const pad=145*s;
+      if(x+pad<view.x||x-pad>view.x+view.w||y+pad<view.y||y-pad>view.y+view.h||
+        onRoad(x,y,4)||waterTerrain.overlaps(river,{x:x-20*s,y:y-10*s,w:40*s,h:18*s})||
+        zones.some(p=>p.objective&&Math.hypot(p.x-x,p.y-y)<p.r+32*s))continue;
+      const air=sky?Math.sin(sky+id*1.73):0;
+      const sunX=x+(83+air*10)*s,sunY=y+(17+air*4)*s;
+      trees.push({id,x,y,s,air,sunX,sunY});
+    }
+    frame.canopy={trees,zones,actors:[],lite,quiet,daylight,bends};
+    for(const tree of trees){
+      const {x,y,s,air,sunX,sunY}=tree;
+      ctx.save();ctx.translate(x+36*s,y+29*s);ctx.scale(1,.53);ctx.rotate(.22);
+      const radius=103*s,shadow=ctx.createRadialGradient(0,0,radius*.19,0,0,radius);
+      shadow.addColorStop(0,daylight?'rgba(9,37,31,.27)':'rgba(7,21,22,.22)');
+      shadow.addColorStop(.62,'rgba(9,37,31,.17)');shadow.addColorStop(1,'rgba(9,37,31,0)');
+      ellipse(ctx,0,0,radius,radius,shadow);ctx.restore();
+      if(!daylight||waterTerrain.depth(river,sunX,sunY)>.06)continue;
+      ctx.save();ctx.translate(sunX,sunY);ctx.scale(s,s*.56);
+      const ray=ctx.createRadialGradient(0,0,4,0,0,63);
+      ray.addColorStop(0,`rgba(249,222,142,${daylight*.20})`);
+      ray.addColorStop(.57,`rgba(218,218,134,${daylight*.105})`);ray.addColorStop(1,'rgba(220,225,155,0)');
+      // Soft light from gaps in the moving canopy. Inner leaf shadows break up the beam.
+      ellipse(ctx,0,0,63,63,ray);
+      if(!lite)for(let i=0;i<5;i++){
+        const sx=seeded(tree.id*7+i,12)*91-45+air*(4+i),sy=seeded(tree.id*7+i,56)*77-38+air*3;
+        paintedLeaf(ctx,sx,sy,8+i*3,5+i,3+i*.9,'rgba(33,67,44,.13)');
+      }
+      ctx.restore();
+    }
+    const objectiveZones=zones.filter(zone=>zone.objective);
+    for(const tree of trees){
+      const {x,y,s}=tree;
+      drawCanopyTrunk(ctx,tree);
+      const cached=bends.get(tree.id);
+      const bend=lite||quiet||!cached||frame.now-cached.at>=550?0:cached.bend;
+      // Keep a soft rear crown under nearby actors so the tree stays rooted
+      // when overlapping branches give way in the foreground pass.
+      if(zones.some(p=>!p.objective&&Math.abs(p.x-x)<245*s&&Math.abs(p.y-y)<225*s)){
+        drawCanopyCrown(ctx,tree,zones,bend,lite,true);
+      }
+      for(const side of [-1,1]){
+        const fx=x+side*23*s,fy=y+6*s;
+        const fernAlpha=canopyFade({x:fx,y:fy-12*s,rx:22*s,ry:21*s},objectiveZones);
+        if(fernAlpha<=.02)continue;
+        ctx.save();ctx.translate(fx,fy);ctx.scale(s,s);ctx.globalAlpha*=fernAlpha;
+        for(let i=0;i<(lite?3:5);i++){
+          const dx=(i-2)*9+bend*(17-i*1.8),dy=-17-(2-Math.abs(i-2))*6;
+          const color=i%2?'#527e4a':'#669756';
+          paintedLeaf(ctx,0,0,dx,dy,3.1,color);
+          if(!lite)for(const branch of [-1,1])paintedLeaf(ctx,dx*.54,dy*.54,dx*.48+branch*7,dy*.29-3,1.9,'#7d9e5d');
+          line(ctx,'rgba(171,190,122,.55)',.62,[[0,0],[dx*.48,dy*.55],[dx,dy]]);
+        }
+        ctx.restore();
+      }
+    }
+  }
+
+  function drawCanopyForeground(ctx){
+    const frame=activeTerrain(ctx),canopy=frame?.canopy;
+    if(!canopy?.trees.length)return;
+    const {trees,actors,zones,lite,quiet,bends}=canopy;
+    const clearance=[...actors,...zones];
+    const now=frame.now;
+    for(const tree of trees){
+      const {x,y,s,id}=tree;
+      const previous=bends.get(id);
+      const dt=clamp(now-(previous?.at??now-16),0,120);
+      let pressure=0,closest=Infinity;
+      if(!lite&&!quiet)for(const person of actors){
+        const reach=Math.hypot(person.x-x,person.foot-y);
+        if(person.pace>.06&&reach<58*s&&reach<closest){
+          closest=reach;pressure=(person.x<x?1:-1)*clamp(1-reach/(58*s),0,1)*clamp(person.pace*2,0,1);
+        }
+      }
+      const old=previous&&now-previous.at<550?previous.bend:0;
+      const bend=lite||quiet?0:old+(pressure-old)*(1-Math.exp(-dt/(pressure?62:155)));
+      if(bend||pressure)bends.set(id,{at:now,bend});else bends.delete(id);
+      drawCanopyCrown(ctx,tree,clearance,bend,lite);
+    }
+    for(const [id,bend] of bends)if(now-bend.at>550)bends.delete(id);
+  }
+
+  function drawCanopyCrown(ctx,{x,y,s,id,air},clearance,bend,lite,rear=false){
+    const opacity=bounds=>{
+      const front=canopyFade(bounds,clearance);
+      return rear?(1-front)*.87:front;
+    };
+    const top=y-92*s;
+    const branchAlpha=opacity({x,y:top+4*s,rx:56*s,ry:15*s});
+    if(branchAlpha>.02){
+      ctx.save();ctx.globalAlpha*=branchAlpha;
+      line(ctx,'#4f5134',6*s,[[x-55*s,top],[x-19*s,top+12*s],[x,top+8*s],[x+52*s,top-12*s]]);
+      line(ctx,'#968456',1.25*s,[[x-44*s,top],[x-12*s,top+8*s],[x+8*s,top+3*s],[x+43*s,top-12*s]]);
+      ctx.restore();
+    }
+    const clusters=[[-49,-6,34],[-27,-28,41],[31,-29,46],[53,-3,36],[3,-9,46]];
+    for(const [i,[dx,dy,r]] of clusters.entries()){
+      const px=x+(dx+air*(3+i)+bend*6)*s,py=top+(dy+air*1.9)*s,radius=r*s;
+      const alpha=opacity({x:px,y:py,rx:radius*1.23,ry:radius*.83});
+      if(alpha<=.02)continue;
+      ctx.save();ctx.translate(px,py);ctx.scale(radius,radius*.77);ctx.globalAlpha*=alpha;
+      const crown=ctx.createRadialGradient(-.36,-.45,.02,0,0,1.17);
+      crown.addColorStop(0,i%2?'#739955':'#568d52');crown.addColorStop(.49,i%2?'#3e7648':'#316e49');crown.addColorStop(1,'#194832');
+      ctx.fillStyle=crown;ctx.beginPath();ctx.moveTo(1,0);
+      for(let j=1;j<=10;j++){
+        const a=j*TAU/10,mid=a-TAU/20,ruff=1.12+seeded(id*79+i*10+j,74)*.18;
+        ctx.quadraticCurveTo(Math.cos(mid)*ruff,Math.sin(mid)*ruff,Math.cos(a),Math.sin(a));
+      }
+      ctx.closePath();ctx.fill();
+      for(let j=0;j<(lite?2:7);j++){
+        const ax=seeded(id*97+i*8+j,53)*1.3-.64,ay=seeded(id*97+i*8+j,29)*1.22-.62;
+        const dx=.18+seeded(id*73+i*8+j,16)*.20,dy=j%2?.18:-.20;
+        paintedLeaf(ctx,ax,ay,dx,dy,.10,j%3===0?'rgba(192,210,129,.39)':'rgba(119,167,93,.53)');
+        if(!lite)line(ctx,'rgba(196,215,151,.35)',.014,[[ax,ay],[ax+dx*.72,ay+dy*.69]]);
+      }
+      ctx.restore();
+    }
+  }
+
   function drawWallDamage(ctx,x,y,w,h,s,heavy){
     const bx=x+w*.86,by=y+h*.49,baseY=y+h;
     line(ctx,'#715d4c',1.15*s,[[bx,by],[bx-4*s,by+6*s],[bx+2*s,by+12*s],[bx-3*s,by+18*s]]);
@@ -1505,6 +1714,7 @@
     }
     drawWaterBridges(ctx,options.waterZones,{view,heavy:options.heavy});
     drawMapLighting(ctx,view,{worldW,worldH,weather:options.weather});
+    if(options.canopy&&Number(options.level)===1)drawCanopyGround(ctx,view,options,onRoad);
     const world={width:worldW,height:worldH};
     if(options.night){
       const truck=nightRoadsideTruck(nightRoads,{anchor:options.night.anchor,world,waterZones:options.waterZones,clearZones:options.clearZones,buildings:nightBuildings});
@@ -1896,5 +2106,5 @@
     ctx.restore();
   }
 
-  return Object.freeze({VERSION,beginTerrainReactions,endTerrainReactions,contactStep,drawGroundShadow,drawMountainRock,drawRescueDevice,drawCaptureCageFinish,drawCommanderBanner,drawWildlifeRifle,drawMedDrone,drawSoldierPortrait,drawVehicle,drawVehicleShadow,truckExitLane,drawBoardingTransport,drawRescueBoatScene,drawCaptureCage,sceneryOpacity,routeBlockers,drawCollisionBoundary,drawObjectiveBeacon,storyFamilyForLevel,drawGroundTexture,drawTerrainPath,drawMapTree,drawMapHouse,drawMapWaterSurface,drawMapWater,drawWaterBridges,drawRainPuddles,drawMapLighting,stormWeather,drawStormRain,drawNightRescueGround,nightRoadsideTruck,drawRoadsideLights,territorySites,drawTerritoryClues,drawStoryMapFoundation,drawSoldier,drawCivilian,drawShelterArrival,noteTigerSteering,sampleTigerTurn,trackTigerTurn,tigerVisualState,drawTiger,drawBattlefieldFinish});
+  return Object.freeze({VERSION,beginTerrainReactions,endTerrainReactions,drawCanopyForeground,contactStep,drawGroundShadow,drawMountainRock,drawRescueDevice,drawCaptureCageFinish,drawCommanderBanner,drawWildlifeRifle,drawMedDrone,drawSoldierPortrait,drawVehicle,drawVehicleShadow,truckExitLane,drawBoardingTransport,drawRescueBoatScene,drawCaptureCage,sceneryOpacity,routeBlockers,drawCollisionBoundary,drawObjectiveBeacon,storyFamilyForLevel,drawGroundTexture,drawTerrainPath,drawMapTree,drawMapHouse,drawMapWaterSurface,drawMapWater,drawWaterBridges,drawRainPuddles,drawMapLighting,stormWeather,drawStormRain,drawNightRescueGround,nightRoadsideTruck,drawRoadsideLights,territorySites,drawTerritoryClues,drawStoryMapFoundation,drawSoldier,drawCivilian,drawShelterArrival,noteTigerSteering,sampleTigerTurn,trackTigerTurn,tigerVisualState,drawTiger,drawBattlefieldFinish});
 });
