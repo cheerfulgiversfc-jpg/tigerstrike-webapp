@@ -5,7 +5,7 @@
 })(typeof globalThis!=="undefined"?globalThis:this,function(waterTerrain,chapterMaps,encounters,routes,fields,vehicleArt){
   "use strict";
 
-  const VERSION="18.19";
+  const VERSION="18.20";
   const TAU=Math.PI*2;
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,Number(value)||0));
   // World-space projection from light above and to the left.
@@ -248,7 +248,7 @@
     // Paddles alternate at the waterline; legs are submerged, not walking.
     for(const side of [-1,1])line(ctx,animal?'#c78d42':(options.uniformPalette?.body||'#687d53'),animal?4:5,[[side*(animal?20:9),0],[side*((animal?20:9)+strength*10),2+Math.sin(phase+side)*strength*4]]);
     ctx.restore();ctx.save();ctx.beginPath();ctx.rect(x-130*scale,y-140*scale,260*scale,140*scale);ctx.clip();
-    canopyActor(ctx,x,y,scale,0,animal?79:44,animal);
+    canopyActor(ctx,x,y,scale,0,animal?79:44,{tiger:animal,protect:true});
     const drawn=paint(ctx,{...entity,y:y+(animal?5:15)*scale+Math.sin(phase)*.6},{...options,swimming:false,walking:false,running:false,pouncing:false,assist:null,escort:null,blend:0,noGround:true});ctx.restore();
     return {...drawn,x,y,labelY:y-(animal?63:43)*scale,barY:y+28*scale};
   }
@@ -273,7 +273,7 @@
     const bob=(1-Math.cos(phase*2))*.28*blend,scale=clamp(options.scale??1,.25,4);
     const detail=scale>=.8&&!globalThis.TigerSmoothPlay?.policy().battery,skin=entity.skin||options.skin||"#c69978";
     const box=(x,y,w,h,color,r=2)=>{ctx.fillStyle=color;rounded(ctx,x,y,w,h,r);ctx.fill();};
-    const sun=options.noGround?0:canopyActor(ctx,x,y,scale,downed?0:blend,46);
+    const sun=options.noGround?0:canopyActor(ctx,x,y,scale,downed?0:blend,46,{protect:downed||reach>.08});
     if(!options.noGround&&!downed)pressGrass(ctx,x,y+27*scale,blend,options.moveX??Math.cos(face),options.moveY??Math.sin(face));
     if(!options.noGround)drawGroundShadow(ctx,x,y,17,scale,0,downed?.7:1);
     ctx.save();ctx.translate(x,y);ctx.scale(facing*scale,scale);
@@ -480,7 +480,7 @@
     const supportSide=support&&options.escort.dx*facing<0?-1:1;
     const lookX=clamp(expression?.lookX,-1,1)*facing,lookY=clamp(expression?.lookY,-1,1);
     const lean=supportSide*support*4.5+lookX*alert*(1-blend)*1.8;
-    const sun=options.noGround?0:canopyActor(ctx,x,y,scale,blend,48);
+    const sun=options.noGround?0:canopyActor(ctx,x,y,scale,blend,48,{protect:alert>.6||injured||entity.secured||assist?.reach>.08});
     const waveSide=injured||Math.abs(expression?.waveX||0)<8?1:Math.sign(expression.waveX)*facing;
     const signal=clamp(expression?.signal,0,1)*(1-clamp(blend/.25,0,1))*(1-support)*(1-clamp(assist?.reach,0,1));
     const shoulders=relief*(2.4+Math.sin(now/420)*.42)-alert*2.8;
@@ -718,7 +718,7 @@
     const hit=!globalThis.TigerCombatFeel?.settings().reducedFlashes&&now<Number(entity.hitFlashUntil||entity.hitUntil||0);
     const detail=scale>=.8&&!globalThis.TigerSmoothPlay?.policy().battery;
     const legBase=rest?17:26;
-    const sun=options.noGround?0:canopyActor(ctx,x,y,scale,moving?blend:0,79,true);
+    const sun=options.noGround?0:canopyActor(ctx,x,y,scale,moving?blend:0,79,{tiger:true,protect:rest||state.warning||state.pouncing||state.striking||now<Number(entity._fieldPounceResolveAt||0)});
     const box=(x,y,w,h,color,r=2)=>{ctx.fillStyle=color;rounded(ctx,x,y,w,h,r);ctx.fill();};
     if(!options.noGround&&moving&&!state.pouncing)pressGrass(ctx,x,y+legBase*scale,blend,options.moveX??facing,options.moveY??0);
     if(!options.noGround)drawGroundShadow(ctx,x,y,32-leap*3,scale,leap);
@@ -1034,10 +1034,12 @@
     return alpha;
   }
 
-  function canopyActor(ctx,x,y,scale,pace,r,tiger=false){
+  function canopyActor(ctx,x,y,scale,pace,r,{tiger=false,protect=false}={}){
     const frame=activeTerrain(ctx),canopy=frame?.canopy;
     if(!canopy)return 0;
-    canopy.actors.push({x,y,r:Math.max(30,r*scale),top:y-(tiger?113:85)*scale,bottom:y+44*scale,pace,foot:y+25*scale});
+    const foot=y+(tiger?26:29)*scale,halfWidth=(tiger?58:23)*scale;
+    const body={left:x-halfWidth,right:x+halfWidth,top:y-(tiger?31:36)*scale,bottom:foot+3*scale};
+    canopy.actors.push({x,y,r:Math.max(30,r*scale),top:y-(tiger?113:85)*scale,bottom:y+44*scale,pace,foot,body,protect});
     let light=0;
     for(const tree of canopy.trees){
       const dx=(x-tree.sunX)/(69*tree.s),dy=(y+18*scale-tree.sunY)/(36*tree.s);
@@ -1059,22 +1061,65 @@
     ctx.quadraticCurveTo(x+dx*.64-sideX,y+dy*.64-sideY,x,y);ctx.fill();
   }
 
-  function drawCanopyTrunk(ctx,tree){
+  function drawCanopyTrunk(ctx,tree,foreground=false){
     const {x,y,s}=tree;
     ctx.save();ctx.translate(x,y);ctx.scale(s,s);
-    ellipse(ctx,5,4,33,8,'rgba(10,27,19,.26)',-.09);
-    ctx.fillStyle='#5a5137';ctx.beginPath();ctx.moveTo(-32,6);ctx.quadraticCurveTo(-12,-4,-9,-25);
-    ctx.lineTo(-7,-86);ctx.lineTo(9,-96);ctx.quadraticCurveTo(5,-42,12,-15);
-    ctx.quadraticCurveTo(14,-1,30,3);ctx.quadraticCurveTo(16,8,4,1);
-    ctx.quadraticCurveTo(-5,12,-32,6);ctx.fill();
+    if(!foreground){
+      ellipse(ctx,5,4,33,8,'rgba(10,27,19,.26)',-.09);
+      ctx.fillStyle='#5a5137';ctx.beginPath();ctx.moveTo(-32,6);ctx.quadraticCurveTo(-12,-4,-9,-25);
+      ctx.lineTo(-7,-86);ctx.lineTo(9,-96);ctx.quadraticCurveTo(5,-42,12,-15);
+      ctx.quadraticCurveTo(14,-1,30,3);ctx.quadraticCurveTo(16,8,4,1);
+      ctx.quadraticCurveTo(-5,12,-32,6);ctx.fill();
+    }
     const bark=ctx.createLinearGradient(-12,0,12,0);
     bark.addColorStop(0,'#373d2c');bark.addColorStop(.36,'#887351');bark.addColorStop(.58,'#736448');bark.addColorStop(1,'#3a432d');
     ctx.fillStyle=bark;ctx.beginPath();ctx.moveTo(-13,2);ctx.quadraticCurveTo(-3,-27,-8,-58);
     ctx.lineTo(-11,-89);ctx.lineTo(10,-99);ctx.quadraticCurveTo(3,-46,14,0);
     ctx.quadraticCurveTo(6,-3,0,4);ctx.quadraticCurveTo(-8,-1,-13,2);ctx.fill();
-    line(ctx,'#9b8457',1.25,[[-25,5],[-13,0],[-5,-14],[-1,-37],[-2,-60]]);
+    line(ctx,'#9b8457',1.25,foreground?[[-5,-14],[-1,-37],[-2,-60]]:[[-25,5],[-13,0],[-5,-14],[-1,-37],[-2,-60]]);
     line(ctx,'#4c4934',1.55,[[10,1],[5,-15],[3,-36],[4,-58],[5,-73]]);
-    line(ctx,'#819053',1.65,[[-16,2],[-8,-5],[-5,-19],[-4,-25]]);
+    if(!foreground)line(ctx,'#819053',1.65,[[-16,2],[-8,-5],[-5,-19],[-4,-25]]);
+    ctx.restore();
+  }
+
+  function drawTrunkDepth(ctx,tree,{actors,labels,zones,softTrunks}){
+    const {x,y,s}=tree;
+    const bark={left:x-15*s,right:x+15*s,top:y-101*s,bottom:y+5*s};
+    const overlaps=box=>box.left<bark.right&&box.right>bark.left&&box.top<bark.bottom&&box.bottom>bark.top;
+    const behind=[],excluded=[];
+    let alpha=1;
+    for(const actor of actors){
+      if(!overlaps(actor.body))continue;
+      const depth=y-actor.foot;
+      if(depth<=0||actor.protect){excluded.push(actor.body);continue;}
+      const shoulder=clamp(Math.abs(x-actor.x)/((actor.body.right-actor.body.left)*.44),0,1);
+      const crossing=clamp(depth/(12*s),0,1);
+      // Show the bark edge at a shallow overlap. At the center of the
+      // crossing the actor must still read through the trunk.
+      alpha=Math.min(alpha,(softTrunks ? .12+shoulder*.25 : .17+shoulder*.42)*crossing);
+      behind.push(actor.body);
+    }
+    if(!behind.length||alpha<.015)return;
+    for(const label of labels){
+      const box={left:label.x-label.r,right:label.x+label.r,top:label.top,bottom:label.bottom};
+      if(overlaps(box))excluded.push(box);
+    }
+    for(const point of zones){
+      if(!point.objective)continue;
+      const box={left:point.x-point.r,right:point.x+point.r,top:point.top,bottom:point.bottom};
+      if(overlaps(box))excluded.push(box);
+    }
+    const rect=box=>ctx.rect(box.left,box.top,box.right-box.left,box.bottom-box.top);
+    ctx.save();ctx.beginPath();
+    for(const box of behind)rect(box);
+    ctx.clip();
+    // Intersect each cutout separately so overlapping protected areas never
+    // cancel one another. Far-side actors give way only inside the bark.
+    for(const box of excluded){
+      ctx.beginPath();rect(bark);rect(box);ctx.clip('evenodd');
+    }
+    ctx.globalAlpha*=alpha;
+    drawCanopyTrunk(ctx,tree,true);
     ctx.restore();
   }
 
@@ -1129,7 +1174,9 @@
       const air=sky?Math.sin(sky+id*1.73):0;
       return {...tree,air,sunX:x+(83+air*10)*s,sunY:y+(17+air*4)*s};
     });
-    frame.canopy={trees,zones,actors:[],labels:[],lite,quiet,daylight,darkness,bends};
+    const cssWidth=ctx.canvas?.clientWidth||view.w,cssHeight=ctx.canvas?.clientHeight||view.h;
+    const softTrunks=lite||quiet||cssWidth<=500||cssHeight<=340;
+    frame.canopy={trees,zones,actors:[],labels:[],lite,quiet,daylight,darkness,bends,softTrunks};
     for(const tree of trees){
       const {x,y,s,air,sunX,sunY}=tree;
       ctx.save();ctx.translate(x+36*s,y+29*s);ctx.scale(1,.53);ctx.rotate(.22);
@@ -1198,6 +1245,7 @@
       const old=previous&&now-previous.at<550?previous.bend:0;
       const bend=lite||quiet?0:old+(pressure-old)*(1-Math.exp(-dt/(pressure?62:155)));
       if(bend||pressure)bends.set(id,{at:now,bend});else bends.delete(id);
+      if(actors.length)drawTrunkDepth(ctx,tree,canopy);
       drawCanopyCrown(ctx,tree,clearance,bend,lite,darkness);
     }
     for(const [id,bend] of bends)if(now-bend.at>550)bends.delete(id);

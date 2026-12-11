@@ -653,3 +653,55 @@ for(const level of [1,24,67,84,94])test(`Mission ${level} Co-op keeps phone-widt
   assert.equal(steps.at(-1),'warning');
   assert.equal(harness.stats().depth,0);
 });
+
+test('trunk depth follows actor feet and leaves a clear cutaway for faces, labels and threats',()=>{
+  const view={x:510,y:1760,w:740,h:590};
+  function drawAt(width,level,placeActors){
+    const calls=[];
+    const ctx=new Proxy({}, {get:(_,key)=>{
+      if(key==='canvas')return {clientWidth:width,clientHeight:500};
+      if(key==='globalAlpha')return 1;
+      if(/create.*Gradient/.test(key))return (...args)=>{calls.push([key,...args]);return {addColorStop:(...args)=>calls.push(['stop',...args])};};
+      return (...args)=>calls.push([key,...args]);
+    },set:(_,key,val)=>{calls.push([key,val]);return true;}});
+    art.beginTerrainReactions(ctx,{id:'trunk-test',view,now:1500});
+    art.drawStoryMapFoundation(ctx,{level,worldW:4800,worldH:2800,now:1500,view,canopy:true});
+    const barkIndex=calls.findIndex(([key,_offset,color])=>key==='stop'&&color==='#373d2c');
+    const root=calls.slice(0,barkIndex).findLast(([key])=>key==='translate');
+    if(placeActors)placeActors(ctx,root?.[1],root?.[2]);
+    calls.length=0;
+    art.drawCanopyForeground(ctx);
+    art.endTerrainReactions(ctx);
+    const bark=calls.findIndex(([key,_offset,color])=>key==='stop'&&color==='#373d2c');
+    const alpha=bark<0?0:calls.slice(0,bark).findLast(([key])=>key==='globalAlpha')?.[1];
+    return {alpha,calls};
+  }
+  function farSoldier(ctx,x,y,offset=17){art.drawSoldier(ctx,{x:x+offset,y:y-63},{blend:.8});}
+  const back=drawAt(980,1,farSoldier),phone=drawAt(360,1,farSoldier);
+  assert(back.alpha>.35&&back.alpha<.6);
+  assert(phone.alpha>.20&&phone.alpha<.38);
+  const center=drawAt(360,1,(ctx,x,y)=>farSoldier(ctx,x,y,0));
+  assert(center.alpha>0&&center.alpha<phone.alpha);
+  const front=drawAt(360,1,(ctx,x,y)=>art.drawSoldier(ctx,{x,y:y-10}));
+  assert.equal(front.alpha,0,'walk in front of the bark when feet are below the root');
+  for(const kind of ['soldier','tiger','civilian']){
+    const draw={soldier:art.drawSoldier,tiger:art.drawTiger,civilian:art.drawCivilian}[kind];
+    const safe=drawAt(360,1,(ctx,x,y)=>draw(ctx,{x:x+15,y:y-63,hp:100,hpMax:100}));
+    assert(safe.alpha>0,kind);
+  }
+  for(const protect of [
+    (ctx,x,y)=>art.drawTiger(ctx,{x,y:y-63,hp:100,hpMax:100},{now:1500,attack:{kind:'bite',startedAt:1400,resolveAt:1700}}),
+    (ctx,x,y)=>art.drawCivilian(ctx,{x,y:y-63,injured:true}),
+    (ctx,x,y)=>art.drawSoldier(ctx,{x,y:y-63,downed:true}),
+    (ctx,x,y)=>art.drawTiger(ctx,{x,y:y-63,hp:100,hpMax:100,_fieldPounceResolveAt:1700},{now:1500})
+  ])assert.equal(drawAt(360,1,protect).alpha,0);
+  const crowded=drawAt(360,1,(ctx,x,y)=>{
+    farSoldier(ctx,x,y);
+    art.drawCivilian(ctx,{x:x-12,y:y-15});
+    art.reserveCanopyLabel(ctx,x,y-70,135,12);
+  });
+  assert(crowded.alpha>0);
+  assert.equal(crowded.calls.filter(([key,mode])=>key==='clip'&&mode==='evenodd').length,2);
+  assert(!crowded.calls.some(([key,color])=>key==='fillStyle'&&color==='#5a5137'),'root art stays beneath the actors');
+  assert.equal(drawAt(360,31).alpha,0);
+});
