@@ -5,7 +5,7 @@
 })(typeof globalThis!=="undefined"?globalThis:this,function(waterTerrain,chapterMaps,encounters,routes,fields,vehicleArt){
   "use strict";
 
-  const VERSION="18.20";
+  const VERSION="18.21";
   const TAU=Math.PI*2;
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,Number(value)||0));
   // World-space projection from light above and to the left.
@@ -77,7 +77,10 @@
     for(const [key,bend] of bends)if(now-bend.at>=GRASS_RECOVERY_MS||now<bend.at)bends.delete(key);
     const inView=view?(x,y)=>x>=view.x-32&&x<=view.x+view.w+32&&y>=view.y-32&&y<=view.y+view.h+32:()=>true;
     terrainFrames.set(ctx,{active:true,id,now,inView,waterZones,heavy:terrainDetailReduced({heavy}),
-      soft:!!globalThis.TigerCombatFeel?.settings().reducedFlashes,bends,canopyBends:previous&&previous.id===id?previous.canopyBends:new Map(),roads:[],soil:[],puddles:[],objectives:[],wet:false,urban:false});
+      soft:!!globalThis.TigerCombatFeel?.settings().reducedFlashes,bends,
+      canopyBends:previous&&previous.id===id?previous.canopyBends:new Map(),
+      canopyBranches:previous&&previous.id===id?previous.canopyBranches:new Map(),
+      roads:[],soil:[],puddles:[],objectives:[],wet:false,urban:false});
   }
   function endTerrainReactions(ctx){
     const frame=terrainFrames.get(ctx);
@@ -273,7 +276,9 @@
     const bob=(1-Math.cos(phase*2))*.28*blend,scale=clamp(options.scale??1,.25,4);
     const detail=scale>=.8&&!globalThis.TigerSmoothPlay?.policy().battery,skin=entity.skin||options.skin||"#c69978";
     const box=(x,y,w,h,color,r=2)=>{ctx.fillStyle=color;rounded(ctx,x,y,w,h,r);ctx.fill();};
-    const sun=options.noGround?0:canopyActor(ctx,x,y,scale,downed?0:blend,46,{protect:downed||reach>.08});
+    const sun=options.noGround?0:canopyActor(ctx,x,y,scale,downed?0:blend,46,{
+      protect:downed||reach>.08,branchDy:options.moveY??Math.sin(face)
+    });
     if(!options.noGround&&!downed)pressGrass(ctx,x,y+27*scale,blend,options.moveX??Math.cos(face),options.moveY??Math.sin(face));
     if(!options.noGround)drawGroundShadow(ctx,x,y,17,scale,0,downed?.7:1);
     ctx.save();ctx.translate(x,y);ctx.scale(facing*scale,scale);
@@ -718,7 +723,10 @@
     const hit=!globalThis.TigerCombatFeel?.settings().reducedFlashes&&now<Number(entity.hitFlashUntil||entity.hitUntil||0);
     const detail=scale>=.8&&!globalThis.TigerSmoothPlay?.policy().battery;
     const legBase=rest?17:26;
-    const sun=options.noGround?0:canopyActor(ctx,x,y,scale,moving?blend:0,79,{tiger:true,protect:rest||state.warning||state.pouncing||state.striking||now<Number(entity._fieldPounceResolveAt||0)});
+    const sun=options.noGround?0:canopyActor(ctx,x,y,scale,moving?blend:0,79,{
+      tiger:true,protect:rest||state.warning||state.pouncing||state.striking||now<Number(entity._fieldPounceResolveAt||0),
+      branchDy:options.moveY??Math.sin(Number(entity.heading)||0)
+    });
     const box=(x,y,w,h,color,r=2)=>{ctx.fillStyle=color;rounded(ctx,x,y,w,h,r);ctx.fill();};
     if(!options.noGround&&moving&&!state.pouncing)pressGrass(ctx,x,y+legBase*scale,blend,options.moveX??facing,options.moveY??0);
     if(!options.noGround)drawGroundShadow(ctx,x,y,32-leap*3,scale,leap);
@@ -1034,12 +1042,12 @@
     return alpha;
   }
 
-  function canopyActor(ctx,x,y,scale,pace,r,{tiger=false,protect=false}={}){
+  function canopyActor(ctx,x,y,scale,pace,r,{tiger=false,protect=false,branchDy=null}={}){
     const frame=activeTerrain(ctx),canopy=frame?.canopy;
     if(!canopy)return 0;
     const foot=y+(tiger?26:29)*scale,halfWidth=(tiger?58:23)*scale;
     const body={left:x-halfWidth,right:x+halfWidth,top:y-(tiger?31:36)*scale,bottom:foot+3*scale};
-    canopy.actors.push({x,y,r:Math.max(30,r*scale),top:y-(tiger?113:85)*scale,bottom:y+44*scale,pace,foot,body,protect});
+    canopy.actors.push({x,y,r:Math.max(30,r*scale),top:y-(tiger?113:85)*scale,bottom:y+44*scale,pace,foot,body,protect,branchDy});
     let light=0;
     for(const tree of canopy.trees){
       const dx=(x-tree.sunX)/(69*tree.s),dy=(y+18*scale-tree.sunY)/(36*tree.s);
@@ -1079,6 +1087,67 @@
     line(ctx,'#9b8457',1.25,foreground?[[-5,-14],[-1,-37],[-2,-60]]:[[-25,5],[-13,0],[-5,-14],[-1,-37],[-2,-60]]);
     line(ctx,'#4c4934',1.55,[[10,1],[5,-15],[3,-36],[4,-58],[5,-73]]);
     if(!foreground)line(ctx,'#819053',1.65,[[-16,2],[-8,-5],[-5,-19],[-4,-25]]);
+    ctx.restore();
+  }
+
+  const branchReach=72;
+  const branchKey=(id,side)=>id*2+(side>0?1:0);
+
+  function branchBend(state,now){
+    if(!state||now<state.at||now-state.at>560)return 0;
+    if(state.releasedAt===null)return state.bend;
+    const age=Math.max(0,now-state.releasedAt);
+    // A short, damped spring takes the tip just past its resting position.
+    return state.bend*Math.exp(-age/108)*Math.cos(age/78);
+  }
+
+  function updateLowBranches(tree,canopy,now){
+    const {id,x,y,s}=tree,{actors,branches,quiet,lite}=canopy;
+    for(const side of [-1,1]){
+      const key=branchKey(id,side),previous=branches.get(key);
+      if(quiet){branches.delete(key);continue;}
+      let load=0;
+      for(const actor of actors){
+        if(actor.protect||actor.pace<=.08||!Number.isFinite(actor.branchDy))continue;
+        const reach=side*(actor.x-x)/s;
+        if(reach<18||reach>branchReach+18||Math.abs(actor.foot-y)>74*s)continue;
+        const along=clamp((reach-18)/(branchReach-18),0,1);
+        const height=y+(-58+19*along)*s;
+        const gap=Math.max(0,actor.body.top-height,height-actor.body.bottom);
+        const contact=clamp(1-gap/(18*s),0,1)*clamp(1-Math.abs(reach-55)/43,0,1);
+        const pressure=contact*clamp(actor.pace*1.9,0,1);
+        const push=pressure*(actor.branchDy<-.25?-1:1);
+        if(Math.abs(push)>Math.abs(load))load=push;
+      }
+      if(Math.abs(load)>.025){
+        const dt=clamp(now-(previous?.at??now-16),1,85);
+        const bend=branchBend(previous,now),amplitude=lite ? .58 : 1;
+        branches.set(key,{bend:bend+(load*amplitude-bend)*(1-Math.exp(-dt/43)),at:now,releasedAt:null});
+      }else if(previous&&previous.releasedAt===null){
+        branches.set(key,{bend:branchBend(previous,now),at:now,releasedAt:now});
+      }
+    }
+  }
+
+  function drawLowBranch(ctx,tree,side,bend,lite,darkness,zones){
+    const {x,y,s}=tree;
+    const tipY=-39+bend*21,tipX=branchReach-bend*bend*4;
+    const opacity=canopyFade({x:x+side*47*s,y:y-46*s,rx:37*s,ry:43*s},zones);
+    if(opacity<=.02)return;
+    ctx.save();ctx.translate(x,y);ctx.scale(side*s,s);ctx.globalAlpha*=opacity;
+    ctx.strokeStyle=darkness?'#354d40':'#4b573a';ctx.lineWidth=4.2;ctx.lineCap='round';
+    ctx.beginPath();ctx.moveTo(4,-59);ctx.quadraticCurveTo(33,-60+bend*6,tipX,tipY);ctx.stroke();
+    ctx.strokeStyle=darkness?'#57745a':'#899867';ctx.lineWidth=1.15;
+    ctx.beginPath();ctx.moveTo(6,-60);ctx.quadraticCurveTo(33,-61+bend*6,tipX,tipY-1);ctx.stroke();
+    const count=lite?3:6;
+    for(let i=0;i<count;i++){
+      const t=.37+.58*i/(count-1),u=1-t;
+      const px=u*u*4+2*u*t*33+t*t*tipX,py=u*u*-59+2*u*t*(-60+bend*6)+t*t*tipY;
+      const spread=(i%2?-1:1)*(12+(1-t)*11);
+      const leafX=12+5*t,leafY=spread+bend*6*t;
+      paintedLeaf(ctx,px,py,leafX,leafY,5.5,darkness?'#325748':i%2?'#477a47':'#64964e');
+      if(!lite)line(ctx,darkness?'#638368':'#9ab66f',.66,[[px,py],[px+leafX*.68,py+leafY*.68]]);
+    }
     ctx.restore();
   }
 
@@ -1168,7 +1237,7 @@
       const r=Math.max(125,zone.r);
       return {...zone,r,top:zone.top??zone.y-r-93,bottom:zone.bottom??zone.y+r+15};
     });
-    const bends=frame.canopyBends;
+    const bends=frame.canopyBends,branches=frame.canopyBranches;
     const trees=canopyTreesInView(view,chapter,river,onRoad,waterZones,structures,zones).map(tree=>{
       const {id,x,y,s}=tree;
       const air=sky?Math.sin(sky+id*1.73):0;
@@ -1176,7 +1245,7 @@
     });
     const cssWidth=ctx.canvas?.clientWidth||view.w,cssHeight=ctx.canvas?.clientHeight||view.h;
     const softTrunks=lite||quiet||cssWidth<=500||cssHeight<=340;
-    frame.canopy={trees,zones,actors:[],labels:[],lite,quiet,daylight,darkness,bends,softTrunks};
+    frame.canopy={trees,zones,actors:[],labels:[],lite,quiet,daylight,darkness,bends,branches,softTrunks};
     for(const tree of trees){
       const {x,y,s,air,sunX,sunY}=tree;
       ctx.save();ctx.translate(x+36*s,y+29*s);ctx.scale(1,.53);ctx.rotate(.22);
@@ -1209,6 +1278,9 @@
         drawCanopyCrown(ctx,tree,zones,bend,lite,darkness,true);
       }
       for(const side of [-1,1]){
+        // Low branches draw behind actors and their labels, even during contact.
+        const flex=quiet?0:branchBend(branches.get(branchKey(tree.id,side)),frame.now);
+        drawLowBranch(ctx,tree,side,flex,lite,darkness,objectiveZones);
         const fx=x+side*23*s,fy=y+6*s;
         const fernAlpha=canopyFade({x:fx,y:fy-12*s,rx:22*s,ry:21*s},objectiveZones);
         if(fernAlpha<=.02)continue;
@@ -1245,10 +1317,12 @@
       const old=previous&&now-previous.at<550?previous.bend:0;
       const bend=lite||quiet?0:old+(pressure-old)*(1-Math.exp(-dt/(pressure?62:155)));
       if(bend||pressure)bends.set(id,{at:now,bend});else bends.delete(id);
+      if(actors.length||canopy.branches.size)updateLowBranches(tree,canopy,now);
       if(actors.length)drawTrunkDepth(ctx,tree,canopy);
       drawCanopyCrown(ctx,tree,clearance,bend,lite,darkness);
     }
     for(const [id,bend] of bends)if(now-bend.at>550)bends.delete(id);
+    for(const [id,branch] of canopy.branches)if(now-branch.at>560)canopy.branches.delete(id);
   }
 
   function drawCanopyCrown(ctx,{x,y,s,id,air},clearance,bend,lite,darkness,rear=false){

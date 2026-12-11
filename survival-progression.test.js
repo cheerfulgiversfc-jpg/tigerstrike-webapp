@@ -92,7 +92,7 @@ test("Survival remains lethal-only with no capture shortcut", () => {
 });
 
 test("V11.4 cache bust reaches Telegram clients", () => {
-  assert(game.includes('const TS_BUILD = "5329"'));
+  assert(game.includes('const TS_BUILD = "5330"'));
   assert(html.includes("V13.0"));
-  assert(html.includes("game.js?v=5329-jungle-trunk-depth"));
+  assert(html.includes("game.js?v=5330-jungle-branch-contact"));
 });

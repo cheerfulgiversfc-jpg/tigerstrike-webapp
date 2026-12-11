@@ -705,3 +705,63 @@ test('trunk depth follows actor feet and leaves a clear cutaway for faces, label
   assert(!crowded.calls.some(([key,color])=>key==='fillStyle'&&color==='#5a5137'),'root art stays beneath the actors');
   assert.equal(drawAt(360,31).alpha,0);
 });
+
+test('one low branch follows a brush and springs back without shifting its attachment',()=>{
+  const view={x:510,y:1760,w:740,h:590};
+  function scene({heavy=false}={}){
+    const {ctx,calls}=canvas(true);
+    let root,scale;
+    function frame(now,actor='',side=1,dy=0,run='branch-contact'){
+      calls.length=0;
+      art.beginTerrainReactions(ctx,{id:run,view,now,heavy});
+      art.drawStoryMapFoundation(ctx,{level:1,worldW:4800,worldH:2800,now,view,canopy:true,heavy});
+      const tips=[];
+      for(let i=0;i<calls.length;i++){
+        if(calls[i][0]!=='strokeStyle'||calls[i][1]!=='#4b573a')continue;
+        const anchor=calls.slice(Math.max(0,i-5),i).find(row=>row[0]==='translate');
+        const transform=calls.slice(Math.max(0,i-5),i).find(row=>row[0]==='scale');
+        const curve=calls.slice(i,i+10).find(row=>row[0]==='quadraticCurveTo');
+        assert.deepEqual(calls.slice(i,i+10).find(row=>row[0]==='moveTo'),['moveTo',4,-59]);
+        if(!root){root=anchor.slice(1);scale=transform[2];}
+        if(anchor[1]===root[0]&&anchor[2]===root[1]){
+          tips[transform[1]<0?0:1]=curve[4];
+        }
+      }
+      assert.equal(tips.length,2);
+      if(actor){
+        const point={x:root[0]+side*55*scale,y:root[1]-55*scale,hp:100,hpMax:100};
+        const paint=actor==='tiger'?art.drawTiger:actor==='civilian'?art.drawCivilian:art.drawSoldier;
+        paint(ctx,point,{now,blend:actor==='idle'?0:1,walking:actor!=='idle',moveY:dy});
+      }
+      art.drawCanopyForeground(ctx);art.endTerrainReactions(ctx);
+      return tips;
+    }
+    return frame;
+  }
+  for(const actor of ['soldier','tiger']){
+    const frame=scene();
+    assert.deepEqual(frame(1000,actor),[-39,-39]);
+    frame(1050,actor);
+    const bent=frame(1100,actor);
+    assert.equal(bent[0],-39);
+    assert(bent[1]>-28,actor);
+    const released=frame(1120);
+    const recovering=frame(1190);
+    const spring=frame(1320);
+    assert(recovering[1]<released[1]&&recovering[1]>-39);
+    assert(spring[1]<-39&&spring[1]>-43);
+    assert.deepEqual(frame(1740),[-39,-39]);
+  }
+  const left=scene();
+  left(1000,'soldier',-1,-1);left(1050,'soldier',-1,-1);
+  const raised=left(1100,'soldier',-1,-1);
+  assert(raised[0]<-45&&raised[1]===-39);
+  assert.deepEqual(left(1120,'',1,0,'new-run'),[-39,-39]);
+  for(const actor of ['idle','civilian']){
+    const frame=scene();frame(1000,actor);frame(1080,actor);
+    assert.deepEqual(frame(1120),[-39,-39]);
+  }
+  const lite=scene({heavy:true});lite(1000,'soldier');lite(1050,'soldier');
+  const soft=lite(1100,'soldier');
+  assert(soft[1]>-39&&soft[1]<-29);
+});
