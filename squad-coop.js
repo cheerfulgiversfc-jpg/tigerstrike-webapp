@@ -3679,7 +3679,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     const view={x:state.camera.x,y:state.camera.y,w,h};ctx.clearRect(0,0,w,h);ctx.save();const impactShake=combatPresentation?.shake(Date.now())||{x:0,y:0};ctx.translate(-view.x+impactShake.x,-view.y+impactShake.y);
     const battlefield=window.TigerStrikeBattlefieldRenderer;
     battlefield?.beginTerrainReactions?.(ctx,{id:`${snap.code}:${snap.startedAt}`,now:performance.now(),view,waterZones:snap.waterZones,
-      riverCrossing:snap.launchType==="shared-story"&&Number(snap.storyMissionLevel)===44&&snap.status==="active"&&!snap.expedition});
+      riverCrossing:snap.launchType==="shared-story"&&snap.status==="active"&&!snap.expedition});
     drawExpandedDistrict(ctx,snap,view);
     if(snap.rescueHouse && (snap.securedCivilianIds||[]).length){
       ctx.fillStyle='#bbf7d0';ctx.font='900 13px system-ui';ctx.textAlign='center';

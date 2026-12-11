@@ -88,3 +88,31 @@ test('jungle canopy placement is stable per chapter and stays off riverbeds and 
     assert(!night.calls.some(([op,_offset,color])=>op==='color'&&String(color).startsWith('rgba(249,222,142,')));
   }
 });
+
+test('Solo and Co-op opt into river animation for active Story in all 100 levels',()=>{
+  // Execute the options from each client without running its game loop.
+  const config=source=>{
+    const match=source.match(/battlefield\?\.beginTerrainReactions\?\.\(ctx,(\{[^;]+riverCrossing:[^;]+\})\);/);
+    assert(match,'client passes river crossing options to the shared painter');
+    return vm.runInNewContext(`input=>{const {S,snap,waterZones:__mapWaterZones,tutorial,hq}=input;
+      const performance={now:()=>1000},window={__TUTORIAL_MODE__:tutorial},STORY_VARIANTS={CAMPAIGN:'campaign'};
+      const baseHqActive=()=>hq,frameIsSlow=()=>false,view={},camX=0,camY=0,viewW=360,viewH=580;
+      return (${match[1]});}`);
+  };
+  const solo=config(game),squad=config(coop);
+  const S={mode:'Story',_missionStartAt:100,storyVariant:'campaign'};
+  const snap={launchType:'shared-story',status:'active'};
+  for(let level=1;level<=100;level++){
+    const waterZones=maps.forMission(level).waterZones;
+    assert.equal(solo({S:{...S,storyLevel:level},waterZones}).riverCrossing,true);
+    const options=squad({snap:{...snap,storyMissionLevel:level,waterZones}});
+    assert.equal(options.riverCrossing,true);
+    assert.equal(options.waterZones,waterZones);
+  }
+  for(const input of [{tutorial:true},{hq:true},{S:{...S,mode:'Arcade'}},{S:{...S,storyVariant:'gauntlet'}},{S:{...S,missionEnded:true}}]){
+    assert.equal(solo({S,...input}).riverCrossing,false);
+  }
+  for(const change of [{launchType:'storm-extraction'},{status:'complete'},{expedition:{}}]){
+    assert.equal(squad({snap:{...snap,...change}}).riverCrossing,false);
+  }
+});
