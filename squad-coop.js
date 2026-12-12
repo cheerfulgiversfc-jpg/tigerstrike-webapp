@@ -3286,8 +3286,6 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       for(const water of (snap.waterZones||[])){if(!visible(water.x,water.y,Math.max(water.rx||0,water.ry||0)+80))continue;ctx.fillStyle="rgba(20,83,45,.56)";ctx.beginPath();ctx.ellipse(water.x,water.y,Number(water.rx||180)*.28,Number(water.ry||90)*.46,0,0,Math.PI*2);ctx.fill();ctx.strokeStyle="#4ade80";ctx.lineWidth=5;ctx.stroke();}if(visible(worldW*.54,worldH*.51,420)){ctx.fillStyle="rgba(67,20,7,.95)";roundRect(ctx,worldW*.54-145,worldH*.51-72,290,48,12);ctx.fill();ctx.fillStyle="#ffedd5";ctx.font="950 18px system-ui";ctx.textAlign="center";ctx.fillText("RIVER DELTA PACK • 11 TIGERS",worldW*.54,worldH*.51-41);}
     }else if(storyLevel === 50){
       const boss=(snap.tigers||[]).find((row)=>row.id==="s50_giant_river_tiger")||snap.boss||{x:worldW*.59,y:worldH*.55};if(visible(boss.x,boss.y,480)){ctx.fillStyle="rgba(8,47,73,.27)";ctx.beginPath();ctx.arc(boss.x,boss.y,340,0,Math.PI*2);ctx.fill();ctx.strokeStyle="#22d3ee";ctx.lineWidth=11;ctx.setLineDash([24,16]);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle="rgba(8,47,73,.96)";roundRect(ctx,boss.x-150,boss.y-92,300,50,13);ctx.fill();ctx.strokeStyle="#a5f3fc";ctx.lineWidth=4;ctx.stroke();ctx.fillStyle="#ecfeff";ctx.font="950 19px system-ui";ctx.textAlign="center";ctx.fillText("GIANT RIVER TIGER",boss.x,boss.y-59);}
-    }else if(storyLevel === 51){
-      for(const [xp,yp,size] of [[.18,.23,1.15],[.42,.35,1.25],[.68,.25,1.2],[.82,.57,1.3]]){const x=worldW*xp,y=worldH*yp;if(visible(x,y,180))drawHighlandPeak(ctx,x,y,size);}if(visible(worldW*.55,worldH*.48,380)){ctx.fillStyle="rgba(30,41,59,.95)";roundRect(ctx,worldW*.55-138,worldH*.48-65,276,46,12);ctx.fill();ctx.fillStyle="#f1f5f9";ctx.font="950 17px system-ui";ctx.textAlign="center";ctx.fillText("MOUNTAIN VILLAGE ROUTE",worldW*.55,worldH*.48-35);}
     }else if(storyLevel === 52){
       for(const [xp,yp,size] of [[.14,.20,1.5],[.29,.62,1.35],[.48,.18,1.55],[.67,.63,1.45],[.84,.22,1.6]]){const x=worldW*xp,y=worldH*yp;if(visible(x,y,210))drawHighlandPeak(ctx,x,y,size);}if(visible(worldW*.54,worldH*.48,420)){ctx.fillStyle="rgba(51,65,85,.96)";roundRect(ctx,worldW*.54-132,worldH*.48-70,264,48,12);ctx.fill();ctx.strokeStyle="#fca5a5";ctx.lineWidth=4;ctx.stroke();ctx.fillStyle="#fee2e2";ctx.font="950 18px system-ui";ctx.textAlign="center";ctx.fillText("CLIFFSIDE ATTACK",worldW*.54,worldH*.48-39);}
     }else if(storyLevel === 53){
@@ -3743,6 +3741,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       ctx.globalAlpha=p.online===false?.5:1;drawStorySoldier(ctx,p,source,draw,mine,frame);ctx.globalAlpha=1;
     }
     battlefield?.drawCanopyForeground?.(ctx);
+    battlefield?.drawMountainForeground?.(ctx);
     battlefield?.endTerrainReactions?.(ctx);
     combatPresentation?.draw(ctx,Date.now());
     reactionPresentation?.draw(ctx,Date.now(),window.TigerCombatFeel?.settings(),view);

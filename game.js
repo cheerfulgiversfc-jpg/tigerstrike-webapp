@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5334";
+const TS_BUILD = "5335";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -63085,6 +63085,7 @@ function drawEntities(){
     });
   }
   drawSafe("drawCanopyForeground",()=>window.TigerStrikeBattlefieldRenderer?.drawCanopyForeground?.(ctx));
+  drawSafe("drawMountainForeground",()=>window.TigerStrikeBattlefieldRenderer?.drawMountainForeground?.(ctx));
   drawSafe("drawTigerCaptureStruggles", ()=>drawTigerCaptureStruggles(Date.now()));
   drawSafe("drawBossArenaMoments", ()=>drawBossArenaMoments(Date.now()));
   drawSafe("drawPhase18CinematicEvents", ()=>drawPhase18CinematicEvents(Date.now()));

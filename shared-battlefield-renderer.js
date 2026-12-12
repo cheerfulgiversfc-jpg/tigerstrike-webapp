@@ -5,7 +5,7 @@
 })(typeof globalThis!=="undefined"?globalThis:this,function(waterTerrain,chapterMaps,encounters,routes,fields,vehicleArt,missionTruth){
   "use strict";
 
-  const VERSION="18.25";
+  const VERSION="18.26";
   const TAU=Math.PI*2;
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,Number(value)||0));
   // World-space projection from light above and to the left.
@@ -1221,6 +1221,10 @@
 
   function canopyActor(ctx,x,y,scale,pace,r,{tiger=false,protect=false,branchDy=null}={}){
     const frame=activeTerrain(ctx),canopy=frame?.canopy;
+    if(frame?.mountain){
+      const rx=(tiger?71:42)*scale+15,ry=(tiger?68:56)*scale+15;
+      frame.mountain.actors.push({x,y:y-18*scale,rx,ry});
+    }
     if(!canopy)return 0;
     const foot=y+(tiger?26:29)*scale,halfWidth=(tiger?58:23)*scale;
     const body={left:x-halfWidth,right:x+halfWidth,top:y-(tiger?31:36)*scale,bottom:foot+3*scale};
@@ -1235,8 +1239,9 @@
   }
 
   function reserveCanopyLabel(ctx,x,y,width,height){
-    const canopy=activeTerrain(ctx)?.canopy;
-    if(canopy)canopy.labels.push({x,y,r:width/2+5,top:y-height-5,bottom:y+6});
+    const frame=activeTerrain(ctx);
+    if(frame?.canopy)frame.canopy.labels.push({x,y,r:width/2+5,top:y-height-5,bottom:y+6});
+    if(frame?.mountain)frame.mountain.actors.push({x,y:y-height*.45,rx:width*.56+8,ry:height+10});
   }
 
   function paintedLeaf(ctx,x,y,dx,dy,width,color){
@@ -1964,7 +1969,7 @@
     const opacity=sceneryOpacity({x:x-105*size,y:y-140*size,w:210*size,h:180*size},options.clearZones);
     if(!opacity)return;
     ctx.save();ctx.globalAlpha*=opacity;ctx.translate(x,y);ctx.scale(size,size);
-    ctx.fillStyle='rgba(2,6,23,.24)';ctx.beginPath();ctx.ellipse(18,36,110,28,0,0,Math.PI*2);ctx.fill();
+    if(!options.faceOnly)ellipse(ctx,18,36,110,28,'rgba(2,6,23,.24)');
     const face=ctx.createLinearGradient(-100,-125,90,40);face.addColorStop(0,'#bbc5bb');face.addColorStop(.4,'#74867b');face.addColorStop(1,'#354c45');
     ctx.fillStyle=face;ctx.beginPath();ctx.moveTo(-104,32);ctx.lineTo(-55,-46);ctx.lineTo(-18,-38);ctx.lineTo(22,-136);ctx.lineTo(62,-72);ctx.lineTo(100,30);ctx.closePath();ctx.fill();
     ctx.fillStyle='#d9e4df';ctx.beginPath();ctx.moveTo(-5,-83);ctx.lineTo(22,-136);ctx.lineTo(48,-92);ctx.lineTo(28,-99);ctx.lineTo(14,-79);ctx.lineTo(10,-94);ctx.closePath();ctx.fill();
@@ -2089,6 +2094,69 @@
     }
   }
 
+  // Rocks stand on the verge. Their upper faces can project across the
+  // switchback, so the foreground draws from the actors' rendered positions.
+  const mountainOutcrops=[
+    [960,853,.88],[1760,1258,.80],[2080,990,1.05],
+    [2845,946,1.24],[3160,1735,1.14],[3990,1702,.97]
+  ];
+
+  function prepareMountainForeground(ctx,view,clearZones,onRoad,waterZones){
+    const frame=activeTerrain(ctx);
+    if(!frame?.footing)return;
+    const rocks=mountainOutcrops.flatMap(([x,y,size])=>{
+      const left=x-109*size,top=y-139*size,w=218*size,h=178*size;
+      if(left+w<view.x||left>view.x+view.w||top+h<view.y||top>view.y+view.h||
+        onRoad(x,y+27*size,12*size)||waterZones.some(zone=>waterTerrain.contains(zone,x,y)))return [];
+      return [{x,y,size,left,top,w,h}];
+    });
+    const objectives=clearZones.filter(p=>p.objective).map(({x,y,r})=>({x,y:y-20,rx:r,ry:r+44}));
+    const phone=ctx.canvas?.clientWidth||view.w;
+    frame.mountain={rocks,actors:[],objectives,compact:phone<=500||frame.heavy};
+    for(const {x,y,size} of rocks){
+      drawContactShadow(ctx,x+8*size,y+29*size,106*size,16*size,{height:18*size,alpha:.7});
+    }
+  }
+
+  function drawMountainForeground(ctx){
+    const mountain=activeTerrain(ctx)?.mountain;
+    if(!mountain?.rocks.length)return;
+    const {actors,objectives,compact}=mountain;
+    for(const rock of mountain.rocks){
+      const {x,y,size,left,top,w,h}=rock;
+      const overlaps=p=>p.x+p.rx>left&&p.x-p.rx<left+w&&p.y+p.ry>top&&p.y-p.ry<top+h;
+      const openings=actors.filter(overlaps);
+      const clipOutside=p=>{
+        // Clip each hole individually so intersecting clearings never fill in.
+        ctx.beginPath();ctx.rect(left,top,w,h);
+        ctx.moveTo(p.x+p.rx,p.y);ctx.ellipse(p.x,p.y,p.rx,p.ry,0,0,TAU);ctx.clip('evenodd');
+      };
+      ctx.save();
+      ctx.beginPath();ctx.rect(left,top,w,h);ctx.clip();
+      for(const objective of objectives)if(overlaps(objective))clipOutside(objective);
+      if(openings.length&&!compact){
+        // A little rock texture remains in the cutaway on wide displays.
+        ctx.save();ctx.globalAlpha*=.13;
+        drawMountainRock(ctx,x,y,size,{faceOnly:true});
+        ctx.restore();
+      }
+      for(const opening of openings)clipOutside(opening);
+      drawMountainRock(ctx,x,y,size,{faceOnly:true});
+      ctx.restore();
+    }
+  }
+
+  function drawRidgeOpening(ctx,point,along,side,width,view,heavy){
+    const mouth=width*.5;
+    // Flared gravel links the trail to the outer shelf. The darker rim is
+    // interrupted by this opening, which stays wide enough for an escort.
+    const course=[point(along-7,side*(mouth-16)),point(along+6,side*(mouth+24)),point(along+19,side*(mouth+69))];
+    drawTerrainPath(ctx,course,58,{surface:'dirt',color:'#91836a',view,heavy,butt:true});
+    for(const offset of [-25,25]){
+      line(ctx,'rgba(209,195,155,.70)',2.4,[point(along+offset,side*(mouth-6)),point(along+offset+13,side*(mouth+37))]);
+    }
+  }
+
   function drawMountainFootingGround(ctx,paths,view,heavy){
     ctx.save();
     for(const {points,segments,width,ramp} of paths){
@@ -2117,6 +2185,8 @@
           ctx.save();ctx.lineCap='butt';ctx.strokeStyle=gradient;ctx.lineWidth=width-4;
           ctx.beginPath();ctx.moveTo(start.x,start.y);ctx.lineTo(end.x,end.y);ctx.stroke();ctx.restore();
         }
+        const point=(along,across)=>[start.x+ux*along-uy*across,start.y+uy*along+ux*across];
+        const mouths=ramp?[]:[{at:len*.24,side:-1},{at:len*.76,side:1}];
         const spacing=heavy?72:42;
         const mid=(view.x+view.w/2-start.x)*ux+(view.y+view.h/2-start.y)*uy;
         const range=Math.hypot(view.w,view.h)*.53+width;
@@ -2131,6 +2201,7 @@
               line(ctx,'#727b76',3,[[px-ux*n,py-uy*n],[px+ux*n,py+uy*n]]);
               continue;
             }
+            if(mouths.some(m=>m.side===side&&Math.abs(m.at-along-8)<48))continue;
             const facet=(along,out)=>[px+ux*along-uy*out*side,py+uy*along+ux*out*side];
             const reach=14+noise*(side>0?29:20);
             const crown=facet(-.48*n,-6),lip=facet(.66*n,2),foot=facet(.34*n,reach);
@@ -2155,6 +2226,12 @@
             const side=noise>.4?1:-1,sx=x-uy*side*(width*.31),sy=y+ux*side*(width*.31);
             line(ctx,shade,1.7,[[sx+uy*span,sy-ux*span],[sx+ux*5,sy+uy*5],[sx+ux*14,sy+uy*14]]);
             if(!heavy)ellipse(ctx,x+uy*28,y-ux*28,2+noise*4,1.8,'rgba(223,212,184,.38)',uy);
+          }
+        }
+        for(const {at,side} of mouths){
+          const [x,y]=point(at,0);
+          if(x>=view.x-160&&x<=view.x+view.w+160&&y>=view.y-160&&y<=view.y+view.h+160){
+            drawRidgeOpening(ctx,point,at,side,width,view,heavy);
           }
         }
         drawMountainSteps(ctx,segment,width,view,heavy);
@@ -2251,6 +2328,7 @@
     drawRiverCrossingGround(ctx);
     drawMapLighting(ctx,view,{worldW,worldH,weather:options.weather});
     if(options.canopy&&chapterMap?.canopySpacing)drawCanopyGround(ctx,view,options,chapterMap,onRoad,canopyStructures);
+    if(options.level===51)prepareMountainForeground(ctx,view,options.clearZones,onRoad,options.waterZones||[]);
     const world={width:worldW,height:worldH};
     if(options.night){
       const truck=nightRoadsideTruck(nightRoads,{anchor:options.night.anchor,world,waterZones:options.waterZones,clearZones:options.clearZones,buildings:nightBuildings});
@@ -2642,5 +2720,5 @@
     ctx.restore();
   }
 
-  return Object.freeze({VERSION,beginTerrainReactions,endTerrainReactions,drawCanopyForeground,reserveCanopyLabel,contactStep,drawGroundShadow,drawMountainRock,drawRescueDevice,drawCaptureCageFinish,drawCommanderBanner,drawWildlifeRifle,drawMedDrone,drawSoldierPortrait,drawVehicle,drawVehicleShadow,truckExitLane,drawBoardingTransport,drawRescueBoatScene,drawCaptureCage,sceneryOpacity,routeBlockers,drawCollisionBoundary,drawObjectiveBeacon,storyFamilyForLevel,drawGroundTexture,drawTerrainPath,drawMapTree,drawMapHouse,drawMapWaterSurface,drawMapWater,drawWaterBridges,drawRainPuddles,drawMapLighting,stormWeather,drawStormRain,drawNightRescueGround,nightRoadsideTruck,drawRoadsideLights,territorySites,drawTerritoryClues,drawStoryMapFoundation,drawSoldier,drawCivilian,drawShelterArrival,noteTigerSteering,sampleTigerTurn,trackTigerTurn,tigerVisualState,drawTiger,drawBattlefieldFinish});
+  return Object.freeze({VERSION,beginTerrainReactions,endTerrainReactions,drawCanopyForeground,drawMountainForeground,reserveCanopyLabel,contactStep,drawGroundShadow,drawMountainRock,drawRescueDevice,drawCaptureCageFinish,drawCommanderBanner,drawWildlifeRifle,drawMedDrone,drawSoldierPortrait,drawVehicle,drawVehicleShadow,truckExitLane,drawBoardingTransport,drawRescueBoatScene,drawCaptureCage,sceneryOpacity,routeBlockers,drawCollisionBoundary,drawObjectiveBeacon,storyFamilyForLevel,drawGroundTexture,drawTerrainPath,drawMapTree,drawMapHouse,drawMapWaterSurface,drawMapWater,drawWaterBridges,drawRainPuddles,drawMapLighting,stormWeather,drawStormRain,drawNightRescueGround,nightRoadsideTruck,drawRoadsideLights,territorySites,drawTerritoryClues,drawStoryMapFoundation,drawSoldier,drawCivilian,drawShelterArrival,noteTigerSteering,sampleTigerTurn,trackTigerTurn,tigerVisualState,drawTiger,drawBattlefieldFinish});
 });

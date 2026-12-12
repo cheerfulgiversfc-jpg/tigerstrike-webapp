@@ -55,9 +55,9 @@ test("co-op characters are detailed and living tigers have no oval target ring",
 });
 
 test("V11.4 uses one cache key for every gameplay module", () => {
-  assert(game.includes('const TS_BUILD = "5334"'));
+  assert(game.includes('const TS_BUILD = "5335"'));
   for(const file of ["game.js", "living-world.js", "squad-motion.js", "shared-battlefield-renderer.js", "squad-coop.js", "field-systems.js", "ammo-modes.js", "tutorial.js"]){
-    assert(html.includes(`${file}?v=${file === "vehicle-art.js" ? "5322-night-rescue-lighting" : ["shared-battlefield-renderer.js","game.js"].includes(file) ? "5334-stone-steps" : file === "squad-coop.js" ? "5333-mountain-footing" : file === "tutorial.js" ? "5321-simple-controls" : file === "field-radio.js" ? "5301-wildlife-corridor" : "5288-rescue-partners"}`), `stale cache key for ${file}`);
+    assert(html.includes(`${file}?v=${file === "vehicle-art.js" ? "5322-night-rescue-lighting" : ["shared-battlefield-renderer.js","game.js","squad-coop.js"].includes(file) ? "5335-mountain-route-clarity" : file === "tutorial.js" ? "5321-simple-controls" : file === "field-radio.js" ? "5301-wildlife-corridor" : "5288-rescue-partners"}`), `stale cache key for ${file}`);
   }
 });
 

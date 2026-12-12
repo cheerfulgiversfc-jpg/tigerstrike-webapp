@@ -962,3 +962,85 @@ test('boots and paws react to each stone lip and tigers brace only on the downhi
   const warning=pose(art.drawTiger,-19,-25,1,{kind:'claw',startedAt:4880,resolveAt:5900});
   assert.equal(pitch(warning),0);
 });
+
+test('Mission 51 trail shoulders link to the walkable floor and never mark decorative rock as a closure',()=>{
+  const level=51,{waterZones,world}=require('./chapter-maps').forMission(level);
+  const {ctx,calls}=canvas(true,360);
+  const view={x:1300,y:970,w:2500,h:970};
+  art.beginTerrainReactions(ctx,{id:level,now:5000,footingLevel:level,waterZones,view});
+  art.drawStoryMapFoundation(ctx,{level,worldW:world.width,worldH:world.height,view,now:5000});
+  art.drawMountainForeground(ctx);
+  art.endTerrainReactions(ctx);
+  const mouths=calls.flatMap(([op,ink],i)=>op==='strokeStyle'&&ink==='#91836a'?[calls.slice(i+3,i+6)]:[]);
+  assert(mouths.length>=5);
+  for(const mouth of mouths){
+    assert.deepEqual(mouth.map(([op])=>op),['moveTo','lineTo','lineTo']);
+    for(const [,x,y] of mouth)assert(waterZones.every(zone=>!waterTerrain.contains(zone,x,y)));
+  }
+  assert(!calls.some(([op,ink])=>op==='strokeStyle'&&ink==='#fb923c'));
+  assert.deepEqual(art.routeBlockers({missionTwists:{}}),[]);
+});
+
+test('ridge rock faces cut down around the real actor positions and objective labels on small phones',()=>{
+  const level=51,{waterZones,world}=require('./chapter-maps').forMission(level);
+  const view={x:1695,y:1100,w:350,h:340};
+  function foreground({render,objective,cssWidth=360,footingLevel=level}={}){
+    const {ctx,calls}=canvas(true,cssWidth);
+    art.beginTerrainReactions(ctx,{id:level,now:5000,footingLevel,waterZones,view});
+    art.drawStoryMapFoundation(ctx,{level,worldW:world.width,worldH:world.height,view,now:5000,clearZones:objective?[objective]:[]});
+    render?.(ctx,{id:'actor',x:1814,y:1220,hp:150,alive:true},{scale:1,now:5000});
+    calls.length=0;
+    art.drawMountainForeground(ctx);
+    art.endTerrainReactions(ctx);
+    assert.equal(calls.filter(([op])=>op==='save').length,calls.filter(([op])=>op==='restore').length);
+    return calls;
+  }
+  const faces=calls=>calls.filter(([op,x,y])=>op==='createLinearGradient'&&x===-100&&y===-125).length;
+  const holes=calls=>calls.filter(([op,mode])=>op==='clip'&&mode==='evenodd').length;
+  assert.equal(faces(foreground({footingLevel:52})),0);
+  const empty=foreground();
+  assert.equal(faces(empty),1);
+  assert.equal(holes(empty),0);
+  for(const render of [art.drawSoldier,art.drawCivilian,art.drawTiger]){
+    const phone=foreground({render});
+    assert.equal(faces(phone),1);
+    assert.equal(holes(phone),1);
+    const clip=phone.findIndex(([op,mode])=>op==='clip'&&mode==='evenodd');
+    assert(phone[clip-1][0]==='ellipse'&&phone[clip-1][1]===1814);
+    const wide=foreground({render,cssWidth:900});
+    assert.equal(faces(wide),2);
+    assert.equal(holes(wide),1);
+  }
+  const objective={x:1800,y:1220,r:80,objective:true};
+  const overlap=foreground({render:art.drawCivilian,objective});
+  assert.equal(holes(overlap),2,'overlapping actor and objective cutaways stay protected');
+});
+
+test('phone-width Mission 51 draws rock cutaways before actual Co-op attack warning labels',()=>{
+  const {createHarness,crowdedSnapshot}=require('./qa/coop-harness');
+  const {waterZones,world}=require('./chapter-maps').forMission(51),snapshot=crowdedSnapshot();
+  Object.assign(snapshot,{world,waterZones,storyMissionLevel:51,mission:{level:51,mapTheme:'industrial'}});
+  snapshot.players[0]={...snapshot.players[0],x:1775,y:1220};
+  const tiger={...snapshot.tigers[1],captured:false,defeated:false,hp:150,x:1824,y:1210};
+  tiger.attackWarnings=[{kind:'bite',startedAt:99500,resolveAt:101500,x:1775,y:1220,tigerX:tiger.x,tigerY:tiger.y,targetUserId:snapshot.viewerId}];
+  snapshot.tigers=[tiger];
+  snapshot.civilians=[{...snapshot.civilians[0],x:1836,y:1227}];
+  const h=createHarness({snapshot}),order=[],renderer=h.ctx.TigerStrikeBattlefieldRenderer;
+  const arena=h.element('squadArena');
+  arena.getBoundingClientRect=()=>({left:0,top:0,width:360,height:620});
+  for(const fn of ['drawCivilian','drawTiger','drawMountainForeground']){
+    const draw=renderer[fn];
+    renderer[fn]=(...args)=>{order.push(fn);return draw(...args);};
+  }
+  const reactions=h.ctx.TigerCombatReactions;
+  h.ctx.TigerCombatReactions={...reactions,drawWarning(...args){
+    assert(args.at(-1).uiScale>1);
+    order.push('warning');
+    return reactions.drawWarning(...args);
+  }};
+  h.qa.drawArena();
+  assert(order.indexOf('drawCivilian')>=0&&order.indexOf('drawTiger')>=0);
+  assert(order.indexOf('drawMountainForeground')>order.indexOf('drawTiger'));
+  assert(order.indexOf('warning')>order.indexOf('drawMountainForeground'));
+  assert.equal(h.stats().depth,0);
+});
