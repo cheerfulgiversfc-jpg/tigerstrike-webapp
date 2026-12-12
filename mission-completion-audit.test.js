@@ -43,8 +43,9 @@ test('all 100 authoritative Co-op Story missions can finish their checkpoints, c
    assert(!point.manual,`Mission ${level}: authored Shared Story checkpoints use proximity`);
    for(const u of users){await patch(u,point);await server.updateOwnPresence(room,u,{x:point.x,y:point.y});}
   }
-  if(level===97){
-   const pad=snap.mapTruthLandmarks.find(p=>p.id==='final_evac_helicopter');
+  const landingId=require('./mission-map-truth').helicopterLandingId(level);
+  if(landingId){
+   const pad=snap.mapTruthLandmarks.find(p=>p.id===landingId);
    assert.deepEqual([snap.extraction.x,snap.extraction.y],[pad.x,pad.y]);
    for(const u of users)await patch(u,{x:4180,y:1871});
    const oldPickup=await server.buildSnapshot(await server.readSession(room.code),host.id);
@@ -79,17 +80,17 @@ test('the real first-rescue victory card renders its next reward and next missio
  vm.runInNewContext(require('./qa/solo-objective-harness').fn('renderRecruitVictoryCard'),c);c.renderRecruitVictoryCard();assert(!card.hidden);assert(card.children.some(n=>n.textContent.startsWith('Next reward:')));assert(card.children.some(n=>n.textContent.includes('Next: Story Mission 2.')));assert.equal(JSON.stringify(book),before);
 });
 
-test('Mission 97 routes civilian pickup and the soldier hold to the same marked helicopter in Solo',()=>{
- const {c,S,extraction}=create(97),vm=require('node:vm'),{fn}=require('./qa/solo-objective-harness');
+for(const level of [29,58,87,97])test(`Mission ${level} routes civilian pickup and the soldier hold to the same marked helicopter in Solo`,()=>{
+ const {c,S,extraction}=create(level),vm=require('node:vm'),{fn}=require('./qa/solo-objective-harness');
  Object.assign(c,{ensureMapObstacleCache(){},findNearestOpenPoint:(x,y)=>({x,y}),
   activeWorldEvent:()=>({type:'flooded_route'}),triggerCinematicCameraCue(){},
   evacRouteDefForKey:key=>({key,vehicle:key})});
  c.window.TigerExtractionGeometry=require('./extraction-geometry');
- for(const name of ['riversideEvacuationMission','declaredEvacRouteKey','normalizeEvacRouteKeyForTerrain','chooseRealEvacRouteDef','extractionSequencePlacement','placeRealEvacRoute','extractionSequenceTick','drawFieldObjectiveBeacons']){
+ for(const name of ['markedHelicopterMission','declaredEvacRouteKey','normalizeEvacRouteKeyForTerrain','chooseRealEvacRouteDef','extractionSequencePlacement','placeRealEvacRoute','extractionSequenceTick','drawFieldObjectiveBeacons']){
   vm.runInContext(fn(name),c);
  }
  const definition=c.chooseRealEvacRouteDef(),pickup=c.placeRealEvacRoute(definition),pad=c.extractionSequencePlacement({key:'helicopter'});
- const authored=c.missionMapTruthScaled(S).landmarks.find(p=>p.id==='final_evac_helicopter');
+ const authored=c.missionMapTruthScaled(S).landmarks.find(p=>p.id===c.window.TigerStrikeMissionMapTruth.helicopterLandingId(level));
  assert.equal(definition.key,'helicopter');
  assert.deepEqual([pickup.x,pickup.y,pickup.vehicleX,pickup.vehicleY],[authored.x,authored.y,authored.x,authored.y]);
  assert.deepEqual([pad.x,pad.y],[authored.x,authored.y]);

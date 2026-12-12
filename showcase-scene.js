@@ -37,14 +37,20 @@
         c.restore();return {type,x,y};
       }
       if(type!=='boat'&&boarding&&R.drawBoardingTransport){
-        const frame=boarding(p,0,2),approach=1-Math.min(1,p/.1);
-        const size=type==='helicopter'?1.54:1.30;
-        x=300+(type==='helicopter'?approach*36:0)+frame.travel*415;
-        const ground=type==='helicopter'?198:(routeAt(view.x+x*2).y-view.y)/2-30*size;
-        y=ground-(type==='helicopter'?approach*90+frame.travel*160:0);
+        const frame=boarding(p,0,2),helicopter=type==='helicopter';
+        const size=helicopter?1.54:1.30;
+        x=300+frame.travel*415;
+        const ground=helicopter?198:(routeAt(view.x+x*2).y-view.y)/2-30*size;
+        y=ground-(helicopter?frame.travel*160:0);
+        const pad={x:300,y:ground,r:65},quiet=!!options.reducedMotion;
+        const flight=helicopter?(p<.55?
+          R.helicopterLandingPose(pad,p*18000,{now,scale:size,quiet,distance:36,height:90}):
+          R.helicopterTakeoffPose(pad,{x,y,spool:(p-.55)/.19,now,scale:size,quiet})):null;
+        if(flight){R.drawHelicopterPad(c,pad);({x,y}=flight.vehicle);}
         const passengers=[{look:'field',injured:true,secured:true},{look:'medic',secured:true}]
           .map((person,index)=>({person,progress:boarding(p,index,2).boarding}));
-        R.drawBoardingTransport(c,{type,x,y,angle},{now,scale:size,groundY:ground,open:frame.open,approaching:type==='helicopter'&&approach>0,moving:frame.travel>0,livery:'extraction',passengers});
+        R.drawBoardingTransport(c,{type,x,y,angle},{...flight,now,scale:size,groundY:ground,open:frame.open,
+          moving:frame.travel>0,livery:'extraction',passengers,reducedMotion:quiet});
         c.restore();return {type,x,y};
       }
       if(type==='boat'){const zone=maps.forMission(1).waterZones[0],wx=view.x+x*2,b=water.banks(zone,wx);y=(b.center-view.y)/2;angle=Math.atan2(water.banks(zone,wx+4).center-b.center,4);}

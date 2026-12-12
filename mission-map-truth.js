@@ -343,12 +343,14 @@
       route:spec.route.map((item)=>({ x:Math.round(item.x*w), y:Math.round(item.y*h) })),
     };
   }
-  const RIVERSIDE_LANDING_IDS=Object.freeze({87:'air_evac_helicopter',97:'final_evac_helicopter'});
-  function riversideLandingId(level){
-    return RIVERSIDE_LANDING_IDS[Number(level)]||'';
+  const HELICOPTER_LANDING_IDS=Object.freeze({
+    29:'boarding_zone',58:'rescue_helicopter_boarding',87:'air_evac_helicopter',97:'final_evac_helicopter'
+  });
+  function helicopterLandingId(level){
+    return HELICOPTER_LANDING_IDS[Number(level)]||'';
   }
-  function riversideLanding(level,width,height){
-    const id=riversideLandingId(level);
+  function helicopterLanding(level,width,height){
+    const id=helicopterLandingId(level);
     if(!id)return null;
     const pad=get(level).landmarks.find(item=>item.id===id);
     return {x:Math.round(pad.x*width),y:Math.round(pad.y*height)};
@@ -366,6 +368,8 @@
         if(item.x <= 0 || item.x >= 1 || item.y <= 0 || item.y >= 1) errors.push(`Mission ${level} landmark ${item.id} out of bounds`);
         if(item.required && !item.action) errors.push(`Mission ${level} required landmark ${item.id} lacks an action`);
       }
+      const landing=spec.landmarks.find(item=>item.id===helicopterLandingId(level));
+      if(spec.extraction==="helicopter"&&landing?.type!=="helicopter") errors.push(`Mission ${level} needs a helicopter landing marker`);
       for(const id of spec.requiredActionIds){
         if(!ids.has(id)) errors.push(`Mission ${level} required action ${id} has no landmark`);
       }
@@ -373,5 +377,5 @@
     return errors;
   }
 
-  return Object.freeze({ VERSION, MAX_MISSION, MISSIONS, get, scale, riversideLandingId, riversideLanding, validate });
+  return Object.freeze({ VERSION, MAX_MISSION, MISSIONS, get, scale, helicopterLandingId, helicopterLanding, validate });
 });

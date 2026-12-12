@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5342";
+const TS_BUILD = "5343";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -51270,7 +51270,7 @@ function evacuationTruthText(){
   ].filter(Boolean).join(" ").toLowerCase();
 }
 function declaredEvacRouteKey(){
-  if(riversideEvacuationMission())return "helicopter";
+  if(markedHelicopterMission())return "helicopter";
   const weType = String(activeWorldEvent(S)?.type || "").toLowerCase();
   if(weType === "helicopter_crash") return "helicopter";
   if(weType === "ambush_convoy") return "convoy";
@@ -51308,7 +51308,7 @@ function placeRealEvacRoute(def){
   // water. Land transports still use an open ground/road point.
   const target = def?.key === "boat"
     ? { x:base.x, y:base.y }
-    : (base.riverside?{x:base.x,y:base.y}:safeSpawnPoint(base.x, base.y, 34, true, true) || { x:base.x, y:base.y });
+    : (base.markedHelicopter?{x:base.x,y:base.y}:safeSpawnPoint(base.x, base.y, 34, true, true) || { x:base.x, y:base.y });
   const sx = clamp(Number(S.me?.x || worldW * 0.2), 90, worldW - 90);
   const sy = clamp(Number(S.me?.y || worldH * 0.72), 90, worldH - 90);
   const approachTarget = def?.key === "boat" && Number.isFinite(base.shoreX) && Number.isFinite(base.shoreY)
@@ -51609,9 +51609,9 @@ function extractionSequencePlacement(def){
   ensureMapObstacleCache();
   const geometry = window.TigerExtractionGeometry;
   const pad=def?.key==="helicopter"&&!window.__TUTORIAL_MODE__
-    ? window.TigerStrikeMissionMapTruth?.riversideLanding(missionMapTruthSpec(S)?.level,worldW,worldH)
+    ? window.TigerStrikeMissionMapTruth?.helicopterLanding(missionMapTruthSpec(S)?.level,worldW,worldH)
     : null;
-  if(pad)return {...pad,vehicleX:pad.x,vehicleY:pad.y,vehicleAngle:0,riverside:true};
+  if(pad)return {...pad,vehicleX:pad.x,vehicleY:pad.y,vehicleAngle:0,markedHelicopter:true};
   if(def?.key === "boat"){
     // Story phones use the bright repeated district river. Use that exact
     // river geometry so a River Extraction can never land beside a road.
@@ -51911,11 +51911,11 @@ function boardingTransportType(key){
   if(key==="convoy"||key==="timed_escape")return "truck";
   return "";
 }
-function riversideEvacuationMission(){
-  return !window.__TUTORIAL_MODE__&&!!window.TigerStrikeMissionMapTruth?.riversideLandingId(missionMapTruthSpec(S)?.level);
+function markedHelicopterMission(){
+  return !window.__TUTORIAL_MODE__&&!!window.TigerStrikeMissionMapTruth?.helicopterLandingId(missionMapTruthSpec(S)?.level);
 }
 function drawExtractionBeforeActors(ex){
-  return ex?.key==="boat"||ex?.key==="helicopter"&&riversideEvacuationMission();
+  return ex?.key==="boat"||ex?.key==="helicopter";
 }
 function drawExtractionVehicle(ex, now=Date.now()){
   const departPct = ex.departing
@@ -51923,7 +51923,7 @@ function drawExtractionVehicle(ex, now=Date.now()){
     : 0;
   const transport=boardingTransportType(ex.key);
   const battlefield=window.TigerStrikeBattlefieldRenderer;
-  const riverWash=ex.key==="helicopter"&&riversideEvacuationMission();
+  const helicopter=ex.key==="helicopter";
   const startX=Number(ex.vehicleX||ex.x),startY=Number(ex.vehicleY||ex.y);
   const angleAtPickup=Number(ex.vehicleAngle||0);
   const lane=transport==="truck"?battlefield.truckExitLane?.(ctx,{x:startX,y:startY,angle:angleAtPickup}):null;
@@ -51960,16 +51960,14 @@ function drawExtractionVehicle(ex, now=Date.now()){
       ({x,y,angle}=riverBoat);
     }
   }
-  const landing=transport==="helicopter"&&!ex.departing&&ex.startedAt>0?clamp((now-ex.startedAt)/1600,0,1):1;
   const quiet=!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches||!!combatComfortSettings().reducedFlashes;
-  const scale=(riverWash ? 1.02 : riverBoat ? .94 : .62)*vehicleScale;
+  const scale=(helicopter ? 1.02 : riverBoat ? .94 : .62)*vehicleScale;
   const berth={x:startX,y:launchY};
-  const flight=riverWash?(ex.departing?
+  const flight=helicopter?(ex.departing?
     battlefield.helicopterTakeoffPose(berth,{x,y,spool:clamp(departPct/.22,0,1),now,scale,quiet}):
     battlefield.helicopterLandingPose(berth,ex.startedAt>0?now-ex.startedAt:2700,{now,scale,quiet,distance:62,height:136})):null;
-  const approaching=flight?.approaching??landing<1;
-  if(flight){({x,y}=flight.vehicle);}
-  else if(landing<1){x+=(1-landing)*62;y-=(1-landing)*136;}
+  const approaching=!!flight?.approaching;
+  if(flight)({x,y}=flight.vehicle);
   if(!riverBoat&&!flight){
     drawEvacCinematicWash(x, y, ex.key, angle, departPct, now);
     drawPremiumEvacDepartureBurst(x, y, ex.key, angle, departPct, now);
@@ -51981,7 +51979,7 @@ function drawExtractionVehicle(ex, now=Date.now()){
     const appearance=window.TigerEliteArmory?.appearance()||{};
     const crew=ex.playerBoarded?[{person:{...S.me,eliteAppearance:appearance}}]:[];
     const options={now,scale,livery:appearance.extraction,passengers,
-      reducedMotion:riverWash?quiet:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches};
+      reducedMotion:helicopter?quiet:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches};
     if(boatScene){
       const dock=globalThis.TigerWaterTerrain.dryPoint([boatWater],startX,launchY,9);
       const drawn=battlefield.drawRescueBoatScene(ctx,riverBoat||{x,y,angle},{...options,dock,river:riverBoat?boatWater:null,deckhand:true,boardingPaused:ex.boardingPaused,
@@ -51992,7 +51990,7 @@ function drawExtractionVehicle(ex, now=Date.now()){
       const waiting=passengers.length>0||ex.holdProgressMs>0;
       const open=approaching?0:ex.departing?1-clamp((departPct-.10)/.085,0,1):waiting?1:0;
       battlefield.drawBoardingTransport(ctx,{type:transport,x,y,angle},{...options,open,groundY:launchY,approaching,
-        moving:travel>0,landingGear:flight?.landingGear,rotorWash:flight?.rotorWash,riverWash});
+        moving:travel>0,landingGear:flight?.landingGear,rotorWash:flight?.rotorWash,riverWash:helicopter});
     }
     ctx.save();
     ctx.fillStyle="rgba(5,12,20,.88)";roundedRectFill(x-72,y-54,144,22,9);
@@ -54268,7 +54266,7 @@ function drawFieldObjectiveBeacons(){
     if(it.missionTruth&&!it.missionTruthEngaged)renderer.drawObjectiveBeacon(ctx,{x:it.x,y:it.y,label:it.label||'MISSION OBJECTIVE'},view);
   }
   const landing=S.extractionSequence;
-  const sameHelicopter=landing?.active&&landing.key==='helicopter'&&riversideEvacuationMission()&&
+  const sameHelicopter=landing?.active&&landing.key==='helicopter'&&
     landing.x===S.evacZone?.x&&landing.y===S.evacZone?.y;
   if(S.mode!=='Survival'&&S.evacZone&&!sameHelicopter)renderer.drawObjectiveBeacon(ctx,{...S.evacZone,label:S.evacRoute?.active?'EXTRACTION':'RESCUE SAFE HOUSE',color:'#86efac'},view);
 }
@@ -54429,7 +54427,7 @@ function drawMissionMapTruthOverlay(opts={}){
     helicopter:"#93c5fd", grass:"#bef264", forest:"#4ade80", blood:"#fb7185",
     boss:"#f87171", camp:"#cbd5e1", fire:"#fb923c"
   };
-  const landingId=window.TigerStrikeMissionMapTruth.riversideLandingId(truth.level);
+  const landingId=window.TigerStrikeMissionMapTruth.helicopterLandingId(truth.level);
   for(const item of truth.landmarks){
     if(item.id===landingId){
       window.TigerStrikeBattlefieldRenderer?.drawHelicopterPad(ctx,{x:item.x,y:item.y,r:74});
@@ -56573,7 +56571,7 @@ function drawRealEvacRoute(now=Date.now()){
     holdProgressMs:Math.max(0, Number(route.boardedCount || S.stats?.evac || 0)),
     holdRequiredMs:Math.max(1, Number(route.boardingTotal || (S.civilians || []).length || 1))
   };
-  if((!route.departed || route.departing)&&!(route.blocked&&markerEx.key==='boat')){
+  if((!route.departed || route.departing)&&!(route.blocked&&(markerEx.key==='boat'||markerEx.key==='helicopter'))){
     drawExtractionVehicle(markerEx, now);
   }
 

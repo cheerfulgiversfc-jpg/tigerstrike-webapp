@@ -2094,9 +2094,9 @@ function expandMissionDefinition(base, targetWorld){
   const truthLandmarks = truth ? truth.landmarks.map((item)=>point({ ...item })) : [];
   const baseCheckpoints = (base.checkpoints || []).map(point);
   let extraction={x:Math.round(Number(base.extraction.x || 0)*sx),y:Math.round(Number(base.extraction.y || 0)*sy),r:110};
-  const riverside=base.extractionType==='helicopter'?missionMapTruth.riversideLanding(base.level,world.width,world.height):null;
-  const riversideShelter=riverside?rescueHouseFor({world,extraction}):null;
-  if(riverside)extraction={...extraction,...riverside};
+  const helicopterPad=base.extractionType==='helicopter'?missionMapTruth.helicopterLanding(base.level,world.width,world.height):null;
+  const shelterBeforeLandingMove=helicopterPad?rescueHouseFor({world,extraction}):null;
+  if(helicopterPad)extraction={...extraction,...helicopterPad};
   if(Number(base.level)>0&&base.extractionType==='boat'){
     const berth=waterTerrain.boatPlacement(chapterMaps.forMission(base.level).waterZones[0],extraction);
     extraction={x:berth.vehicleX,y:berth.vehicleY,r:110};
@@ -2105,7 +2105,7 @@ function expandMissionDefinition(base, targetWorld){
     ...base,
     world,
     extraction:Object.freeze(extraction),
-    ...(riversideShelter?{rescueHouse:Object.freeze(riversideShelter)}:{}),
+    ...(shelterBeforeLandingMove?{rescueHouse:Object.freeze(shelterBeforeLandingMove)}:{}),
     spawns:Object.freeze((base.spawns || []).map(point)),
     civilians:Object.freeze((base.civilians || []).map(point)),
     tigers:Object.freeze((base.tigers || []).map(tiger)),

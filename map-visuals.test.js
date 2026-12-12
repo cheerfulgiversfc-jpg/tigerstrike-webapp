@@ -1334,8 +1334,8 @@ test('riverside helicopter wash pushes expanding ripples off the bank, tones the
   assert.equal(draw(high).ripples.length,0);
 });
 
-for(const [level,landmarkId,count] of [[87,'air_evac_helicopter',9],[97,'final_evac_helicopter',4]]){
-  test(`Mission ${level} lands at its marked dry pad in Co-op and keeps warnings above riverside wash`,()=>{
+for(const [level,landmarkId,count] of [[29,'boarding_zone',7],[58,'rescue_helicopter_boarding',5],[87,'air_evac_helicopter',9],[97,'final_evac_helicopter',4]]){
+  test(`Mission ${level} lands at its marked dry pad in Co-op and keeps warnings above rotor wash`,()=>{
     const {missionDefinition}=require('./api/_lib/squad-session');
     const {createHarness,crowdedSnapshot}=require('./qa/coop-harness');
     const model=missionDefinition({launchType:'shared-story',storyMissionLevel:level});
@@ -1362,7 +1362,15 @@ for(const [level,landmarkId,count] of [[87,'air_evac_helicopter',9],[97,'final_e
     h.qa.drawArena();
     assert.equal(order[0],'wash');assert(order.includes('civilian')&&order.includes('tiger'));
     assert.equal(order.at(-1),'warning');
-    assert(flight[0][1].riverWash&&flight[0][1].rotorWash.strength>0);
+    assert(flight[0][1].approaching&&flight[0][0].y<ex.y);
+    assert.equal(flight[0][1].open,0);
+    h.setClock(h.clock()+2700);
+    snapshot.objectivesReady=true;
+    h.qa.drawArena();
+    const [grounded,settled]=flight.at(-1);
+    assert.equal(grounded.x,ex.x);assert.equal(grounded.y,ex.y);
+    assert(settled.riverWash&&settled.rotorWash.strength>0);
+    assert.equal(settled.open,1);
     snapshot.status='complete';snapshot.extractionReadyIds=snapshot.players.map(p=>p.userId);
     snapshot.civilians=model.civilians.map(person=>({...person,secured:true}));
     h.qa.drawExpeditionDeparture(.082);
