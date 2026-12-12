@@ -1154,3 +1154,46 @@ test('wildlife truck keeps its two cage mounts aligned to the deck and dust on d
   assert(clip>=0&&wet.calls.some((row,i)=>i>clip&&row[0]==='strokeStyle'&&String(row[1]).startsWith('rgba(201,235,234,')));
   assert(!wet.calls.some(row=>row[0]==='fillStyle'&&String(row[1]).startsWith('rgba(204,176,126,')));
 });
+
+test('River Gate boat accelerates within the channel and keeps its wake on the water plane',()=>{
+  const river=waterTerrain.river(4800,2800,[2400,3910]),start=3510;
+  const boat=Object.freeze({x:start,y:waterTerrain.banks(river,start).center,endX:4520});
+  const pose=t=>art.rescueBoatDeparturePose(boat,river,t);
+  let previous=pose(0),signedTurns=new Set();
+  assert.equal(previous.speed,0);assert.equal(previous.x,boat.x);assert.equal(previous.y,boat.y);
+  for(let i=1;i<=100;i++){
+    const current=pose(i/100);
+    assert(current.x>previous.x&&current.speed>=previous.speed);
+    assert(waterTerrain.contains({...river,bridges:[]},current.x,current.y));
+    signedTurns.add(Math.sign(current.turn));
+    previous=current;
+  }
+  assert.equal(previous.x,boat.endX);
+  assert(pose(.07).x-start<(boat.endX-start)*.07);
+  assert(signedTurns.has(-1)&&signedTurns.has(1),'the river bends in both directions');
+  const paint=(progress,{now=2000,cssWidth=900,reducedMotion=false}={})=>{
+    const {ctx,calls}=canvas(true,cssWidth);
+    const p=pose(progress);
+    art.drawRescueBoatScene(ctx,p,{now,river,reducedMotion,moving:progress>0,deckhand:true,
+      passengers:[{person:{look:'doctor',skin:'#a07560',secured:true},progress:1}]});
+    assert.equal(calls.filter(c=>c[0]==='save').length,calls.filter(c=>c[0]==='restore').length);
+    const body=calls.findIndex(([op])=>op==='transform');
+    const wake=calls.slice(0,body).filter(([op,...args])=>op==='quadraticCurveTo'&&args[2]<-70);
+    return {calls,wake,body};
+  };
+  const still=paint(0),slow=paint(.16),fast=paint(.51),phone=paint(.51,{cssWidth:360});
+  assert.equal(still.wake.length,0);
+  const spread=frame=>Math.max(...frame.wake.map(([, , , ,y])=>Math.abs(y-12)));
+  assert(spread(fast)>spread(slow)+10);
+  assert(phone.wake.length<fast.wake.length);
+  assert(fast.calls.slice(0,fast.body).some(([op,rule])=>op==='clip'&&rule==='evenodd'),'foam respects bridge decks');
+  const later=paint(.51,{now:2600});
+  assert.deepEqual(fast.wake,later.wake,'foam follows the route and speed independently of the hull bob');
+  assert.notDeepEqual(fast.calls.slice(fast.body-2,fast.body),later.calls.slice(later.body-2,later.body));
+  assert.notEqual(fast.calls[fast.body][3],0,'the moving craft banks into the bend');
+  const quiet=paint(.51,{reducedMotion:true}),quietLater=paint(.51,{now:2600,reducedMotion:true});
+  const transforms=frame=>frame.calls.filter(([op])=>['translate','rotate','transform'].includes(op));
+  assert.deepEqual(transforms(quiet),transforms(quietLater),'reduced motion keeps the hull and embarked passengers steady');
+  assert.deepEqual(quiet.wake,quietLater.wake);
+  assert(fast.calls.some(([op,value])=>op==='fillStyle'&&value==='#a07560'));
+});

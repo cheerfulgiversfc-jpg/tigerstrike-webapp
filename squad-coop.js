@@ -2697,8 +2697,11 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       return [{person,slot,progress:rescue.boardingProgress(now-boarding,expedition.boardingDuration,slot,survivors.length)}];
     });
     const crew=departing?snap.players.map(person=>({person,uniformPalette:window.TigerMasteryRewards?.uniformPalette(person.masteryIdentity?.uniform?.id)})):undefined;
-    window.TigerStrikeBattlefieldRenderer.drawRescueBoatScene(ctx,boat,{now,dock,moving:departing&&departure<1,wakeStrength:clamp(departure*5,0,1),
-      scale:departing?1.5:1.15,passengers,crew,deckhand:true,livery:squadExtractionAppearance()?.extraction,
+    const renderer=window.TigerStrikeBattlefieldRenderer;
+    const river=expedition.id==='river-gate'&&snap.waterZones?.[0]?.kind==='river'?snap.waterZones[0]:null;
+    const pose=river&&!departing?renderer.rescueBoatDeparturePose(boat,river,0):boat;
+    renderer.drawRescueBoatScene(ctx,pose,{now,dock,river,moving:departing&&departure<1,wakeStrength:clamp(departure*5,0,1),
+      scale:river?1.15:departing?1.5:1.15,passengers,crew,deckhand:true,livery:squadExtractionAppearance()?.extraction,
       reducedMotion:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches});
   }
 
@@ -2872,16 +2875,19 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     const transport=fieldTransportType(snap);
     if(transport){drawTransportDeparture(canvas.getContext('2d'),canvas,snap,progress,transport);return;}
     if(!boat||!river)return;
-    const x=boat.x+(boat.endX-boat.x)*progress;
+    const renderer=window.TigerStrikeBattlefieldRenderer;
     const bank=window.TigerWaterTerrain.banks;
-    const y=bank(river,x).center;
-    const angle=Math.atan2(bank(river,x+12).center-bank(river,x-12).center,24);
-    const view={x:x-canvas.width*.46,y:y-canvas.height*.53,w:canvas.width,h:canvas.height};
+    const x=boat.x+(boat.endX-boat.x)*progress;
+    const channelMotion=snap.expedition.id==='river-gate'&&river.kind==='river';
+    const pose=channelMotion?renderer.rescueBoatDeparturePose(boat,river,progress):
+      {x,y:bank(river,x).center,angle:Math.atan2(bank(river,x+12).center-bank(river,x-12).center,24)};
+    const view={x:pose.x-canvas.width*.46,y:pose.y-canvas.height*.53,w:canvas.width,h:canvas.height};
     const ctx=canvas.getContext('2d');
     ctx.save();
     ctx.translate(-view.x,-view.y);
     drawExpandedDistrict(ctx,snap,view);
-    drawExpeditionRescueBoat(ctx,snap,{x,y,angle},{now:Date.now(),departure:progress});
+    const cinemaTime=Number(snap.completedAt||snap.serverNow||0)+progress*4800;
+    drawExpeditionRescueBoat(ctx,snap,pose,{now:channelMotion?cinemaTime:Date.now(),departure:progress});
     ctx.restore();
   }
 

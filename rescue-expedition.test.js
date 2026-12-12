@@ -78,6 +78,8 @@ async function finish(room,party){
       harness.qa.drawArena();
       assert.equal(harness.stats().depth,0);
       assert.equal(frames.at(-1).deckhand,true);
+      assert.equal(frames.at(-1).river.id,boardingSnap.waterZones[0].id);
+      assert.equal(frames.at(-1).moving,false);
       assert.equal(frames.at(-1).passengers.length,boardingSnap.securedCivilianIds.length);
       assert(frames.at(-1).passengers.every(row=>row.person.secured&&row.progress===1));
     }
@@ -94,7 +96,16 @@ async function finish(room,party){
   assert.equal(complete.status,'complete');
   if(complete.expedition.boat){
     const harness=createHarness({userId:host.id,snapshot:complete});
-    for(const progress of [0,.5,1])harness.qa.drawExpeditionDeparture(progress);
+    const renderer=harness.ctx.TigerStrikeBattlefieldRenderer,draw=renderer.drawRescueBoatScene,frames=[];
+    renderer.drawRescueBoatScene=(ctx,boat,options)=>{
+      frames.push({boat,options});return draw(ctx,boat,options);
+    };
+    for(const progress of [0,.15,.5,1])harness.qa.drawExpeditionDeparture(progress);
+    assert(frames.every(({boat,options})=>W.swimming(complete.waterZones,boat.x,boat.y)&&
+      options.passengers.every(row=>row.person.secured&&row.progress===1)&&options.crew.length===party.length));
+    assert.equal(frames[0].boat.speed,0);
+    assert(frames[1].boat.speed>0&&frames[1].boat.speed<frames[2].boat.speed);
+    assert.equal(frames.at(-1).boat.x,complete.expedition.boat.endX);
     assert.equal(harness.stats().depth,0);
   }
   room=await S.readSession(room.code);
