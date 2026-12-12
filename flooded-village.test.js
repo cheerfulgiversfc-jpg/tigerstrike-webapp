@@ -88,6 +88,12 @@ async function finish(room){
   if(completed.expedition.boat){
     const h=createHarness({userId:captain.id});
     h.setClock(completed.serverNow);h.seed(completed);h.qa.render();await h.advance(16);
+    const renderer=h.ctx.TigerStrikeBattlefieldRenderer,draw=renderer.drawRescueBoatScene,frames=[];
+    renderer.drawRescueBoatScene=(ctx,pose,options)=>{frames.push({pose,options});return draw(ctx,pose,options);};
+    for(const at of [.15,.5,1])h.qa.drawExpeditionDeparture(at);
+    assert(frames.every(({pose,options})=>water.contains(completed.waterZones[0],pose.x,pose.y)&&options.passengers.length===4));
+    assert(frames[0].pose.speed<frames[1].pose.speed);
+    assert.equal(frames.at(-1).pose.x,completed.expedition.boat.endX);
     assert.equal(h.stats().depth,0,'the boat finale uses production passengers and leaves canvas transforms balanced');
   }
   const ended=await S.readSession(room.code);
@@ -140,9 +146,18 @@ test('Flooded Village supports both routes, real ferry transport, retries and in
     snapshot=await snap(room);
     assert(snapshot.expedition.ferry.active);
     await assert.rejects(()=>action(room,captain,'attack',{tigerId:'tiger_scout'}),/ferry is crossing/);
-    h.setClock(snapshot.serverNow);h.seed(snapshot);h.qa.drawArena();
+    h.setClock(snapshot.serverNow+ferry.duration*.4);h.seed(snapshot);
+    const renderer=h.ctx.TigerStrikeBattlefieldRenderer,draw=renderer.drawRescueBoatScene;
+    let ferryFrame;
+    renderer.drawRescueBoatScene=(ctx,p,o)=>{if(o.moving)ferryFrame={p,o};return draw(ctx,p,o);};
+    snapshot.serverNow+=ferry.duration*.4;
+    h.qa.drawArena();
     assert.equal(h.stats().depth,0);
-    assert.equal(h.drawn.soldiers.filter(id=>id===String(captain.id)).length>0,true);
+    assert.equal(ferryFrame.p.angle,Math.PI/2);
+    assert(ferryFrame.p.speed>.9&&water.contains(snapshot.waterZones[0],ferryFrame.p.x,ferryFrame.p.y));
+    assert.deepEqual(Array.from(ferryFrame.o.crew,row=>row.person.userId),[captain.id,partner.id]);
+    assert.equal(ferryFrame.o.passengers.length,4);
+    assert(ferryFrame.o.passengers.every(row=>row.progress===1));
     await S.updateOwnPresence(room,captain,{x:10,y:10,moving:true,moveX:-1,moveY:-1});
     let aboard=(await snap(room)).players.find(p=>p.userId===captain.id);
     assert(aboard.x>3000,'movement packets cannot pull a passenger off the boat');

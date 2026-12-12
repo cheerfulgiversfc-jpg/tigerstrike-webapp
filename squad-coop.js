@@ -2407,8 +2407,19 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     window.TigerStrikeBattlefieldRenderer.drawVehicle(ctx,{type:'truck',x,y,angle},{now:Date.now(),color,damaged,scale:1,livery:squadExtractionAppearance()?.extraction});
   }
   function squadExtractionAppearance(){const players=state.snapshot?.players||[];return [...players].sort((a,b)=>(Number(b.userId)===Number(state.snapshot?.hostId))-(Number(a.userId)===Number(state.snapshot?.hostId))||Number(a.userId)-Number(b.userId)).find(p=>p.eliteAppearance?.extraction==='extraction')?.eliteAppearance;}
-  function drawRescueBoat(ctx,x,y,size=1,departed=false){
-    window.TigerStrikeBattlefieldRenderer.drawVehicle(ctx,{type:'boat',x,y},{now:Date.now(),scale:size,moving:departed,livery:squadExtractionAppearance()?.extraction});
+  function riverForBoat(snap,boat){
+    const water=window.TigerWaterTerrain;
+    return boat&&(snap.waterZones||[]).find(zone=>zone.kind==='river'&&(water.contains(zone,boat.x,boat.y)||water.onBridge(zone,boat.x,boat.y)));
+  }
+  function fieldRescueBoat(snap){
+    return !snap.expedition&&snap.mission?.extractionType==='boat'&&riverForBoat(snap,snap.extraction)?snap.extraction:null;
+  }
+  function drawMooredRescueBoat(ctx,snap,boat,scale){
+    const renderer=window.TigerStrikeBattlefieldRenderer,river=riverForBoat(snap,boat);
+    if(!river)return;
+    const pose=renderer.rescueBoatDeparturePose(boat,river,0);
+    renderer.drawRescueBoatScene(ctx,pose,{river,now:Number(snap.serverNow||Date.now())+Math.max(0,Math.min(1000,performance.now()-Number(state.snapshotReceivedAt||performance.now()))),
+      scale,livery:squadExtractionAppearance()?.extraction,reducedMotion:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches});
   }
   function drawRescueHelicopter(ctx,x,y,size=1,groundY=y){
     window.TigerStrikeBattlefieldRenderer.drawVehicle(ctx,{type:'helicopter',x,y},{now:Date.now(),scale:size,groundY,livery:squadExtractionAppearance()?.extraction});
@@ -2420,16 +2431,18 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
   }
   function departureSceneLabel(snap){
     if(snap.expedition?.release?.complete)return 'Recorded conservation animals unloading into the protected reserve';
-    if(snap.expedition?.boat)return 'Rescue boat carrying the survivors downriver';
+    if(snap.expedition?.boat||fieldRescueBoat(snap))return 'Rescue boat carrying the survivors downriver';
     const type=fieldTransportType(snap);
     return type==='helicopter'?'Rescue helicopter boarding and flying the team home':type==='truck'?'Rescue truck boarding and driving away':'';
   }
+  function transportCrew(snap){
+    return (snap.players||[]).filter(p=>(snap.extractionReadyIds||[]).includes(p.userId)).map(person=>({
+      person,soldier:true,uniformPalette:window.TigerMasteryRewards?.uniformPalette(person.masteryIdentity?.uniform?.id)
+    }));
+  }
   function transportPassengers(snap,includeSquad=false){
     const civilians=(snap.civilians||[]).filter(c=>c.secured).map(person=>({person}));
-    if(!includeSquad)return civilians;
-    return civilians.concat((snap.players||[]).filter(p=>(snap.extractionReadyIds||[]).includes(p.userId)).map(person=>({
-      person,soldier:true,uniformPalette:window.TigerMasteryRewards?.uniformPalette(person.masteryIdentity?.uniform?.id)
-    })));
+    return includeSquad?civilians.concat(transportCrew(snap)):civilians;
   }
 
   function drawHighlandPeak(ctx,x,y,size=1){
@@ -2665,29 +2678,19 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
   }
 
   function drawExpeditionFerry(ctx,snap,now){
-    const ferry=snap.expedition.ferry;
+    const ferry=snap.expedition.ferry,renderer=window.TigerStrikeBattlefieldRenderer;
     const progress=clamp((now-ferry.startedAt)/ferry.duration,0,1);
-    const x=ferry.boatFrom.x+(ferry.boatTo.x-ferry.boatFrom.x)*progress;
-    const y=ferry.boatFrom.y+(ferry.boatTo.y-ferry.boatFrom.y)*progress;
-    drawRescueBoat(ctx,x,y,1.6,true);
-    const renderer=window.TigerStrikeBattlefieldRenderer;
-    snap.civilians.filter(c=>c.following).forEach((c,i)=>{
-      ctx.save();ctx.translate(x-76+i*13,y+7);ctx.scale(.48,.48);
-      renderer.drawCivilian(ctx,{...c,x:0,y:0},{now,swimming:false});
-      ctx.restore();
-    });
-    snap.players.forEach((p,i)=>{
-      ctx.save();ctx.translate(x+35+i*14,y+3);ctx.scale(.5,.5);
-      const palette=window.TigerEliteCatalog?.palettes[p.eliteAppearance?.soldier]||window.TigerMasteryRewards?.uniformPalette(p.masteryIdentity?.uniform?.id);
-      renderer.drawSoldier(ctx,{...p,x:0,y:0},{now,mine:p.userId===viewerId(),uniformPalette:palette});
-      ctx.restore();
-    });
+    const pose=renderer.rescueFerryPose(ferry,progress);
+    const passengers=snap.civilians.filter(c=>c.following).map(person=>({person,progress:1}));
+    const crew=snap.players.map(person=>({person,uniformPalette:window.TigerMasteryRewards?.uniformPalette(person.masteryIdentity?.uniform?.id)}));
+    renderer.drawRescueBoatScene(ctx,pose,{now,river:riverForBoat(snap,pose),moving:true,scale:1.35,passengers,crew,
+      livery:squadExtractionAppearance()?.extraction,reducedMotion:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches});
   }
 
-  function drawExpeditionRescueBoat(ctx,snap,boat,{now,departure=null,dock}={}){
+  function drawRiverRescueBoat(ctx,snap,boat,{now,departure=null,dock,scale=1.15}={}){
     const expedition=snap.expedition;
     const departing=departure!==null;
-    const boarding=Number(expedition.boardingStartedAt)||0;
+    const boarding=Number(expedition?.boardingStartedAt)||0;
     const survivors=boarding||departing?(snap.civilians||[]).filter(c=>c.secured):[];
     const rescue=window.TigerCivilianRescue;
     const passengers=survivors.flatMap((person,slot)=>{
@@ -2696,12 +2699,13 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       if(arrival&&!arrival.done)return [];
       return [{person,slot,progress:rescue.boardingProgress(now-boarding,expedition.boardingDuration,slot,survivors.length)}];
     });
-    const crew=departing?snap.players.map(person=>({person,uniformPalette:window.TigerMasteryRewards?.uniformPalette(person.masteryIdentity?.uniform?.id)})):undefined;
+    const crew=departing?transportCrew(snap):undefined;
     const renderer=window.TigerStrikeBattlefieldRenderer;
-    const river=expedition.id==='river-gate'&&snap.waterZones?.[0]?.kind==='river'?snap.waterZones[0]:null;
-    const pose=river&&!departing?renderer.rescueBoatDeparturePose(boat,river,0):boat;
-    renderer.drawRescueBoatScene(ctx,pose,{now,dock,river,moving:departing&&departure<1,wakeStrength:clamp(departure*5,0,1),
-      scale:river?1.15:departing?1.5:1.15,passengers,crew,deckhand:true,livery:squadExtractionAppearance()?.extraction,
+    const river=riverForBoat(snap,boat);
+    if(!river)return;
+    const pose=departing?boat:renderer.rescueBoatDeparturePose(boat,river,0);
+    renderer.drawRescueBoatScene(ctx,pose,{now,dock,river,moving:departing&&departure<1,
+      scale,passengers,crew,deckhand:true,livery:squadExtractionAppearance()?.extraction,
       reducedMotion:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches});
   }
 
@@ -2800,11 +2804,11 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       }
       if(!ferry.active){
         const point=ferry.completed?ferry.boatTo:ferry.boatFrom;
-        if(visible(point.x,point.y,170))drawRescueBoat(ctx,point.x,point.y,1.5);
+        if(visible(point.x,point.y,170))drawMooredRescueBoat(ctx,snap,point,1.35);
       }
       if(!ferry.completed)drawMissionBanner(ctx,ferry.from.x,ferry.from.y,'FERRY LANDING • BRING EVERYONE','#7dd3fc','#123343');
     }
-    if(scene.preparationBoat&&visible(scene.preparationBoat.x,scene.preparationBoat.y,200))drawRescueBoat(ctx,scene.preparationBoat.x,scene.preparationBoat.y,1.5);
+    if(scene.preparationBoat&&visible(scene.preparationBoat.x,scene.preparationBoat.y,200))drawMooredRescueBoat(ctx,snap,scene.preparationBoat,1.35);
     const elapsed=Math.max(0,Number(snap.serverNow)-Number(snap.startedAt));
     if(scene.helicopter&&elapsed<8500){
       const drift=Math.max(0,elapsed-2500)/8;
@@ -2869,25 +2873,21 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
 
   function drawExpeditionDeparture(progress){
     const canvas=$('squadExpeditionBoat'),snap=state.snapshot;
-    const boat=snap?.expedition?.boat,river=snap?.waterZones?.[0];
     if(!canvas||!snap)return;
+    const boat=snap.expedition?.boat||fieldRescueBoat(snap),river=riverForBoat(snap,boat);
     if(snap?.expedition?.release){drawCorridorRelease(canvas,snap,progress);return;}
     const transport=fieldTransportType(snap);
     if(transport){drawTransportDeparture(canvas.getContext('2d'),canvas,snap,progress,transport);return;}
     if(!boat||!river)return;
     const renderer=window.TigerStrikeBattlefieldRenderer;
-    const bank=window.TigerWaterTerrain.banks;
-    const x=boat.x+(boat.endX-boat.x)*progress;
-    const channelMotion=snap.expedition.id==='river-gate'&&river.kind==='river';
-    const pose=channelMotion?renderer.rescueBoatDeparturePose(boat,river,progress):
-      {x,y:bank(river,x).center,angle:Math.atan2(bank(river,x+12).center-bank(river,x-12).center,24)};
+    const pose=renderer.rescueBoatDeparturePose(boat,river,progress);
     const view={x:pose.x-canvas.width*.46,y:pose.y-canvas.height*.53,w:canvas.width,h:canvas.height};
     const ctx=canvas.getContext('2d');
     ctx.save();
     ctx.translate(-view.x,-view.y);
     drawExpandedDistrict(ctx,snap,view);
     const cinemaTime=Number(snap.completedAt||snap.serverNow||0)+progress*4800;
-    drawExpeditionRescueBoat(ctx,snap,pose,{now:channelMotion?cinemaTime:Date.now(),departure:progress});
+    drawRiverRescueBoat(ctx,snap,pose,{now:cinemaTime,departure:progress});
     ctx.restore();
   }
 
@@ -3303,7 +3303,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     }else if(storyLevel === 47){
       const campX=worldW*.80,campY=worldH*.68;if(visible(campX,campY,220)){drawFieldClinic(ctx,campX-90,campY,1.05);drawStoryBuilding(ctx,campX+20,campY-38,145,92,"#0f766e");}if(visible(worldW*.66,worldH*.60,380)){ctx.fillStyle="rgba(6,78,59,.95)";roundRect(ctx,worldW*.66-126,worldH*.60-68,252,46,12);ctx.fill();ctx.fillStyle="#d1fae5";ctx.font="950 17px system-ui";ctx.textAlign="center";ctx.fillText("RIVER CAMP EVACUATION",worldW*.66,worldH*.60-38);}
     }else if(storyLevel === 48){
-      const ex=snap.extraction||{x:worldW*.88,y:worldH*.78};if(visible(ex.x,ex.y,300))drawRescueBoat(ctx,ex.x,ex.y-18,1.35,false);if(visible(worldW*.55,worldH*.56,390)){ctx.fillStyle="rgba(8,47,73,.95)";roundRect(ctx,worldW*.55-140,worldH*.56-70,280,46,12);ctx.fill();ctx.fillStyle="#e0f2fe";ctx.font="950 17px system-ui";ctx.textAlign="center";ctx.fillText("DEFEND THE RESCUE BOAT",worldW*.55,worldH*.56-40);}
+      if(visible(worldW*.55,worldH*.56,390)){ctx.fillStyle="rgba(8,47,73,.95)";roundRect(ctx,worldW*.55-140,worldH*.56-70,280,46,12);ctx.fill();ctx.fillStyle="#e0f2fe";ctx.font="950 17px system-ui";ctx.textAlign="center";ctx.fillText("DEFEND THE RESCUE BOAT",worldW*.55,worldH*.56-40);}
     }else if(storyLevel === 49){
       for(const water of (snap.waterZones||[])){if(!visible(water.x,water.y,Math.max(water.rx||0,water.ry||0)+80))continue;ctx.fillStyle="rgba(20,83,45,.56)";ctx.beginPath();ctx.ellipse(water.x,water.y,Number(water.rx||180)*.28,Number(water.ry||90)*.46,0,0,Math.PI*2);ctx.fill();ctx.strokeStyle="#4ade80";ctx.lineWidth=5;ctx.stroke();}if(visible(worldW*.54,worldH*.51,420)){ctx.fillStyle="rgba(67,20,7,.95)";roundRect(ctx,worldW*.54-145,worldH*.51-72,290,48,12);ctx.fill();ctx.fillStyle="#ffedd5";ctx.font="950 18px system-ui";ctx.textAlign="center";ctx.fillText("RIVER DELTA PACK • 11 TIGERS",worldW*.54,worldH*.51-41);}
     }else if(storyLevel === 50){
@@ -3605,20 +3605,23 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       renderer.drawBoardingTransport(ctx,{type:fieldTransport,x:lane?.x??ex.x,y:lane?lane.y-29:ex.y,angle:lane?.angle??0},
         {now:Date.now(),scale:.92,open:0,livery:squadExtractionAppearance()?.extraction});
     }
-    const boat=snap.expedition?.boat;
-    if(boat&&snap.waterZones?.[0]&&visible(boat.x,boat.y,250)){
-      const bank=window.TigerWaterTerrain.banks(snap.waterZones[0],boat.x);
-      const north=ex.y<bank.center,direction=north?1:-1,shore=north?bank.top:bank.bottom;
-      const dock={x:boat.x-26,y:shore+direction*22};
-      const top=Math.min(shore-direction*38,dock.y);
-      ctx.fillStyle='#76593d';ctx.fillRect(dock.x-21,top,42,61);
-      for(let y=top+2;y<top+58;y+=7){ctx.fillStyle='#b18e63';ctx.fillRect(dock.x-19,y,38,4);}
+    const expeditionBoat=snap.expedition?.boat,boat=expeditionBoat||fieldRescueBoat(snap);
+    const river=riverForBoat(snap,boat);
+    if(river&&visible(boat.x,boat.y,250)){
+      const water=window.TigerWaterTerrain,bank=water.banks(river,boat.x);
+      const north=(expeditionBoat?ex.y:boat.y)<bank.center,direction=north?1:-1,shore=north?bank.top:bank.bottom;
+      const dock=expeditionBoat?{x:boat.x-26,y:shore+direction*22}:water.dryPoint([river],boat.x,boat.y,9);
+      if(expeditionBoat){
+        const top=Math.min(shore-direction*38,dock.y);
+        ctx.fillStyle='#76593d';ctx.fillRect(dock.x-21,top,42,61);
+        for(let y=top+2;y<top+58;y+=7){ctx.fillStyle='#b18e63';ctx.fillRect(dock.x-19,y,38,4);}
+      }
       if(snap.status!=='complete'){
         const now=Number(snap.serverNow||Date.now())+(snap.paused?0:Math.min(1000,Math.max(0,performance.now()-Number(state.snapshotReceivedAt||performance.now()))));
-        drawExpeditionRescueBoat(ctx,snap,boat,{now,dock});
+        drawRiverRescueBoat(ctx,snap,boat,{now,dock});
       }
     }
-    if(rescueEventActive()&&visible(ex.x,ex.y,180))drawRescueBoat(ctx,ex.x,ex.y,1.1,false);const survivalExtract=!!snap.mission?.survivalExtractAvailable;const helicopterExtraction=snap.mission?.extractionType==="helicopter";const boatExtraction=snap.mission?.extractionType==="boat";ctx.fillStyle=(stormExtraction||helicopterExtraction||boatExtraction)?"rgba(14,165,233,.26)":(endlessSurvival?(survivalExtract?"rgba(34,197,94,.28)":"rgba(249,115,22,.16)"):"rgba(34,197,94,.23)");ctx.strokeStyle=(stormExtraction||helicopterExtraction||boatExtraction)?"#7dd3fc":(endlessSurvival?(survivalExtract?"#4ade80":"#f97316"):"#4ade80");ctx.lineWidth=6;ctx.beginPath();ctx.arc(ex.x,ex.y,ex.r,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.fillStyle=(stormExtraction||helicopterExtraction||boatExtraction)?"#e0f2fe":(endlessSurvival?"#ffedd5":"#dcfce7");ctx.font="950 18px system-ui";ctx.textAlign="center";if(!litRescue)ctx.fillText(boatExtraction?(snap.expedition?"HOLD THE DOCK":"RESCUE BOAT EXTRACTION"):(helicopterExtraction?"HELICOPTER EXTRACTION":(stormExtraction?"STORM EXTRACTION":(endlessSurvival?(survivalExtract?"BANK REWARDS":"LOCKED • CLEAR WAVE 3"):"SQUAD EXTRACTION"))),ex.x,ex.y+6);if(stormExtraction||helicopterExtraction){ctx.font="950 44px system-ui";ctx.fillText("H",ex.x,ex.y-24);}
+    const survivalExtract=!!snap.mission?.survivalExtractAvailable;const helicopterExtraction=snap.mission?.extractionType==="helicopter";const boatExtraction=snap.mission?.extractionType==="boat";ctx.fillStyle=river?"rgba(14,165,233,.13)":(stormExtraction||helicopterExtraction||boatExtraction)?"rgba(14,165,233,.26)":(endlessSurvival?(survivalExtract?"rgba(34,197,94,.28)":"rgba(249,115,22,.16)"):"rgba(34,197,94,.23)");ctx.strokeStyle=(stormExtraction||helicopterExtraction||boatExtraction)?"#7dd3fc":(endlessSurvival?(survivalExtract?"#4ade80":"#f97316"):"#4ade80");ctx.lineWidth=6;ctx.beginPath();ctx.arc(ex.x,ex.y,ex.r,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.fillStyle=(stormExtraction||helicopterExtraction||boatExtraction)?"#e0f2fe":(endlessSurvival?"#ffedd5":"#dcfce7");ctx.font="950 18px system-ui";ctx.textAlign="center";if(!litRescue&&!river)ctx.fillText(boatExtraction?(snap.expedition?"HOLD THE DOCK":"RESCUE BOAT EXTRACTION"):(helicopterExtraction?"HELICOPTER EXTRACTION":(stormExtraction?"STORM EXTRACTION":(endlessSurvival?(survivalExtract?"BANK REWARDS":"LOCKED • CLEAR WAVE 3"):"SQUAD EXTRACTION"))),ex.x,ex.y+6);if(stormExtraction||helicopterExtraction){ctx.font="950 44px system-ui";ctx.fillText("H",ex.x,ex.y-24);}
     const routeTarget=snap.mission?.checkpointsBeforeRescue?nextCheckpointForLocal()||nearestUnrescuedCivilian():nearestUnrescuedCivilian()||nextCheckpointForLocal();
     const guideTarget=routeTarget||(followingCiviliansForLocal().length?house:null)||requiredCaptureTiger()||nearestActiveTiger()||ex;
     if(state.local&&guideTarget){ctx.strokeStyle="rgba(103,232,249,.62)";ctx.lineWidth=4;ctx.setLineDash([12,11]);ctx.beginPath();ctx.moveTo(state.local.x,state.local.y);ctx.lineTo(guideTarget.x,guideTarget.y);ctx.stroke();ctx.setLineDash([]);ctx.strokeStyle="rgba(103,232,249,.30)";ctx.lineWidth=3;ctx.beginPath();ctx.arc(guideTarget.x,guideTarget.y,guideTarget.hpMax?(guideTarget.boss?178:164):82,0,Math.PI*2);ctx.stroke();}
@@ -3715,6 +3718,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     const inView=(point,pad=220)=>window.TigerSmoothPlay?.visible?window.TigerSmoothPlay.visible(point,view,pad):true;
     const visibleTigers=(snap.tigers||[snap.boss]).filter(t=>t&&inView(t,t.carcass?480:220));
     const aboard=!!snap.expedition?.ferry?.active;
+    if(aboard)drawExpeditionFerry(ctx,snap,now);
     const rescue=window.TigerCivilianRescue;
     const civilianPoses=new Map();
     const combatTarget=nearestActiveTiger();
@@ -3760,7 +3764,6 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     for(const tiger of visibleTigers)drawTigerCarcass(ctx,tiger,now);
     for(const tiger of visibleTigers)drawStoryTiger(ctx,tiger,now);
     for(const tiger of snap.tigers||[])if(!visibleTigers.includes(tiger))state.walkVisual.delete(`tiger:${tiger.id}`);
-    if(aboard)drawExpeditionFerry(ctx,snap,now);
     for(const frame of soldiers){
       const {p,source,draw,mine}=frame;
       ctx.globalAlpha=p.online===false?.5:1;drawStorySoldier(ctx,p,source,draw,mine,frame);ctx.globalAlpha=1;
@@ -3794,7 +3797,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       const completed=new Set((snap.checkpointCompletedIds||[]).map(String));
       for(const point of snap.checkpoints||[])if(!completed.has(String(point.id)))drawBeacon(ctx,{...point,label:point.label||'MISSION CHECKPOINT'},view);
       if(snap.rescueHouse&&Number(snap.mission?.rescueRequired||0)>0)drawBeacon(ctx,{...snap.rescueHouse,label:'RESCUE SAFE HOUSE',color:'#86efac'},view);
-      if(snap.extraction)drawBeacon(ctx,{...snap.extraction,label:stormExtraction?'STORM EXTRACTION':'SQUAD EXTRACTION',color:stormExtraction?'#7dd3fc':'#86efac'},view);
+      if(snap.extraction)drawBeacon(ctx,{...snap.extraction,label:stormExtraction?'STORM EXTRACTION':snap.mission?.extractionType==='boat'?(snap.expedition?'BOARDING DOCK':'RESCUE BOAT'):'SQUAD EXTRACTION',color:snap.mission?.extractionType==='boat'||stormExtraction?'#7dd3fc':'#86efac'},view);
     }
     ctx.restore();
     if(!clearerWarning){

@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5338";
+const TS_BUILD = "5339";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -51920,7 +51920,7 @@ function drawExtractionVehicle(ex, now=Date.now()){
   let y = launchY;
   let angle = lane?.angle??angleAtPickup;
   let vehicleScale = 1;
-  let boatWater=null;
+  let boatWater=null,riverBoat=null;
   const travel=transport?clamp((departPct-.185)/.815,0,1):departPct;
   const motion = lane?{dx:lane.dx*travel,dy:lane.dy*travel,scale:1}:window.TigerExtractionGeometry?.departureMotion?.(ex.key, travel, angle);
   if(motion){
@@ -51943,25 +51943,30 @@ function drawExtractionVehicle(ex, now=Date.now()){
     ensureMapObstacleCache();
     const start={x:Number(ex.vehicleX||ex.x),y:Number(ex.vehicleY||ex.y)};
     boatWater=__mapWaterZones.find(z=>globalThis.TigerWaterTerrain.contains(z,start.x,start.y));
-    if(boatWater?.kind==='river'&&departPct>0){const p=globalThis.TigerWaterTerrain.boatDeparture(boatWater,start,departPct);x=p.x;y=p.y;angle=p.angle;}
-    if(boatWater&&globalThis.TigerWaterTerrain.onBridge(boatWater,x,y))return; // passing under the deck
+    if(boatWater?.kind==='river'){
+      riverBoat=battlefield.rescueBoatDeparturePose(start,boatWater,departPct);
+      ({x,y,angle}=riverBoat);
+    }
   }
   const landing=transport==="helicopter"&&!ex.departing&&ex.startedAt>0?clamp((now-ex.startedAt)/1600,0,1):1;
   if(landing<1){x+=(1-landing)*62;y-=(1-landing)*136;}
-  drawEvacCinematicWash(x, y, ex.key, angle, departPct, now);
-  drawPremiumEvacDepartureBurst(x, y, ex.key, angle, departPct, now);
+  if(!riverBoat){
+    drawEvacCinematicWash(x, y, ex.key, angle, departPct, now);
+    drawPremiumEvacDepartureBurst(x, y, ex.key, angle, departPct, now);
+  }
   const boatScene=ex.key==='boat'&&boatWater&&battlefield.drawRescueBoatScene;
   if(boatScene||transport&&battlefield.drawBoardingTransport){
     const passengers=ex.civilianPickup?(S.civilians||[]).filter(c=>c.alive&&c.evac&&Number(c.boardedAt)>0)
       .map(person=>({person,progress:ex.departing?1:clamp(1-(Number(person.boardedAt)-now)/1450,0,1)})):[];
     const appearance=window.TigerEliteArmory?.appearance()||{};
     const crew=ex.playerBoarded?[{person:{...S.me,eliteAppearance:appearance}}]:[];
-    const options={now,scale:.62*vehicleScale,livery:appearance.extraction,passengers,
+    const options={now,scale:(riverBoat ? .94 : .62)*vehicleScale,livery:appearance.extraction,passengers,
       reducedMotion:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches};
     if(boatScene){
       const dock=globalThis.TigerWaterTerrain.dryPoint([boatWater],startX,launchY,9);
-      battlefield.drawRescueBoatScene(ctx,{x,y,angle},{...options,dock,deckhand:true,boardingPaused:ex.boardingPaused,
+      const drawn=battlefield.drawRescueBoatScene(ctx,riverBoat||{x,y,angle},{...options,dock,river:riverBoat?boatWater:null,deckhand:true,boardingPaused:ex.boardingPaused,
         moving:ex.departing,wakeStrength:clamp(departPct*5,0,1),crew});
+      if(drawn===false)return;
     }else{
       if(crew.length)passengers.push({...crew[0],soldier:true,progress:clamp(departPct/.10,0,1)});
       const waiting=passengers.length>0||ex.holdProgressMs>0;
@@ -52031,11 +52036,11 @@ function drawExtractionVehicle(ex, now=Date.now()){
   ctx.fillText(label, 0, -35);
   ctx.restore();
 }
-function drawExtractionSequenceMarker(now=Date.now()){
+function drawExtractionSequenceMarker(now=Date.now(),drawVehicle=true){
   const ex = ensureExtractionSequenceState(S);
   if(!ex.active || ex.complete) return;
   const def = extractionSequenceDef(ex);
-  drawExtractionVehicle(ex, now);
+  if(drawVehicle)drawExtractionVehicle(ex, now);
   const inside = dist(S.me.x, S.me.y, ex.x, ex.y) <= ex.r;
   const pct = clamp(ex.holdProgressMs / Math.max(1, ex.holdRequiredMs), 0, 1);
   const pulse = 0.82 + Math.sin(now / 180) * 0.12;
@@ -56521,6 +56526,7 @@ function drawRealEvacRoute(now=Date.now()){
   const markerEx = {
     key:route.vehicle || "safe_hold",
     civilianPickup:!route.blocked,
+    boardingPaused:route.boardingPaused,
     icon:route.icon,
     label:route.label,
     color:route.color,
@@ -56538,7 +56544,7 @@ function drawRealEvacRoute(now=Date.now()){
     holdProgressMs:Math.max(0, Number(route.boardedCount || S.stats?.evac || 0)),
     holdRequiredMs:Math.max(1, Number(route.boardingTotal || (S.civilians || []).length || 1))
   };
-  if(!route.departed || route.departing){
+  if((!route.departed || route.departing)&&!(route.blocked&&markerEx.key==='boat')){
     drawExtractionVehicle(markerEx, now);
   }
 
@@ -62983,6 +62989,10 @@ function drawEntities(){
   drawSafe("drawMapCollisionBoundaries",drawMapCollisionBoundaries);
   drawSafe("drawPlayerCosmeticTrail", drawPlayerCosmeticTrail);
   drawSafe("drawRealEvacRoute", ()=>drawRealEvacRoute(Date.now()));
+  const extraction=S.extractionSequence;
+  if(extraction?.active&&!extraction.complete&&extraction.key==='boat'){
+    drawSafe("drawRiverExtractionBoat",()=>drawExtractionVehicle(extraction,nowMs));
+  }
   if(liteRender){
     drawSafe("drawEntitiesLite", drawEntitiesLite);
   } else {
@@ -65134,7 +65144,7 @@ function draw(){
           noteRenderFailSafe("entity-layer");
         }
         if(entityDrawOk){
-          safeTick("drawExtractionSequenceMarker", ()=>drawExtractionSequenceMarker(Date.now()));
+          safeTick("drawExtractionSequenceMarker",()=>drawExtractionSequenceMarker(Date.now(),!richEntityDrawOk||S.extractionSequence?.key!=="boat"));
           safeTick("drawSettlementDefenseCore", ()=>drawSettlementDefenseCore(Date.now()));
           safeTick("drawMissionSecondaryEffects", ()=>window.TigerFieldSystems?.drawMissionSecondaryEffects?.(ctx, S, Date.now()));
         }

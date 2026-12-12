@@ -1156,7 +1156,7 @@ test('wildlife truck keeps its two cage mounts aligned to the deck and dust on d
 });
 
 test('River Gate boat accelerates within the channel and keeps its wake on the water plane',()=>{
-  const river=waterTerrain.river(4800,2800,[2400,3910]),start=3510;
+  const river=waterTerrain.river(4800,2800,[2400,4100]),start=3510;
   const boat=Object.freeze({x:start,y:waterTerrain.banks(river,start).center,endX:4520});
   const pose=t=>art.rescueBoatDeparturePose(boat,river,t);
   let previous=pose(0),signedTurns=new Set();
@@ -1183,7 +1183,7 @@ test('River Gate boat accelerates within the channel and keeps its wake on the w
   };
   const still=paint(0),slow=paint(.16),fast=paint(.51),phone=paint(.51,{cssWidth:360});
   assert.equal(still.wake.length,0);
-  const spread=frame=>Math.max(...frame.wake.map(([, , , ,y])=>Math.abs(y-12)));
+  const spread=frame=>Math.max(...frame.wake.map(([, , , ,y])=>Math.abs(y)));
   assert(spread(fast)>spread(slow)+10);
   assert(phone.wake.length<fast.wake.length);
   assert(fast.calls.slice(0,fast.body).some(([op,rule])=>op==='clip'&&rule==='evenodd'),'foam respects bridge decks');
@@ -1196,4 +1196,67 @@ test('River Gate boat accelerates within the channel and keeps its wake on the w
   assert.deepEqual(transforms(quiet),transforms(quietLater),'reduced motion keeps the hull and embarked passengers steady');
   assert.deepEqual(quiet.wake,quietLater.wake);
   assert(fast.calls.some(([op,value])=>op==='fillStyle'&&value==='#a07560'));
+});
+
+test('river boats leave either bank without running beyond the water and ferries settle at both landings',()=>{
+  const river=require('./chapter-maps').forMission(48).waterZones[0];
+  for(const x of [152,4670]){
+    const dock=waterTerrain.boatPlacement(river,{x,y:700}),start=art.rescueBoatDeparturePose(dock,river,0);
+    assert.equal(start.y,dock.y);
+    const end=art.rescueBoatDeparturePose(dock,river,1);
+    assert.equal(Math.sign(end.x-start.x),x<200?1:-1);
+    assert.equal(Math.sign(Math.cos(end.angle)),Math.sign(end.x-start.x));
+    for(let i=0;i<=20;i++){
+      const pose=art.rescueBoatDeparturePose(dock,river,i/20);
+      assert(waterTerrain.contains({...river,bridges:[]},pose.x,pose.y));
+    }
+  }
+  const from={x:2100,y:waterTerrain.banks(river,2100).top+35},to={x:2100,y:waterTerrain.banks(river,2100).bottom-35};
+  const ferry={boatFrom:from,boatTo:to},at=t=>art.rescueFerryPose(ferry,t);
+  assert.equal(at(0).y,from.y);assert.equal(at(1).y,to.y);
+  assert.equal(at(0).speed,0);assert.equal(at(1).speed,0);assert.equal(at(.5).speed,1);
+  assert(at(.07).travel<(to.y-from.y)*.07);
+  assert.equal(at(.5).angle,Math.PI/2);
+  const pier=river.bridges[0],x=pier.x+pier.w/2,y=pier.y+pier.h/2;
+  const {ctx,calls}=canvas(true,360);
+  assert.equal(art.drawRescueBoatScene(ctx,{x,y,speed:1,travel:200,angle:0},{river}),false);
+  assert(calls.some(([op,rule])=>op==='clip'&&rule==='evenodd'));
+  assert(!calls.some(([op])=>op==='transform'),'the hull is covered while foam outside the deck can still be drawn');
+});
+
+test('Co-op Story Mission 48 draws the boat beneath actors and phone-sized warnings, then shows its completed departure',()=>{
+  const {createHarness,crowdedSnapshot}=require('./qa/coop-harness');
+  const plan=require('./chapter-maps').forMission(48),river=plan.waterZones[0];
+  const extraction=waterTerrain.boatPlacement(river,{x:4410,y:700});
+  const {x,y}=extraction,snapshot=crowdedSnapshot();
+  Object.assign(snapshot,{storyMissionLevel:48,world:plan.world,waterZones:plan.waterZones,extraction:{x,y,r:110}});
+  Object.assign(snapshot.mission,{level:48,extractionType:'boat'});
+  snapshot.players.forEach((p,i)=>Object.assign(p,{x:x-25-i*40,y:y-60}));
+  snapshot.civilians=[{...snapshot.civilians[0],x:x-120,y:y-62}];
+  snapshot.tigers=[{...snapshot.tigers[0],x:x+110,y:y-68,attackWarnings:[{kind:'pounce',startedAt:99000,resolveAt:101500}]}];
+  const h=createHarness({snapshot}),renderer=h.ctx.TigerStrikeBattlefieldRenderer;
+  const arena=h.element('squadArena'),order=[],frames=[];
+  arena.getBoundingClientRect=()=>({left:0,top:0,width:360,height:620});
+  for(const [name,tag] of [['drawRescueBoatScene','boat'],['drawCivilian','civilian'],['drawTiger','tiger']]){
+    const draw=renderer[name];
+    renderer[name]=(...args)=>{order.push(tag);if(tag==='boat')frames.push(args.slice(1));return draw(...args);};
+  }
+  h.ctx.TigerEncounters={...h.ctx.TigerEncounters,drawWarning(_ctx,_tiger,_warning,_now,options){
+    assert(options.uiScale>1.1);
+    order.push('warning');
+  }};
+  h.qa.drawArena();
+  assert(order.indexOf('boat')>=0&&order.indexOf('boat')<order.indexOf('civilian')&&order.indexOf('boat')<order.indexOf('tiger'));
+  assert.equal(order.at(-1),'warning');
+  assert.equal(frames[0][0].y,y);
+  snapshot.status='complete';snapshot.extractionReadyIds=snapshot.players.map(p=>p.userId);
+  snapshot.civilians[0].secured=true;
+  h.qa.render();
+  assert.match(h.element('squadBody').innerHTML,/Rescue boat carrying the survivors downriver/);
+  h.qa.drawExpeditionDeparture(1);
+  const [pose,options]=frames.at(-1);
+  assert(pose.x<x&&pose.speed===1&&waterTerrain.contains(river,pose.x,pose.y));
+  assert.equal(options.passengers.length,1);
+  assert.equal(options.crew.length,2);
+  assert.equal(h.stats().depth,0);
 });

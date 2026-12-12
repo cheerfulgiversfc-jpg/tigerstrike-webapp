@@ -5,7 +5,7 @@
 })(typeof globalThis!=="undefined"?globalThis:this,function(waterTerrain,chapterMaps,encounters,routes,fields,vehicleArt,missionTruth){
   "use strict";
 
-  const VERSION="18.29";
+  const VERSION="18.30";
   const TAU=Math.PI*2;
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,Number(value)||0));
   // World-space projection from light above and to the left.
@@ -2723,43 +2723,72 @@
         {...pose,face:heading<0?Math.PI-pose.face:pose.face,escort});
     }
   }
-  // Only the departure camera uses this timing. The mission still owns when boarding completes.
+  // Visual timing only. The pickup coordinates and completion rules stay in the mission.
   function rescueBoatDeparturePose(boat,river,progress){
     const t=clamp(progress,0,1),ramp=.32,u=clamp(t/ramp,0,1);
     const speed=u*u*(3-2*u);
     const distance=(t<ramp?ramp*u**3*(1-u/2):t-ramp/2)/(1-ramp/2);
-    const travel=(boat.endX-boat.x)*distance;
-    const x=boat.x+travel;
+    const east=river.x+river.rx-88-boat.x,west=boat.x-(river.x-river.rx+88);
+    const leg=east>=560||east>=west?Math.min(560,east):-Math.min(560,west);
+    const endX=Number.isFinite(boat.endX)?boat.endX:boat.x+leg;
+    const travel=Math.abs(endX-boat.x)*distance,dir=endX<boat.x?-1:1;
+    const x=boat.x+travel*dir;
     const center=at=>waterTerrain.banks(river,at).center;
-    const heading=at=>Math.atan2(center(at+24)-center(at-24),48);
-    const y=center(x),angle=heading(x);
-    const turn=heading(x+58)-heading(x-58);
-    return {x,y,angle,speed,turn,travel};
+    const offset=boat.y-center(boat.x);
+    const course=at=>center(at)+offset*(1-riverEase(0,205,(at-boat.x)*dir));
+    const heading=at=>Math.atan2(course(at+24)-course(at-24),48);
+    const angle=heading(x)+(dir<0?Math.PI:0);
+    const turn=(heading(x+58)-heading(x-58))*dir;
+    return {x,y:course(x),angle,speed,turn,travel};
   }
-  function drawRescueBoatWake(ctx,boat,river,{scale,angle,now,speed,quiet,light}){
+  function rescueFerryPose({boatFrom,boatTo},progress){
+    const t=clamp(progress,0,1),ramp=.21,elapsed=Math.min(t,1-t);
+    const u=clamp(elapsed/ramp,0,1),speed=u*u*(3-2*u);
+    const half=(elapsed<ramp?ramp*u**3*(1-u/2):elapsed-ramp/2)/(1-ramp);
+    const distance=t<=.5?half:1-half,dx=boatTo.x-boatFrom.x,dy=boatTo.y-boatFrom.y;
+    return {x:boatFrom.x+distance*dx,y:boatFrom.y+distance*dy,angle:Math.atan2(dy,dx),
+      speed,travel:Math.hypot(dx,dy)*distance};
+  }
+  function drawRescueBoatWake(ctx,boat,river,{scale,angle,pitch,length,heading,now,speed,quiet,light}){
     ctx.save();
     clipWaterNear(ctx,river,boat.x,boat.y,300*scale);
-    // Foam stays on the river plane while the hull rides above it.
-    ctx.translate(boat.x,boat.y);ctx.rotate(angle);ctx.scale(scale,scale);
+    // Follow the hull's waterline, then send foam behind the stern along the travel direction.
+    ctx.translate(boat.x,boat.y);
+    ctx.save();ctx.rotate(pitch);ctx.scale(scale*length*heading,scale);
     ctx.lineCap='round';
     ctx.strokeStyle='rgba(174,228,218,.31)';ctx.lineWidth=1.45;
     ctx.beginPath();ctx.moveTo(-72,15);ctx.quadraticCurveTo(-13,22,38,16);ctx.quadraticCurveTo(57,13,70,3);ctx.stroke();
+    if(speed>.02){
+      ctx.strokeStyle=`rgba(221,249,237,${.52*speed})`;ctx.lineWidth=1.65;
+      ctx.beginPath();ctx.moveTo(68,4);ctx.quadraticCurveTo(67,17,43,21);ctx.stroke();
+    }else if(!quiet&&speed===0){
+      const tide=.5+.5*Math.sin(now/600);
+      ctx.strokeStyle='rgba(192,231,221,.18)';ctx.lineWidth=1.1;ctx.beginPath();
+      ctx.moveTo(-73-tide*6,24);ctx.quadraticCurveTo(-32,30+tide*3,3,26);ctx.stroke();
+    }
+    ctx.restore();
     const reach=Math.min(Math.max(0,(boat.travel||0)/scale),28+152*speed);
     if(reach>2&&speed>.02){
+      const aft=-66*length*heading,waterline=12;
+      ctx.translate((aft*Math.cos(pitch)-waterline*Math.sin(pitch))*scale,(aft*Math.sin(pitch)+waterline*Math.cos(pitch))*scale);
+      ctx.rotate(angle);ctx.scale(scale,scale);ctx.lineCap='round';
       const halfWidth=8+27*speed;
-      const stern=-66;
-      ctx.fillStyle=`rgba(154,220,216,${.14*speed})`;
-      ctx.beginPath();ctx.moveTo(stern,8);
-      ctx.quadraticCurveTo(stern-reach*.55,5,stern-reach,12-halfWidth);
-      ctx.quadraticCurveTo(stern-reach*.94,12,stern-reach,12+halfWidth);
-      ctx.quadraticCurveTo(stern-reach*.55,19,stern,16);
+      const propWash=ctx.createLinearGradient(0,0,-reach,0);
+      propWash.addColorStop(0,`rgba(154,220,216,${.16*speed})`);
+      propWash.addColorStop(.60,`rgba(154,220,216,${.09*speed})`);
+      propWash.addColorStop(1,'rgba(154,220,216,0)');
+      ctx.fillStyle=propWash;
+      ctx.beginPath();ctx.moveTo(0,-4);
+      ctx.quadraticCurveTo(-reach*.55,-7,-reach,-halfWidth);
+      ctx.quadraticCurveTo(-reach*.94,0,-reach,halfWidth);
+      ctx.quadraticCurveTo(-reach*.55,7,0,4);
       ctx.closePath();ctx.fill();
       ctx.strokeStyle=`rgba(210,246,233,${.46*speed})`;ctx.lineWidth=1.65;
       ctx.beginPath();
       for(const side of [-1,1]){
-        ctx.moveTo(stern+3,12+side*3);
-        ctx.quadraticCurveTo(stern-reach*.40,12+side*halfWidth*.28,
-          stern-reach*.84,12+side*halfWidth*.86);
+        ctx.moveTo(3,side*3);
+        ctx.quadraticCurveTo(-reach*.40,side*halfWidth*.28,
+          -reach*.84,side*halfWidth*.86);
       }
       ctx.stroke();
       const count=light||quiet?3:6;
@@ -2770,17 +2799,11 @@
         ctx.strokeStyle=`rgba(209,246,234,${alpha})`;ctx.lineWidth=1.3;
         ctx.beginPath();
         for(const side of [-1,1]){
-          ctx.moveTo(stern-span*.76,12+width*.42*side);
-          ctx.quadraticCurveTo(stern-span*.88,12+width*.60*side,stern-span,12+width*side);
+          ctx.moveTo(-span*.76,width*.42*side);
+          ctx.quadraticCurveTo(-span*.88,width*.60*side,-span,width*side);
         }
         ctx.stroke();
       }
-      ctx.strokeStyle=`rgba(221,249,237,${.52*speed})`;ctx.lineWidth=1.65;
-      ctx.beginPath();ctx.moveTo(68,4);ctx.quadraticCurveTo(67,17,43,21);ctx.stroke();
-    }else if(!quiet&&speed===0){
-      const tide=.5+.5*Math.sin(now/600);
-      ctx.strokeStyle='rgba(192,231,221,.18)';ctx.lineWidth=1.1;ctx.beginPath();
-      ctx.moveTo(-73-tide*6,24);ctx.quadraticCurveTo(-32,30+tide*3,3,26);ctx.stroke();
     }
     ctx.restore();
   }
@@ -2802,14 +2825,18 @@
     const angle=Number(boat.angle)||0,heading=Math.cos(angle)<0?-1:1;
     const bank=river&&!calm?turn*speed*1.45:0;
     const shear=bank*.58*heading,freeboard=1+bank*.26;
-    const pitch=clamp(Math.atan2(Math.sin(angle)*heading,Math.abs(Math.cos(angle))),-.36,.36)-
-      (river&&!calm?heading*(speed*.04+Math.sin(phase+.9)*chop*.012):0);
+    const basePitch=clamp(Math.atan2(Math.sin(angle)*heading,Math.abs(Math.cos(angle))),-.36,.36);
+    const pitch=basePitch-(river&&!calm?heading*(speed*.04+Math.sin(phase+.9)*chop*.012):0);
+    const length=river?1-Math.abs(Math.sin(angle))*.37:1;
     const sin=Math.sin(pitch),cos=Math.cos(pitch);
     const point=(x,y)=>{
-      const u=x*heading+y*shear,v=y*freeboard;
+      const u=x*length*heading+y*shear,v=y*freeboard;
       return {x:boat.x+(u*cos-v*sin)*scale,y:boat.y+(u*sin+v*cos+bob)*scale};
     };
-    if(river)drawRescueBoatWake(ctx,boat,river,{scale,angle,now,speed,quiet:calm,light});
+    if(river){
+      drawRescueBoatWake(ctx,boat,river,{scale,angle,pitch:basePitch,length,heading,now,speed,quiet:calm,light});
+      if(waterTerrain.onBridge(river,boat.x,boat.y))return false;
+    }
     const ramp=point(-55,-9);
     const dock=options.dock;
     const hasDock=Number.isFinite(dock?.x)&&Number.isFinite(dock?.y)&&!options.moving;
@@ -2829,7 +2856,7 @@
       ctx.restore();
     }
     ctx.save();ctx.translate(boat.x,boat.y+bob*scale);ctx.rotate(pitch);
-    if(river)ctx.transform(1,0,shear,freeboard,0,0);
+    if(river)ctx.transform(length,0,shear,freeboard,0,0);
     drawVehicle(ctx,{type:'boat',x:0,y:0,angle},{...options,scale,now:actorNow,
       ...(river?{wake:false,shadow:false,reducedMotion:calm}:{})});
     ctx.restore();
@@ -2926,5 +2953,5 @@
     ctx.restore();
   }
 
-  return Object.freeze({VERSION,beginTerrainReactions,endTerrainReactions,drawCanopyForeground,drawMountainForeground,reserveCanopyLabel,contactStep,drawGroundShadow,drawMountainRock,drawRescueDevice,drawCaptureCageFinish,drawCommanderBanner,drawWildlifeRifle,drawMedDrone,drawSoldierPortrait,drawVehicle,drawVehicleShadow,drawCorridorTruck,truckExitLane,drawBoardingTransport,rescueBoatDeparturePose,drawRescueBoatScene,drawCaptureCage,sceneryOpacity,routeBlockers,drawCollisionBoundary,drawObjectiveBeacon,storyFamilyForLevel,drawGroundTexture,drawTerrainPath,drawMapTree,drawMapHouse,drawMapWaterSurface,drawMapWater,drawWaterBridges,drawRainPuddles,drawMapLighting,stormWeather,drawStormRain,drawNightRescueGround,nightRoadsideTruck,drawRoadsideLights,territorySites,drawTerritoryClues,drawStoryMapFoundation,drawSoldier,drawCivilian,drawShelterArrival,noteTigerSteering,sampleTigerTurn,trackTigerTurn,tigerVisualState,drawTiger,drawBattlefieldFinish});
+  return Object.freeze({VERSION,beginTerrainReactions,endTerrainReactions,drawCanopyForeground,drawMountainForeground,reserveCanopyLabel,contactStep,drawGroundShadow,drawMountainRock,drawRescueDevice,drawCaptureCageFinish,drawCommanderBanner,drawWildlifeRifle,drawMedDrone,drawSoldierPortrait,drawVehicle,drawVehicleShadow,drawCorridorTruck,truckExitLane,drawBoardingTransport,rescueBoatDeparturePose,rescueFerryPose,drawRescueBoatScene,drawCaptureCage,sceneryOpacity,routeBlockers,drawCollisionBoundary,drawObjectiveBeacon,storyFamilyForLevel,drawGroundTexture,drawTerrainPath,drawMapTree,drawMapHouse,drawMapWaterSurface,drawMapWater,drawWaterBridges,drawRainPuddles,drawMapLighting,stormWeather,drawStormRain,drawNightRescueGround,nightRoadsideTruck,drawRoadsideLights,territorySites,drawTerritoryClues,drawStoryMapFoundation,drawSoldier,drawCivilian,drawShelterArrival,noteTigerSteering,sampleTigerTurn,trackTigerTurn,tigerVisualState,drawTiger,drawBattlefieldFinish});
 });
