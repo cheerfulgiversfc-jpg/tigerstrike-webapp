@@ -1260,3 +1260,47 @@ test('Co-op Story Mission 48 draws the boat beneath actors and phone-sized warni
   assert.equal(options.crew.length,2);
   assert.equal(h.stats().depth,0);
 });
+
+test('helicopter struts compress over grounded skids, with localized wash that clears at altitude',()=>{
+  const pad={x:340,y:315},scale=1.3,now=2400;
+  const at=(elapsed,quiet=false)=>art.helicopterLandingPose(pad,elapsed,{scale,now,quiet});
+  const arriving=at(780),contact=at(1320),compress=at(1475),rest=at(1900);
+  assert(arriving.vehicle.y<pad.y&&arriving.approaching&&arriving.landingGear===0);
+  assert.equal(contact.vehicle.y,pad.y);
+  assert(compress.landingGear>rest.landingGear&&compress.approaching);
+  assert(!rest.approaching&&rest.landingGear===.35);
+  assert(at(1475,true).landingGear<compress.landingGear&&at(1475,true).rotorWash.strength<compress.rotorWash.strength);
+  const launch=altitude=>art.helicopterTakeoffPose(pad,{x:pad.x,y:pad.y-altitude,scale,now,spool:1,quiet:false});
+  assert(launch(8).rotorWash.strength>launch(75).rotorWash.strength);
+  assert.equal(launch(160).rotorWash.strength,0);
+  assert.equal(launch(160).landingGear,0);
+  function paint(pose,width,{surface='dirt',wet=false}={}){
+    const {ctx,calls}=canvas(true,width);
+    const view={x:0,y:0,w:680,h:620};
+    art.beginTerrainReactions(ctx,{id:'landing',view});
+    art.drawTerrainPath(ctx,[[0,pad.y+31*scale],[680,pad.y+31*scale]],290,{surface});
+    if(wet)art.drawRainPuddles(ctx,view,{weather:'rain'});
+    calls.length=0;
+    const {vehicle,...options}=pose;
+    art.drawBoardingTransport(ctx,vehicle,{...options,now,scale});
+    assert.equal(calls.filter(([op])=>op==='save').length,calls.filter(([op])=>op==='restore').length);
+    const [, , bodyY]=calls.find(([op,x])=>op==='translate'&&x===vehicle.x);
+    const stroke=calls.findIndex(([op,color])=>op==='strokeStyle'&&color==='#a1b5b4');
+    const [, , skidY]=calls.slice(0,stroke).findLast(([op])=>op==='moveTo');
+    const dust=calls.filter(([op,color])=>op==='strokeStyle'&&String(color).startsWith('rgba(215,187,143,'));
+    return {bodyY,skid:bodyY+skidY*scale,dust};
+  }
+  const loaded=paint(compress,960),settled=paint(rest,960),phone=paint(compress,360);
+  assert(loaded.bodyY>settled.bodyY);
+  assert(Math.abs(loaded.skid-settled.skid)<.0001);
+  assert(loaded.dust.length>phone.dust.length&&phone.dust.length>0);
+  assert.equal(paint(compress,360,{surface:'paved'}).dust.length,0);
+  assert.equal(paint(compress,360,{wet:true}).dust.length,0);
+  const grass=pose=>{
+    const {ctx,calls}=canvas(true,360);
+    art.drawGroundTexture(ctx,{x:40,y:120,w:620,h:470},{family:'forest',rotorWash:pose.rotorWash});
+    return calls.filter(([op])=>op==='quadraticCurveTo');
+  };
+  assert.notDeepEqual(grass(compress),grass(arriving));
+  assert.deepEqual(grass(launch(160)),grass({}));
+});

@@ -5,7 +5,7 @@
 })(typeof globalThis!=="undefined"?globalThis:this,function(waterTerrain,chapterMaps,encounters,routes,fields,vehicleArt,missionTruth){
   "use strict";
 
-  const VERSION="18.30";
+  const VERSION="18.31";
   const TAU=Math.PI*2;
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,Number(value)||0));
   // World-space projection from light above and to the left.
@@ -1037,6 +1037,14 @@
     return !!options.heavy||!!globalThis.TigerSmoothPlay?.policy().battery;
   }
 
+  function rotorGrassPressure(wash,x,y){
+    if(!wash?.strength)return 0;
+    const dx=x-wash.x,dy=(y-wash.y)*1.34;
+    const distance=Math.hypot(dx,dy);
+    const falloff=Math.max(0,1-distance/wash.radius);
+    return wash.strength*falloff*(.84+.16*Math.sin(wash.phase-distance*.065));
+  }
+
   // Anchor each texture to a fixed world grid. The sampling rate can fall on
   // slow frames without moving the remaining details along with the camera.
   function drawGroundTexture(ctx,view={},options={}){
@@ -1085,10 +1093,12 @@
           const pressure=bend&&!underObjective(frame,gx,gy,10)?grassPressure(bend,frame.now):0;
           const storm=options.storm;
           const gust=storm?storm.wind*(17+7*Math.sin(storm.now/540-gx*.014-gy*.009)):0;
-          const lean=gust+(pressure?bend.lean*19*pressure:0);
-          const flatten=Math.abs(gust)*.20+(pressure?bend.flatten*8*pressure:0);
+          const wash=options.rotorWash,rotor=rotorGrassPressure(wash,gx,gy);
+          const away=rotor?clamp((gx-wash.x)/38,-1,1):0;
+          const lean=gust+(pressure?bend.lean*19*pressure:0)+away*24*rotor;
+          const flatten=Math.abs(gust)*.20+(pressure?bend.flatten*8*pressure:0)+9*rotor;
           ellipse(ctx,gx+3,gy+3,8+n*8,2+n*2,"rgba(12,39,26,.12)",-.3);
-          ctx.strokeStyle=pressure>.14?"rgba(182,207,125,.58)":n>.5?"rgba(177,204,112,.42)":"rgba(117,160,86,.36)";
+          ctx.strokeStyle=pressure+rotor>.14?"rgba(182,207,125,.58)":n>.5?"rgba(177,204,112,.42)":"rgba(117,160,86,.36)";
           ctx.lineWidth=1.15;ctx.beginPath();ctx.moveTo(gx-3,gy+3);ctx.quadraticCurveTo(gx-4+lean*.35,gy-2,gx-8+lean,gy-6+flatten);
           ctx.moveTo(gx,gy+3);ctx.quadraticCurveTo(gx+lean*.4,gy-4,gx+3+lean,gy-9-n*3+flatten);
           if(!heavy){ctx.moveTo(gx+2,gy+2);ctx.quadraticCurveTo(gx+4+lean*.5,gy-3,gx+8+lean,gy-5+flatten*.6);}
@@ -2359,7 +2369,7 @@
 
     const palettes={forest:["#17492e","#0f2f20"],suburbs:["#276641","#174b31"],downtown:["#26394a","#172534"],industrial:["#4a463d","#292b2d"]};
     const colors=options.mountain?['#426f56','#234c40']:chapterMap?.palette||palettes[family]||palettes.forest,g=ctx.createLinearGradient(0,0,0,worldH);g.addColorStop(0,colors[0]);g.addColorStop(1,colors[1]);ctx.fillStyle=g;ctx.fillRect(view.x,view.y,view.w,view.h);
-    drawGroundTexture(ctx,view,{family,heavy:options.heavy,clearZones:options.clearZones,waterZones:options.waterZones});
+    drawGroundTexture(ctx,view,{family,heavy:options.heavy,clearZones:options.clearZones,waterZones:options.waterZones,rotorWash:options.rotorWash});
     // Ground clues belong below water, roads and scenery; never paint a paw
     // print over a roof or bridge. Anchors come from real tiger territories.
     drawTerritoryClues(ctx,options.tigers||[],view,options);
@@ -2489,6 +2499,54 @@
     truck:[73,10,34,13],transport:[126,12,34,14],suv:[55,10,33,10],bus:[86,11,36,13],
     boat:[63,5,14,6],helicopter:[58,12,30,12],plane:[84,16,22,22]
   });
+  function helicopterRotorWash(x,groundY,scale,strength,now,quiet){
+    return {x,y:groundY+31*scale,radius:205+35*strength,strength:strength*(quiet?.42:1),
+      phase:quiet?0:now/142,quiet};
+  }
+  // Fuselage coordinates are measured above the same plane throughout the landing.
+  function helicopterLandingPose(landing,elapsed,{now=0,scale=1,quiet=false,distance=130,height=170}={}){
+    const contact=1320,settleEnd=1800;
+    const descent=riverEase(0,contact,elapsed);
+    const weight=.35*riverEase(contact,contact+110,elapsed);
+    const settle=clamp((elapsed-contact)/(settleEnd-contact),0,1);
+    const impact=quiet?0:Math.sin(Math.PI*settle)*(1-settle)*.88;
+    const x=landing.x+distance*(1-descent),y=landing.y-height*(1-descent);
+    const strength=.28*descent+.62*descent**3*(1-riverEase(contact,2530,elapsed));
+    return {vehicle:{type:'helicopter',x,y},groundY:landing.y,approaching:elapsed<settleEnd,
+      landingGear:weight+impact,rotorWash:helicopterRotorWash(x,landing.y,scale,strength,now,quiet)};
+  }
+  function helicopterTakeoffPose(landing,{x,y,spool,now,scale,quiet}){
+    const altitude=Math.max(0,landing.y-y);
+    const strength=(.28+.58*clamp(spool,0,1))*(1-riverEase(4,150,altitude));
+    return {vehicle:{type:'helicopter',x,y},groundY:landing.y,approaching:false,
+      landingGear:.35*(1-riverEase(0,22,altitude)),rotorWash:helicopterRotorWash(x,landing.y,scale,strength,now,quiet)};
+  }
+  function drawHelicopterWashDust(ctx,wash){
+    const frame=activeTerrain(ctx);
+    if(!frame||frame.wet||wash.strength<.10)return;
+    const compact=frame.heavy||wash.quiet||(ctx.canvas?.clientWidth>0&&ctx.canvas.clientWidth<=480);
+    const limit=compact?4:9;
+    const dusty=(x,y)=>{
+      const terrain=terrainAt(frame,x,y);
+      return terrain==='dirt'||terrain==='grass'&&frame.soil.some(p=>
+        ((p.x-x)/p.radius)**2+((p.y-y)/(p.radius*.65))**2<.66);
+    };
+    ctx.save();ctx.lineCap='round';
+    let drawn=0;
+    for(let i=0;i<34&&drawn<limit;i++){
+      const angle=i*2.39996,phase=((wash.phase*.30+seeded(i,61))%1+1)%1;
+      const r=24+wash.radius*.64*phase,dx=Math.cos(angle),dy=Math.sin(angle)*.67;
+      const x=wash.x+dx*r,y=wash.y+dy*r,trail=10+phase*19;
+      const endX=x+dx*trail,endY=y+dy*trail;
+      if(!frame.inView(x,y)||!dusty(x,y)||!dusty(endX,endY))continue;
+      const strength=wash.strength*Math.sin(Math.PI*phase)*(compact?.7:1);
+      ctx.strokeStyle=`rgba(215,187,143,${.33*strength})`;
+      ctx.lineWidth=2+phase*3;
+      ctx.beginPath();ctx.moveTo(x,y);ctx.quadraticCurveTo(x+dx*trail*.55,y+dy*trail*.55-3,endX,endY);ctx.stroke();
+      drawn++;
+    }
+    ctx.restore();
+  }
   function drawVehicleShadow(ctx,entity={},options={}){
     if(options.shadow===false)return;
     const kind=vehicleArt.kindOf(entity);
@@ -2496,8 +2554,9 @@
     const scale=clamp(Number(options.scale)||1,.1,4);
     const x=Number(entity.x)||0,y=Number(entity.y)||0;
     const airborne=kind==='helicopter'||kind==='plane';
-    const groundY=airborne&&Number.isFinite(options.groundY)?Math.max(y,options.groundY):y;
-    const altitude=groundY-y;
+    const groundY=airborne&&Number.isFinite(options.groundY)?
+      (options.landingGear===undefined?Math.max(y,options.groundY):options.groundY):y;
+    const altitude=Math.max(0,groundY-y);
     ctx.save();
     drawContactShadow(ctx,x,groundY+contactY*scale,rx*scale,ry*scale,{
       height:height*scale+altitude,contact:altitude<14,
@@ -2716,10 +2775,13 @@
         drawPassenger(c,pose.row,pose.x,pose.y,pose.scale,{...pose,relief:(pose.seatBlend||0)*.65});
       }
     };
-    drawVehicle(ctx,vehicle,{...options,scale:size,boarding:{open,paintCabin}});
+    // The body settles over the struts while the skids keep their ground height.
+    const bodyY=vehicle.y+(truck?0:clamp(options.landingGear,0,1)*6.5*size);
+    if(options.rotorWash)drawHelicopterWashDust(ctx,options.rotorWash);
+    drawVehicle(ctx,{...vehicle,y:bodyY},{...options,scale:size,boarding:{open,paintCabin}});
     for(const pose of poses)if(!inCabin(pose)){
       const escort=pose.escort&&{...pose.escort,dx:pose.escort.dx*size*heading,dy:pose.escort.dy*size};
-      drawPassenger(ctx,pose.row,vehicle.x+pose.x*size*heading,vehicle.y+pose.y*size,pose.scale*size,
+      drawPassenger(ctx,pose.row,vehicle.x+pose.x*size*heading,bodyY+pose.y*size,pose.scale*size,
         {...pose,face:heading<0?Math.PI-pose.face:pose.face,escort});
     }
   }
@@ -2953,5 +3015,5 @@
     ctx.restore();
   }
 
-  return Object.freeze({VERSION,beginTerrainReactions,endTerrainReactions,drawCanopyForeground,drawMountainForeground,reserveCanopyLabel,contactStep,drawGroundShadow,drawMountainRock,drawRescueDevice,drawCaptureCageFinish,drawCommanderBanner,drawWildlifeRifle,drawMedDrone,drawSoldierPortrait,drawVehicle,drawVehicleShadow,drawCorridorTruck,truckExitLane,drawBoardingTransport,rescueBoatDeparturePose,rescueFerryPose,drawRescueBoatScene,drawCaptureCage,sceneryOpacity,routeBlockers,drawCollisionBoundary,drawObjectiveBeacon,storyFamilyForLevel,drawGroundTexture,drawTerrainPath,drawMapTree,drawMapHouse,drawMapWaterSurface,drawMapWater,drawWaterBridges,drawRainPuddles,drawMapLighting,stormWeather,drawStormRain,drawNightRescueGround,nightRoadsideTruck,drawRoadsideLights,territorySites,drawTerritoryClues,drawStoryMapFoundation,drawSoldier,drawCivilian,drawShelterArrival,noteTigerSteering,sampleTigerTurn,trackTigerTurn,tigerVisualState,drawTiger,drawBattlefieldFinish});
+  return Object.freeze({VERSION,beginTerrainReactions,endTerrainReactions,drawCanopyForeground,drawMountainForeground,reserveCanopyLabel,contactStep,drawGroundShadow,drawMountainRock,drawRescueDevice,drawCaptureCageFinish,drawCommanderBanner,drawWildlifeRifle,drawMedDrone,drawSoldierPortrait,drawVehicle,drawVehicleShadow,helicopterLandingPose,helicopterTakeoffPose,drawCorridorTruck,truckExitLane,drawBoardingTransport,rescueBoatDeparturePose,rescueFerryPose,drawRescueBoatScene,drawCaptureCage,sceneryOpacity,routeBlockers,drawCollisionBoundary,drawObjectiveBeacon,storyFamilyForLevel,drawGroundTexture,drawTerrainPath,drawMapTree,drawMapHouse,drawMapWaterSurface,drawMapWater,drawWaterBridges,drawRainPuddles,drawMapLighting,stormWeather,drawStormRain,drawNightRescueGround,nightRoadsideTruck,drawRoadsideLights,territorySites,drawTerritoryClues,drawStoryMapFoundation,drawSoldier,drawCivilian,drawShelterArrival,noteTigerSteering,sampleTigerTurn,trackTigerTurn,tigerVisualState,drawTiger,drawBattlefieldFinish});
 });

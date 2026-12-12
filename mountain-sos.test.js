@@ -103,6 +103,8 @@ for(const route of ['forest','ridge'])for(const count of [1,2]){
         };
         field.qa.drawArena();
         assert.equal(frames.at(-1).open,1);
+        assert.equal(frames.at(-1).landingGear,.35);
+        assert(frames.at(-1).rotorWash.strength>0);
         assert(frames.at(-1).passengers.every(row=>row.person.secured&&!row.soldier));
         for(const player of boarding.players)assert(soldiers.has(player.userId),'players stay visible during the live hold');
         await place(room,host,view.spawns[0]);assert.equal((await snap(room,host)).expedition.boardingMs,0);
@@ -124,6 +126,12 @@ for(const route of ['forest','ridge'])for(const count of [1,2]){
         assert.equal(await S.expeditionStatus(host,'river-gate'),null);
         const h=createHarness({userId:host.id,snapshot:view});h.qa.render();h.qa.drawArena();
         assert(!h.element('squadDebrief').innerHTML.includes('Reward pending'));
+        const renderer=h.ctx.TigerStrikeBattlefieldRenderer,paint=renderer.drawBoardingTransport,frames=[];
+        renderer.drawBoardingTransport=(ctx,p,o)=>{frames.push({p,o});return paint(ctx,p,o);};
+        for(const progress of [.082,.39,.76,1])h.qa.drawExpeditionDeparture(progress);
+        assert(frames[0].o.approaching&&frames[0].o.open===0&&frames[0].o.landingGear>.35);
+        assert(frames[1].o.open>.9&&frames[1].o.passengers.length===4+count);
+        assert(frames[3].p.y<frames[2].p.y&&frames[3].o.rotorWash.strength===0);
         await h.qa.dispatchCommand('expedition-movie');await h.advance(1800);await h.advance(4000);
         await h.qa.dispatchCommand('expedition-skip');
         assert.equal(h.stats().depth,0);assert(h.drawn.civilians.length>0&&h.drawn.soldiers.length>0);
