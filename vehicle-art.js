@@ -166,8 +166,86 @@
     line(c,[[-32,-12],[-30,-12]],'#f8ecdb',1.2);
     box(c,59,-12,3,2,'#d4ebca',.75);
   }
+  // A yawed deck and wheel contact plane share one projection. Screen-up
+  // lift stays vertical so cab windows and cargo never roll sideways.
+  function drawGroundTruck(c,entity,options){
+    const m=options.groundMotion,scale=Math.max(.1,Math.min(4,Number(options.scale)||1));
+    const heading=Number(entity.angle)||0,dx=Math.cos(heading),dy=Math.sin(heading);
+    const x=Number(entity.x)||0,y=Number(entity.y)||0;
+    const green=options.livery==='extraction'?'#277c77':'#4b6e57';
+    const lift=Number(m.lift)||0,pitch=Number(m.pitch)||0,lean=Number(m.lean)||0;
+    const raised=(u,v,h)=>h+lift+u*pitch+v*lean;
+    const at=(u,v,h=0)=>[dx*u-dy*v,dy*u+dx*v-h];
+    const groundAt=(u,v)=>at(u,v,raised(u,v,0));
+    const face=(points,paint,stroke,width)=>path(c,points.map(([u,v,h])=>at(u,v,raised(u,v,h))),paint,stroke,width);
+    const seam=(points,paint,width)=>line(c,points.map(([u,v,h])=>at(u,v,raised(u,v,h))),paint,width);
+    const top=(left,right,half,h,color,edge)=>face([[left,-half,h],[right,-half,h],[right,half,h],[left,half,h]],color,edge);
+    const side=dx<0?-1:1;
+    c.save();c.translate(x,y);c.scale(scale,scale);
+    for(const u of [-47,47])for(const v of [-23,23]){
+      const [wx,wy]=at(u,v,2);
+      c.save();c.translate(wx,wy);c.rotate(heading+(u>0?m.steer||0:0));
+      box(c,-11,-5.5,22,11,'#15252a',3);
+      box(c,-9,-4.5,18,9,'#34464a',2);
+      // The tread scrolls by wheel travel. It stays frozen during a halt.
+      c.save();c.beginPath();c.rect(-9,-4,18,8);c.clip();
+      const phase=(Number(m.wheelTravel)||0)%4;
+      for(let i=-3;i<=2;i++){
+        const a=i*4+phase;
+        line(c,[[a-1,-4],[a+1,0],[a-1,4]],'#a0a9a1',1);
+      }
+      c.restore();c.restore();
+      const [sx,sy]=groundAt(u,v);
+      line(c,[[wx,wy],[sx,sy-7]],'#758886',2);
+    }
+    top(-68,68,18,6,'#1b3037','#172d35');
+    // Open deck with visible cage anchors and raised, riveted sides.
+    face([[-66,side*21,10],[16,side*21,10],[16,side*21,1],[-66,side*21,1]],'#314940');
+    top(-66,17,21,12,'#586b5d','#223b36');
+    for(let i=0;i<8;i++)seam([[-61+i*10,-19,12.4],[-61+i*10,19,12.4]],'rgba(161,183,156,.40)',1);
+    for(const edge of [-1,1]){
+      seam([[-66,edge*21,15],[16,edge*21,15]],'#a7b394',2.2);
+      for(const u of [-65,-45,-25,-5,15])seam([[u,edge*21,10],[u,edge*21,15]],'#728975',1.8);
+    }
+    // Cab surfaces keep their height and shading as the truck turns.
+    const cabPaint=c.createLinearGradient(0,-42,0,31);
+    cabPaint.addColorStop(0,'#8f9e82');cabPaint.addColorStop(.5,green);cabPaint.addColorStop(1,'#273f3b');
+    face([[17,side*20,24],[55,side*20,24],[68,side*20,12],[68,side*20,2],[17,side*20,2]],cabPaint);
+    for(const edge of [-1,1]){
+      const v=edge*20.3;
+      face([[24,v,22],[51,v,22],[56,v,16],[24,v,16]],'#567579','#a1b4a7',.8);
+      seam([[24,v,15],[24,v,5],[48,v,5],[48,v,15]],'#304841',1);
+      seam([[28,v,13],[33,v,13]],'#b3c1a9',1.6);
+      seam([[28,edge*23,4],[46,edge*23,4]],'#182d34',3);
+    }
+    face([[55,-20,25],[55,20,25],[67,20,12],[67,-20,12]],'#253c45','#8ba9a4',1);
+    face([[56,-17,24],[56,17,24],[65,17,14],[65,-17,14]],'#7ba8aa','#425e65',1.2);
+    seam([[57,0,24],[65,0,14]],'#c6d5c8',1.1);
+    seam([[57,-14,22],[63,-3,16]],'rgba(226,245,225,.68)',1.5);
+    top(17,55,21,26,green,'#a0ad91');
+    seam([[20,-17,26.4],[50,-17,26.4]],'#a9bf9c',1.8);
+    seam([[22,17,26.4],[49,17,26.4]],'#344d40',1.3);
+    top(65,70,18,12,'#73847a','#364c4a');
+    face([[69,-18,8],[69,18,8],[69,18,2],[69,-18,2]],'#273a41','#728781',1);
+    for(const v of [-8,-4,0,4,8])seam([[69,v,7],[69,v,3]],'#9dadab',1);
+    for(const v of [-15,15]){
+      seam([[68,v,8],[70,v,8]],'#f5e2ad',3.6);
+      seam([[-66,v,6],[-69,v,6]],m.brake>.20?'#fc8e6b':'#995039',3.8);
+    }
+    const [badgeX,badgeY]=at(35,0,raised(35,0,27));
+    oval(c,badgeX,badgeY,6.2,5.4,'#d3ecdb');
+    line(c,[[badgeX-3,badgeY],[badgeX-1,badgeY+2],[badgeX+3,badgeY-2]],'#377365',1.4);
+    c.restore();
+    const cargo=[-43,-9].map(u=>{
+      const [cx,cy]=at(u,0,raised(u,0,13));
+      return {x:x+cx*scale,y:y+cy*scale};
+    });
+    return {kind:'truck',x,y,cargo};
+  }
+
   function draw(c,entity={},options={}){
     if(!c)return;const kind=kindOf(entity);
+    if(kind==='truck'&&options.groundMotion)return drawGroundTruck(c,entity,options);
     const now=Number(options.now??Date.now()),phase=options.moving?now/110:0,scale=Math.max(.1,Math.min(4,Number(options.scale)||1)),heading=Number(entity.angle)||0,premium=options.livery==='extraction',base=options.color||(premium?'#296d72':'#466553');
     const quiet=options.reducedMotion??globalThis.TigerCombatFeel?.settings()?.reducedFlashes??false;
     c.save();c.translate(Number(entity.x)||0,Number(entity.y)||0);c.scale(scale,scale);
@@ -227,5 +305,5 @@
     if(options.damaged){line(c,[[-13,-15],[2,-1],[-8,6],[9,18]],'#543b35',2);line(c,[[12,-17],[18,-9],[12,-3]],'#d0b7a4',1);}
     c.restore();return {kind,x:Number(entity.x)||0,y:Number(entity.y)||0};
   }
-  return Object.freeze({VERSION:6,kindOf,boardingLayout,truckRamp,draw});
+  return Object.freeze({VERSION:7,kindOf,boardingLayout,truckRamp,draw});
 });

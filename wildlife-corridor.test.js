@@ -124,3 +124,34 @@ test('an already-completed pilot room can continue without losing its workers an
  const next=await S.readSession(room.code);assert.equal(next.expedition.stage,2);assert.equal(next.expedition.safeWorkers.length,2);assert.equal(next.expedition.cargo.length,2);
  assert.deepEqual(next.expedition.cargo,(await DB.getState(savedKey)).cargo);assert.equal((await S.expeditionStatus(host,'wildlife-corridor')).roomCode,room.code);
 }));
+
+test('truck steering eases through the turn, then settles at the last confirmed distance',()=>{
+ const path=[{x:100,y:100},{x:500,y:100},{x:500,y:500}];
+ let goal={attempt:'a',distance:270,reason:'Convoy moving'},now=1000;
+ let pose=C.presentation(path,goal,null,now),turns=0,marks=0;
+ for(let i=0;i<105;i++){
+  if(i%5===0)goal={...goal,distance:goal.distance+10.4};
+  const next=C.presentation(path,goal,pose,now+=16);
+  assert(next.distance>=pose.distance&&next.distance<=goal.distance);
+  assert(Math.abs(next.angle-pose.angle)<.16);
+  if(next.angle>.2&&next.angle<1.35&&next.steer>0)turns++;
+  marks=Math.max(next.marks.length,marks);pose=next;
+ }
+ assert(turns>8&&marks>2);
+ assert.equal(pose.angle,Math.PI/2);
+ const corner=C.presentation(path,{...goal,distance:400},null,now);
+ assert(corner.x<500&&corner.y>100,'axles stay inside the bend instead of pivoting around the outside edge');
+ goal={...goal,reason:'Tiger near convoy — clear the threat'};
+ pose=C.presentation(path,goal,pose,now+=16);
+ assert(pose.brake>.8);
+ for(let i=0;i<85;i++)pose=C.presentation(path,goal,pose,now+=16);
+ assert.equal(pose.distance,goal.distance);
+ assert(pose.speed<.1&&pose.brake<.01);
+ assert.equal(pose.marks.length,0);
+ const reconnected=C.presentation(path,{...goal,distance:goal.distance+50},pose,now+1200);
+ assert.equal(reconnected.distance,goal.distance+50);
+ assert.equal(reconnected.marks.length,0);
+ const restarted=C.presentation(path,{...goal,attempt:'retry',distance:0},reconnected,now+1216);
+ assert.equal(restarted.distance,0);
+ assert.equal(restarted.speed,0);
+});

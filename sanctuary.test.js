@@ -79,7 +79,7 @@ test("government path visibly changes the same headquarters identity",()=>{
 
 test("game integration makes sanctuary persistent, useful, and reachable",()=>{
   assert(html.includes("sanctuary.js?v=5288-rescue-partners"));
-  assert(html.indexOf("sanctuary.js?v=5288-rescue-partners")<html.indexOf("game.js?v=5336-mountain-edge-terrain"));
+  assert(html.indexOf("sanctuary.js?v=5288-rescue-partners")<html.indexOf("game.js?v=5337-vehicle-ground-contact"));
   assert(game.includes('"cosmeticCollection","sanctuary","achievements"'));
   assert(game.includes("recordSanctuaryCapture(tiger, source)"));
   assert(game.includes("advanceSanctuaryAfterMission(S._missionRunId, missionStats)"));
@@ -99,8 +99,8 @@ test("Shared Story keeps a separate server-backed sanctuary and read-only leader
 });
 
 test("V11.4 cache key reaches every gameplay asset",()=>{
-  assert(html.includes("V18.27 (Mountain Edge Terrain)"));
-  for(const file of ["extraction-geometry.js","ammo-modes.js","government-policy.js","tiger-intelligence.js","living-world.js","mission-map-truth.js","post-campaign.js","sanctuary.js","game.js","story-cinematics.js","field-systems.js","tutorial.js","squad-motion.js","shared-battlefield-renderer.js","squad-coop.js","extraction-qa.js","squad-coop.css"]){
-    assert(html.includes(`${file}?v=${file === "vehicle-art.js" ? "5322-night-rescue-lighting" : ["shared-battlefield-renderer.js","game.js","squad-coop.js"].includes(file) ? "5336-mountain-edge-terrain" : file === "story-cinematics.js" ? "5311-battlefield-lighting" : file === "tutorial.js" ? "5321-simple-controls" : file === "field-radio.js" ? "5301-wildlife-corridor" : "5288-rescue-partners"}`),`stale cache key for ${file}`);
+  assert(html.includes("V18.28 (Vehicle Motion &amp; Ground Contact)"));
+  for(const file of ["extraction-geometry.js","ammo-modes.js","government-policy.js","tiger-intelligence.js","living-world.js","mission-map-truth.js","post-campaign.js","sanctuary.js","game.js","story-cinematics.js","field-systems.js","tutorial.js","squad-motion.js","shared-battlefield-renderer.js","vehicle-art.js","wildlife-corridor.js","squad-coop.js","extraction-qa.js","squad-coop.css"]){
+    assert(html.includes(`${file}?v=${["vehicle-art.js","wildlife-corridor.js","shared-battlefield-renderer.js","game.js","squad-coop.js"].includes(file) ? "5337-vehicle-ground-contact" : file === "story-cinematics.js" ? "5311-battlefield-lighting" : file === "tutorial.js" ? "5321-simple-controls" : file === "field-radio.js" ? "5301-wildlife-corridor" : "5288-rescue-partners"}`),`stale cache key for ${file}`);
   }
 });

@@ -1114,3 +1114,43 @@ test('a phone-sized Whiteout Patrol draws snow behind the actors and warnings ab
   assert.deepEqual(order,['snow','drawTiger','drawMountainForeground','warning']);
   assert.equal(h.stats().depth,0);
 });
+
+test('wildlife truck keeps its two cage mounts aligned to the deck and dust on dry ground',()=>{
+  const pose={x:510,y:300,angle:0,at:1000,distance:160,speed:130,steer:.5,brake:0,
+    marks:Array.from({length:7},(_,i)=>({x:415+i*14,y:300,angle:0,t:730+i*34}))};
+  function paint(width,changes={},world={}){
+    const {ctx,calls}=canvas(true,width);
+    const view={x:0,y:0,w:1000,h:800};
+    art.beginTerrainReactions(ctx,{id:'convoy',view,waterZones:world.waterZones||[]});
+    art.drawRainPuddles(ctx,view,{weather:world.weather});
+    if(world.road)art.drawTerrainPath(ctx,[[0,300],[1000,300]],110,{surface:world.road});
+    calls.length=0;
+    const model=art.drawCorridorTruck(ctx,{...pose,...changes},{scale:1.35});
+    assert.equal(calls.filter(c=>c[0]==='save').length,calls.filter(c=>c[0]==='restore').length);
+    const dust=calls.filter(c=>c[0]==='fillStyle'&&String(c[1]).startsWith('rgba(204,176,126,'));
+    return {model,dust,calls};
+  }
+  const desktop=paint(960,{}, {road:'dirt'}),phone=paint(360,{}, {road:'dirt'});
+  assert.equal(desktop.model.cargo.length,2);
+  assert(desktop.model.cargo[0].x<desktop.model.cargo[1].x);
+  assert(desktop.dust.length>phone.dust.length&&phone.dust.length>0);
+  const turned=paint(360,{angle:Math.PI/2});
+  assert(Math.abs(turned.model.cargo[0].x-turned.model.cargo[1].x)<.01);
+  assert(turned.model.cargo[0].y<turned.model.cargo[1].y);
+  const paused=paint(360,{speed:0,brake:.88,marks:[]});
+  assert(paused.calls.some(row=>row[0]==='strokeStyle'&&row[1]==='#fc8e6b'));
+  assert.equal(paused.dust.length,0);
+  const bridge={kind:'river',x:500,y:300,rx:500,ry:100,bridges:[{x:300,y:200,w:300,h:200}]};
+  assert.equal(paint(360,{}, {waterZones:[bridge]}).dust.length,0);
+  assert.equal(paint(360,{}, {road:'paved'}).dust.length,0);
+  // The first generated puddle rim is drawn as an ellipse centered on its actual world footprint.
+  const wet=canvas(true,360),view={x:0,y:0,w:230,h:210};
+  art.beginTerrainReactions(wet.ctx,{id:'rain',view});
+  art.drawRainPuddles(wet.ctx,view,{weather:'rain'});
+  const [,px,py]=wet.calls.find(row=>row[0]==='ellipse');
+  wet.calls.length=0;
+  art.drawCorridorTruck(wet.ctx,{...pose,x:px+70,y:py-23,marks:[{x:px+47,y:py-23,t:910,angle:0}]});
+  const clip=wet.calls.findIndex(row=>row[0]==='clip');
+  assert(clip>=0&&wet.calls.some((row,i)=>i>clip&&row[0]==='strokeStyle'&&String(row[1]).startsWith('rgba(201,235,234,')));
+  assert(!wet.calls.some(row=>row[0]==='fillStyle'&&String(row[1]).startsWith('rgba(204,176,126,')));
+});
