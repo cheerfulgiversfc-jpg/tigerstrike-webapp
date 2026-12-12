@@ -1044,3 +1044,73 @@ test('phone-width Mission 51 draws rock cutaways before actual Co-op attack warn
   assert(order.indexOf('warning')>order.indexOf('drawMountainForeground'));
   assert.equal(h.stats().depth,0);
 });
+
+test('Mountain Edge rollout follows all nine mission routes and keeps vehicle and landing areas clear of steps',()=>{
+  const maps=require('./chapter-maps'),truth=require('./mission-map-truth'),server=require('./api/_lib/squad-session');
+  for(let level=52;level<=60;level++){
+    const {waterZones,world}=maps.forMission(level),{route,landmarks}=truth.scale(level,world.width,world.height);
+    const mission=server.missionDefinition({launchType:'shared-story',storyMissionLevel:level}),road=level===55||level===56;
+    const view={x:500,y:490,w:4200,h:1880};
+    const {ctx,calls}=canvas(true,360);
+    art.beginTerrainReactions(ctx,{id:level,now:5000,footingLevel:level,waterZones,view});
+    art.drawStoryMapFoundation(ctx,{level,worldW:world.width,worldH:world.height,view,now:5000});
+    art.drawMountainForeground(ctx);
+    art.endTerrainReactions(ctx);
+    assert.equal(calls.filter(([op])=>op==='save').length,calls.filter(([op])=>op==='restore').length,level);
+    const lane=calls.findIndex(([op,value])=>op==='strokeStyle'&&value===(road?'#87775e':'#98866b'));
+    assert(lane>=0,level);
+    assert.deepEqual(calls.slice(lane+3,lane+3+route.length),route.map(({x,y},i)=>[i?'lineTo':'moveTo',x,y]),level);
+    const lips=calls.flatMap(([op,ink],i)=>op==='strokeStyle'&&ink==='#d0c5a9'?[calls.slice(i+5,i+10)]:[]);
+    assert.equal(lips.length,6,level);
+    const openings=calls.filter(([op,value])=>op==='strokeStyle'&&value==='#91836a');
+    assert(openings.length>=4,level);
+    assert(calls.some(([op,x,y])=>op==='createLinearGradient'&&x===-100&&y===-125),level);
+    const pathDistance=(x,y)=>{
+      return Math.min(...route.slice(1).map((b,i)=>{
+        const a=route[i],dx=b.x-a.x,dy=b.y-a.y;
+        const t=Math.max(0,Math.min(1,((x-a.x)*dx+(y-a.y)*dy)/(dx*dx+dy*dy)));
+        return Math.hypot(x-a.x-t*dx,y-a.y-t*dy);
+      }));
+    };
+    for(const edge of lips)for(const [,x,y] of edge){
+      assert(waterZones.every(zone=>!waterTerrain.contains(zone,x,y)),level);
+      assert(Math.abs(x-world.width*.52)>48&&Math.abs(y-world.height*.48)>54,level);
+      assert(!road||pathDistance(x,y)>79,level);
+      if(level===58)for(const landing of [mission.extraction,landmarks.find(p=>p.type==='helicopter')]){
+        assert(Math.hypot(x-landing.x,y-landing.y)>190,level);
+      }
+    }
+  }
+});
+
+test('a phone-sized Whiteout Patrol draws snow behind the actors and warnings above the ridge',()=>{
+  const {createHarness,crowdedSnapshot}=require('./qa/coop-harness');
+  const {waterZones,world}=require('./chapter-maps').forMission(57),snapshot=crowdedSnapshot();
+  Object.assign(snapshot,{world,waterZones,storyMissionLevel:57,mission:{level:57,mapTheme:'industrial',snowstormIntensity:.78}});
+  snapshot.players[0]={...snapshot.players[0],x:1635,y:1210};
+  const tiger={...snapshot.tigers[1],captured:false,defeated:false,hp:150,x:1690,y:1210};
+  tiger.attackWarnings=[{kind:'pounce',startedAt:99500,resolveAt:101500,x:1635,y:1210,tigerX:tiger.x,tigerY:tiger.y,targetUserId:snapshot.viewerId}];
+  snapshot.tigers=[tiger];
+  snapshot.civilians=[];
+  const h=createHarness({snapshot}),order=[],renderer=h.ctx.TigerStrikeBattlefieldRenderer,arena=h.element('squadArena');
+  arena.getBoundingClientRect=()=>({left:0,top:0,width:360,height:620});
+  const ctx=arena.getContext();
+  const recorder=new Proxy(ctx,{set(target,key,value){
+    if(key==='fillStyle'&&String(value).startsWith('rgba(226,232,240,0.507'))order.push('snow');
+    return Reflect.set(target,key,value);
+  }});
+  arena.getContext=()=>recorder;
+  for(const fn of ['drawTiger','drawMountainForeground']){
+    const draw=renderer[fn];
+    renderer[fn]=(...args)=>{order.push(fn);return draw(...args);};
+  }
+  const encounters=h.ctx.TigerEncounters;
+  h.ctx.TigerEncounters={...encounters,drawWarning(...args){
+    assert(args.at(-1).uiScale>1);
+    order.push('warning');
+    return encounters.drawWarning(...args);
+  }};
+  h.qa.drawArena();
+  assert.deepEqual(order,['snow','drawTiger','drawMountainForeground','warning']);
+  assert.equal(h.stats().depth,0);
+});
