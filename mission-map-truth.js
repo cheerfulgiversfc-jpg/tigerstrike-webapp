@@ -343,9 +343,14 @@
       route:spec.route.map((item)=>({ x:Math.round(item.x*w), y:Math.round(item.y*h) })),
     };
   }
+  const RIVERSIDE_LANDING_IDS=Object.freeze({87:'air_evac_helicopter',97:'final_evac_helicopter'});
+  function riversideLandingId(level){
+    return RIVERSIDE_LANDING_IDS[Number(level)]||'';
+  }
   function riversideLanding(level,width,height){
-    if(Number(level)!==87)return null;
-    const pad=MISSIONS[87].landmarks.find(item=>item.id==='air_evac_helicopter');
+    const id=riversideLandingId(level);
+    if(!id)return null;
+    const pad=get(level).landmarks.find(item=>item.id===id);
     return {x:Math.round(pad.x*width),y:Math.round(pad.y*height)};
   }
   function validate(){
@@ -368,5 +373,5 @@
     return errors;
   }
 
-  return Object.freeze({ VERSION, MAX_MISSION, MISSIONS, get, scale, riversideLanding, validate });
+  return Object.freeze({ VERSION, MAX_MISSION, MISSIONS, get, scale, riversideLandingId, riversideLanding, validate });
 });

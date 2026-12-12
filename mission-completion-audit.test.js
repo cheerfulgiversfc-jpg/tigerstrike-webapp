@@ -43,6 +43,19 @@ test('all 100 authoritative Co-op Story missions can finish their checkpoints, c
    assert(!point.manual,`Mission ${level}: authored Shared Story checkpoints use proximity`);
    for(const u of users){await patch(u,point);await server.updateOwnPresence(room,u,{x:point.x,y:point.y});}
   }
+  if(level===97){
+   const pad=snap.mapTruthLandmarks.find(p=>p.id==='final_evac_helicopter');
+   assert.deepEqual([snap.extraction.x,snap.extraction.y],[pad.x,pad.y]);
+   for(const u of users)await patch(u,{x:4180,y:1871});
+   const oldPickup=await server.buildSnapshot(await server.readSession(room.code),host.id);
+   assert(oldPickup.objectivesReady);
+   assert.equal(oldPickup.status,'active');
+   assert.deepEqual(oldPickup.extractionReadyIds,[]);
+   await patch(host,snap.extraction);
+   const firstBoarded=await server.buildSnapshot(await server.readSession(room.code),host.id);
+   assert.equal(firstBoarded.status,'active');
+   assert.deepEqual(firstBoarded.extractionReadyIds,[host.id]);
+  }
   for(const u of users)await patch(u,snap.extraction);
   snap=await server.buildSnapshot(await server.readSession(room.code),host.id);assert.equal(snap.status,'complete',`Mission ${level}: authoritative completion`);
   for(const u of users){
@@ -64,4 +77,40 @@ test('the real first-rescue victory card renders its next reward and next missio
  const card=new Node('section'),book=debrief.record({}, {id:'gate-win',scope:'solo',missionKey:'Story:CAMPAIGN:1:1:',campaignLevel:1,mode:'Story',completed:true,durationMs:60000,civilianTotal:2,rescued:2,captures:1,kills:0,title:'Story 1'}).state;
  const before=JSON.stringify(book),c={S:{missionEnded:true,missionDebriefs:book},window:{TigerMasteryRewards:mastery,TigerMissionDebrief:debrief},document:{getElementById:()=>card,createElement:t=>new Node(t)}};
  vm.runInNewContext(require('./qa/solo-objective-harness').fn('renderRecruitVictoryCard'),c);c.renderRecruitVictoryCard();assert(!card.hidden);assert(card.children.some(n=>n.textContent.startsWith('Next reward:')));assert(card.children.some(n=>n.textContent.includes('Next: Story Mission 2.')));assert.equal(JSON.stringify(book),before);
+});
+
+test('Mission 97 routes civilian pickup and the soldier hold to the same marked helicopter in Solo',()=>{
+ const {c,S,extraction}=create(97),vm=require('node:vm'),{fn}=require('./qa/solo-objective-harness');
+ Object.assign(c,{ensureMapObstacleCache(){},findNearestOpenPoint:(x,y)=>({x,y}),
+  activeWorldEvent:()=>({type:'flooded_route'}),triggerCinematicCameraCue(){},
+  evacRouteDefForKey:key=>({key,vehicle:key})});
+ c.window.TigerExtractionGeometry=require('./extraction-geometry');
+ for(const name of ['riversideEvacuationMission','declaredEvacRouteKey','normalizeEvacRouteKeyForTerrain','chooseRealEvacRouteDef','extractionSequencePlacement','placeRealEvacRoute','extractionSequenceTick','drawFieldObjectiveBeacons']){
+  vm.runInContext(fn(name),c);
+ }
+ const definition=c.chooseRealEvacRouteDef(),pickup=c.placeRealEvacRoute(definition),pad=c.extractionSequencePlacement({key:'helicopter'});
+ const authored=c.missionMapTruthScaled(S).landmarks.find(p=>p.id==='final_evac_helicopter');
+ assert.equal(definition.key,'helicopter');
+ assert.deepEqual([pickup.x,pickup.y,pickup.vehicleX,pickup.vehicleY],[authored.x,authored.y,authored.x,authored.y]);
+ assert.deepEqual([pad.x,pad.y],[authored.x,authored.y]);
+ S.me={x:4180,y:1871};
+ const now=Date.now();
+ Object.assign(extraction,{...pad,active:true,key:'helicopter',r:74,holdRequiredMs:18000,holdProgressMs:17500,
+  lastTickAt:now-800,deadlineAt:now+90000,nextNoticeAt:now+90000,pursuitSpawned:true});
+ c.extractionSequenceTick(now);
+ assert(!extraction.playerBoarded);
+ S.me={x:pad.x,y:pad.y};
+ c.extractionSequenceTick(now+1000);
+ assert(extraction.playerBoarded&&extraction.departing);
+
+ const beacons=[];
+ c.TigerStrikeBattlefieldRenderer={drawObjectiveBeacon:(_,beacon)=>beacons.push(beacon)};
+ Object.assign(c,{ctx:{},cameraOffsetSnapshot:()=>({x:0,y:0}),cv:{width:640,height:480}});
+ S.extractionSequence=extraction;
+ S.evacZone={x:pad.x,y:pad.y,r:70};
+ c.drawFieldObjectiveBeacons();
+ assert(!beacons.some(beacon=>beacon.x===pad.x&&beacon.y===pad.y));
+ extraction.active=false;
+ c.drawFieldObjectiveBeacons();
+ assert(beacons.some(beacon=>beacon.x===pad.x&&beacon.y===pad.y));
 });

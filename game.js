@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5341";
+const TS_BUILD = "5342";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -51270,6 +51270,7 @@ function evacuationTruthText(){
   ].filter(Boolean).join(" ").toLowerCase();
 }
 function declaredEvacRouteKey(){
+  if(riversideEvacuationMission())return "helicopter";
   const weType = String(activeWorldEvent(S)?.type || "").toLowerCase();
   if(weType === "helicopter_crash") return "helicopter";
   if(weType === "ambush_convoy") return "convoy";
@@ -51607,10 +51608,10 @@ function extractionSequencePlacement(def){
   const worldH = worldHeight(S);
   ensureMapObstacleCache();
   const geometry = window.TigerExtractionGeometry;
-  if(def?.key==="helicopter"&&riversideEvacuationMission()){
-    const pad=window.TigerStrikeMissionMapTruth.riversideLanding(87,worldW,worldH);
-    return {...pad,vehicleX:pad.x,vehicleY:pad.y,vehicleAngle:0,riverside:true};
-  }
+  const pad=def?.key==="helicopter"&&!window.__TUTORIAL_MODE__
+    ? window.TigerStrikeMissionMapTruth?.riversideLanding(missionMapTruthSpec(S)?.level,worldW,worldH)
+    : null;
+  if(pad)return {...pad,vehicleX:pad.x,vehicleY:pad.y,vehicleAngle:0,riverside:true};
   if(def?.key === "boat"){
     // Story phones use the bright repeated district river. Use that exact
     // river geometry so a River Extraction can never land beside a road.
@@ -51911,7 +51912,7 @@ function boardingTransportType(key){
   return "";
 }
 function riversideEvacuationMission(){
-  return !window.__TUTORIAL_MODE__&&missionMapTruthSpec(S)?.level===87;
+  return !window.__TUTORIAL_MODE__&&!!window.TigerStrikeMissionMapTruth?.riversideLandingId(missionMapTruthSpec(S)?.level);
 }
 function drawExtractionBeforeActors(ex){
   return ex?.key==="boat"||ex?.key==="helicopter"&&riversideEvacuationMission();
@@ -54266,7 +54267,10 @@ function drawFieldObjectiveBeacons(){
   for(const it of S.mapInteractables||[]){
     if(it.missionTruth&&!it.missionTruthEngaged)renderer.drawObjectiveBeacon(ctx,{x:it.x,y:it.y,label:it.label||'MISSION OBJECTIVE'},view);
   }
-  if(S.mode!=='Survival'&&S.evacZone)renderer.drawObjectiveBeacon(ctx,{...S.evacZone,label:S.evacRoute?.active?'EXTRACTION':'RESCUE SAFE HOUSE',color:'#86efac'},view);
+  const landing=S.extractionSequence;
+  const sameHelicopter=landing?.active&&landing.key==='helicopter'&&riversideEvacuationMission()&&
+    landing.x===S.evacZone?.x&&landing.y===S.evacZone?.y;
+  if(S.mode!=='Survival'&&S.evacZone&&!sameHelicopter)renderer.drawObjectiveBeacon(ctx,{...S.evacZone,label:S.evacRoute?.active?'EXTRACTION':'RESCUE SAFE HOUSE',color:'#86efac'},view);
 }
 
 function drawSharedStoryTree(x, y, size=1,clearZones=[]){
@@ -54425,8 +54429,9 @@ function drawMissionMapTruthOverlay(opts={}){
     helicopter:"#93c5fd", grass:"#bef264", forest:"#4ade80", blood:"#fb7185",
     boss:"#f87171", camp:"#cbd5e1", fire:"#fb923c"
   };
+  const landingId=window.TigerStrikeMissionMapTruth.riversideLandingId(truth.level);
   for(const item of truth.landmarks){
-    if(item.id==="air_evac_helicopter"&&riversideEvacuationMission()){
+    if(item.id===landingId){
       window.TigerStrikeBattlefieldRenderer?.drawHelicopterPad(ctx,{x:item.x,y:item.y,r:74});
       continue;
     }

@@ -2819,8 +2819,10 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     if(visible(shelter.x,shelter.y,250))ctx.fillText(powered?'POWERED RESCUE SHELTER':'VILLAGE SHELTER',shelter.x+shelter.w/2,shelter.y-45);
   }
 
-  function riversideHelicopter(snap){
-    return snap.launchType==='shared-story'&&Number(snap.storyMissionLevel)===87&&snap.mission?.extractionType==='helicopter';
+  function riversideHelicopterId(snap){
+    return snap.launchType==='shared-story'&&snap.mission?.extractionType==='helicopter'
+      ? window.TigerStrikeMissionMapTruth?.riversideLandingId(snap.storyMissionLevel)
+      : '';
   }
   function reducedTransportMotion(){
     return !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches||
@@ -2865,7 +2867,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     const renderer=window.TigerStrikeBattlefieldRenderer,rescue=window.TigerCivilianRescue;
     const start=snap.expedition?.helicopter||snap.extraction;
     const mountain=type==='helicopter'&&snap.expedition?.id==='mountain-sos';
-    const riverWash=riversideHelicopter(snap),landingMotion=mountain||riverWash;
+    const riverWash=!!riversideHelicopterId(snap),landingMotion=mountain||riverWash;
     const now=landingMotion?Number(snap.completedAt||snap.serverNow||0)+progress*4800:Date.now();
     const rows=transportPassengers(snap,true).slice(0,riverWash?12:10);
     const frame=rescue.transportDepartureFrame(progress,0,rows.length);
@@ -3040,7 +3042,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
   function drawExpandedDistrict(ctx, snap, view, departureWash){
     const landingFrame=mountainLandingFrame(snap);
     const mountainPad=snap.expedition?.id==='mountain-sos'&&!!snap.expedition.helicopter;
-    const riverPad=riversideHelicopter(snap);
+    const riverPad=!!riversideHelicopterId(snap);
     const landingFilm=(mountainPad||riverPad)&&!!departureWash;
     const riverLanding=riverPad&&snap.status==='active'?window.TigerStrikeBattlefieldRenderer.helicopterLandingPose(snap.extraction,2700,{
       now:Date.now(),scale:1.15,quiet:reducedTransportMotion()
@@ -3429,7 +3431,11 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     }else if(storyLevel === 96){
       const route=snap.checkpoints||[];drawCheckpointRoute(ctx,route,"#60a5fa");for(const p of route){if(visible(p.x,p.y,190))drawLastStandFort(ctx,p.x,p.y,1.08);}drawMissionBanner(ctx,worldW*.54,worldH*.48,"RESCUE THE TRAPPED SOLDIERS","#93c5fd","#1e3a8a");
     }else if(storyLevel === 97){
-      const ex=snap.extraction||{x:worldW*.87,y:worldH*.68};for(const p of (snap.checkpoints||[])){if(visible(p.x,p.y,190)){drawResearchBeacon(ctx,p.x,p.y,1.05);drawVillageBarricade(ctx,p.x,p.y+78,0);}}if(visible(ex.x,ex.y,380)){drawRescueHelicopter(ctx,ex.x-135,ex.y-100,1.18);drawRescueHelicopter(ctx,ex.x+130,ex.y-55,.94);}drawMissionBanner(ctx,worldW*.54,worldH*.49,"FINAL HELICOPTER DEFENSE","#7dd3fc","#083344");
+      for(const p of snap.checkpoints||[]){
+        if(!visible(p.x,p.y,190))continue;
+        drawResearchBeacon(ctx,p.x,p.y,1.05);drawVillageBarricade(ctx,p.x,p.y+78,0);
+      }
+      drawMissionBanner(ctx,worldW*.54,worldH*.49,"FINAL HELICOPTER DEFENSE","#7dd3fc","#083344");
     }else if(storyLevel === 98){
       for(const [xp,yp] of [[.17,.22],[.31,.68],[.54,.25],[.77,.65],[.86,.31]]){const x=worldW*xp,y=worldH*yp;if(visible(x,y,140))drawBloodTrailMarker(ctx,x,y,1.12,"SWARM");}drawDangerTerritory(ctx,worldW*.54,worldH*.50,390,visible);drawMissionBanner(ctx,worldW*.54,worldH*.50,"FINAL TIGER SWARM • 18","#fda4af","#450a0a");
     }else if(storyLevel === 99){
@@ -3709,8 +3715,9 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     ctx.save();
     if(snap.routeVersion!==1||!window.TigerMissionRoutes?.enabled(snap.storyMissionLevel)){ctx.strokeStyle="rgba(125,211,252,.48)";ctx.lineWidth=6;ctx.setLineDash([16,12]);ctx.beginPath();ctx.moveTo(snap.mapTruthLandmarks[0].x,snap.mapTruthLandmarks[0].y);for(const item of snap.mapTruthLandmarks.slice(1))ctx.lineTo(item.x,item.y);ctx.stroke();ctx.setLineDash([]);}
     else{const to=window.TigerFieldOperations?.destination(window.TigerFieldRadio?.guide(snap,viewerId()),snap.fieldLead,localSnapshotPlayer()?.fieldOps,snap.storyMissionLevel,snap.world)||window.TigerFieldRadio?.guide(snap,viewerId());if(to)window.TigerMissionRoutes.draw(ctx,window.TigerMissionRoutes.cached({level:snap.storyMissionLevel,world:snap.world,from:state.local||localSnapshotPlayer(),to,waterZones:snap.waterZones,selected:localSnapshotPlayer()?.routeChoice},`${snap.code}:${snap.startedAt}:${viewerId()}:${to.id||to.action}`));}
+    const landingId=riversideHelicopterId(snap);
     for(const item of snap.mapTruthLandmarks){
-      if(item.id==='air_evac_helicopter'&&riversideHelicopter(snap))continue;
+      if(item.id===landingId)continue;
       const checkpoint=checkpoints.find((row)=>String(row.id)===`truth_${item.id}`||String(row.label)===String(item.label));
       const done=checkpoint?doneIds.has(String(checkpoint.id)):false;
       const activeObjective=!!checkpoint;
@@ -3837,7 +3844,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       for(const point of snap.checkpoints||[])if(!completed.has(String(point.id)))drawBeacon(ctx,{...point,label:point.label||'MISSION CHECKPOINT'},view);
       if(snap.rescueHouse&&Number(snap.mission?.rescueRequired||0)>0)drawBeacon(ctx,{...snap.rescueHouse,label:'RESCUE SAFE HOUSE',color:'#86efac'},view);
       if(snap.extraction){
-        const pad=(snap.expedition?.id==='mountain-sos'&&snap.expedition.helicopter)||riversideHelicopter(snap);
+        const pad=(snap.expedition?.id==='mountain-sos'&&snap.expedition.helicopter)||riversideHelicopterId(snap);
         const boat=snap.mission?.extractionType==='boat';
         const label=pad?'LANDING ZONE':stormExtraction?'STORM EXTRACTION':boat?(snap.expedition?'BOARDING DOCK':'RESCUE BOAT'):'SQUAD EXTRACTION';
         drawBeacon(ctx,{...snap.extraction,y:snap.extraction.y+(pad?snap.extraction.r+47:0),label,
