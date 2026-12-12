@@ -5,7 +5,7 @@
 })(typeof globalThis!=="undefined"?globalThis:this,function(waterTerrain,chapterMaps,encounters,routes,fields,vehicleArt,missionTruth){
   "use strict";
 
-  const VERSION="18.31";
+  const VERSION="18.32";
   const TAU=Math.PI*2;
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,Number(value)||0));
   // World-space projection from light above and to the left.
@@ -2499,9 +2499,17 @@
     truck:[73,10,34,13],transport:[126,12,34,14],suv:[55,10,33,10],bus:[86,11,36,13],
     boat:[63,5,14,6],helicopter:[58,12,30,12],plane:[84,16,22,22]
   });
-  function helicopterRotorWash(x,groundY,scale,strength,now,quiet){
+  function drawHelicopterPad(ctx,{x,y,r}){
+    ctx.save();ctx.strokeStyle='rgba(202,224,215,.68)';ctx.lineWidth=3;
+    for(const a of [0,Math.PI/2,Math.PI,Math.PI*1.5]){
+      ctx.beginPath();ctx.arc(x,y,r-9,a+.18,a+Math.PI/2-.18);ctx.stroke();
+    }
+    ctx.fillStyle='rgba(221,235,223,.72)';ctx.font='950 35px system-ui';ctx.textAlign='center';ctx.fillText('H',x,y+10);
+    ctx.restore();
+  }
+  function helicopterRotorWash(x,groundY,scale,strength,now,quiet,altitude){
     return {x,y:groundY+31*scale,radius:205+35*strength,strength:strength*(quiet?.42:1),
-      phase:quiet?0:now/142,quiet};
+      phase:quiet?0:now/142,quiet,altitude};
   }
   // Fuselage coordinates are measured above the same plane throughout the landing.
   function helicopterLandingPose(landing,elapsed,{now=0,scale=1,quiet=false,distance=130,height=170}={}){
@@ -2513,13 +2521,13 @@
     const x=landing.x+distance*(1-descent),y=landing.y-height*(1-descent);
     const strength=.28*descent+.62*descent**3*(1-riverEase(contact,2530,elapsed));
     return {vehicle:{type:'helicopter',x,y},groundY:landing.y,approaching:elapsed<settleEnd,
-      landingGear:weight+impact,rotorWash:helicopterRotorWash(x,landing.y,scale,strength,now,quiet)};
+      landingGear:weight+impact,rotorWash:helicopterRotorWash(x,landing.y,scale,strength,now,quiet,landing.y-y)};
   }
   function helicopterTakeoffPose(landing,{x,y,spool,now,scale,quiet}){
     const altitude=Math.max(0,landing.y-y);
     const strength=(.28+.58*clamp(spool,0,1))*(1-riverEase(4,150,altitude));
     return {vehicle:{type:'helicopter',x,y},groundY:landing.y,approaching:false,
-      landingGear:.35*(1-riverEase(0,22,altitude)),rotorWash:helicopterRotorWash(x,landing.y,scale,strength,now,quiet)};
+      landingGear:.35*(1-riverEase(0,22,altitude)),rotorWash:helicopterRotorWash(x,landing.y,scale,strength,now,quiet,altitude)};
   }
   function drawHelicopterWashDust(ctx,wash){
     const frame=activeTerrain(ctx);
@@ -2544,6 +2552,41 @@
       ctx.lineWidth=2+phase*3;
       ctx.beginPath();ctx.moveTo(x,y);ctx.quadraticCurveTo(x+dx*trail*.55,y+dy*trail*.55-3,endX,endY);ctx.stroke();
       drawn++;
+    }
+    ctx.restore();
+  }
+  function drawHelicopterWaterWash(ctx,wash){
+    const terrain=activeTerrain(ctx);
+    if(!terrain||wash.strength<.035)return;
+    const radius=wash.radius,spread=radius*.82;
+    const river=terrain.waterZones.find(zone=>zone.kind==='river'&&
+      waterTerrain.overlaps(zone,{x:wash.x-radius,y:wash.y-spread,w:radius*2,h:spread*2}));
+    if(!river)return;
+    const compact=terrain.heavy||wash.quiet||(ctx.canvas?.clientWidth>0&&ctx.canvas.clientWidth<=480);
+    const skim=1-riverEase(14,65,wash.altitude);
+    ctx.save();clipWaterNear(ctx,river,wash.x,wash.y,radius+20);
+    const count=compact?3:5;
+    for(let i=0;i<count;i++){
+      const age=wash.quiet?(i+.7)/count:((wash.phase*.19+i/count)%1+1)%1;
+      const size=radius*(.26+.74*age),fade=riverEase(.18,.60,age)*(1-riverEase(.76,1,age));
+      ctx.strokeStyle=`rgba(179,234,224,${wash.strength*fade*(compact?.85:.98)})`;
+      ctx.lineWidth=compact?2.1:2.7;
+      ctx.beginPath();ctx.ellipse(wash.x,wash.y,size,size*.82,0,0,TAU);ctx.stroke();
+    }
+    if(!wash.quiet&&skim*wash.strength>.10){
+      const bank=waterTerrain.banks(river,wash.x),side=wash.y<bank.center?1:-1;
+      const limit=compact?3:7;
+      let drawn=0;
+      for(let i=0;i<18&&drawn<limit;i++){
+        const age=((wash.phase*.29+seeded(i,114))%1+1)%1;
+        const x=wash.x+(seeded(i,37)-.5)*radius*1.34;
+        const shore=waterTerrain.banks(river,x),edge=side>0?shore.top:shore.bottom;
+        const y=edge+side*(7+age*22);
+        if(Math.hypot(x-wash.x,(y-wash.y)/.82)>radius*.86||!waterTerrain.contains(river,x,y))continue;
+        const alpha=Math.sin(Math.PI*age)*wash.strength*skim*(compact?.28:.42);
+        ellipse(ctx,x,y-Math.sin(Math.PI*age)*5,1.6+age*2,1.1,`rgba(217,247,237,${alpha})`,-.28);
+        drawn++;
+      }
     }
     ctx.restore();
   }
@@ -2759,7 +2802,7 @@
     const now=Number(options.now??Date.now()),size=clamp(options.scale??1,.25,3);
     const heading=Math.cos(Number(vehicle.angle)||0)<0?-1:1;
     const open=options.moving||options.approaching?0:clamp(options.open,0,1);
-    const passengers=(options.passengers||[]).slice(0,10);
+    const passengers=(options.passengers||[]).slice(0,options.riverWash?12:10);
     const drawPassenger=(canvas,row,footX,footY,scale,{face=0,blend=0,phase=0,seatBlend=0,escort=null,relief=0}={})=>{
       const p=row.person,child=!row.soldier&&(p.child||p.look==='child');
       const y=footY-(row.soldier?31:27)*scale*(child?.76:1);
@@ -2777,7 +2820,10 @@
     };
     // The body settles over the struts while the skids keep their ground height.
     const bodyY=vehicle.y+(truck?0:clamp(options.landingGear,0,1)*6.5*size);
-    if(options.rotorWash)drawHelicopterWashDust(ctx,options.rotorWash);
+    if(options.rotorWash){
+      drawHelicopterWashDust(ctx,options.rotorWash);
+      if(options.riverWash)drawHelicopterWaterWash(ctx,options.rotorWash);
+    }
     drawVehicle(ctx,{...vehicle,y:bodyY},{...options,scale:size,boarding:{open,paintCabin}});
     for(const pose of poses)if(!inCabin(pose)){
       const escort=pose.escort&&{...pose.escort,dx:pose.escort.dx*size*heading,dy:pose.escort.dy*size};
@@ -3015,5 +3061,5 @@
     ctx.restore();
   }
 
-  return Object.freeze({VERSION,beginTerrainReactions,endTerrainReactions,drawCanopyForeground,drawMountainForeground,reserveCanopyLabel,contactStep,drawGroundShadow,drawMountainRock,drawRescueDevice,drawCaptureCageFinish,drawCommanderBanner,drawWildlifeRifle,drawMedDrone,drawSoldierPortrait,drawVehicle,drawVehicleShadow,helicopterLandingPose,helicopterTakeoffPose,drawCorridorTruck,truckExitLane,drawBoardingTransport,rescueBoatDeparturePose,rescueFerryPose,drawRescueBoatScene,drawCaptureCage,sceneryOpacity,routeBlockers,drawCollisionBoundary,drawObjectiveBeacon,storyFamilyForLevel,drawGroundTexture,drawTerrainPath,drawMapTree,drawMapHouse,drawMapWaterSurface,drawMapWater,drawWaterBridges,drawRainPuddles,drawMapLighting,stormWeather,drawStormRain,drawNightRescueGround,nightRoadsideTruck,drawRoadsideLights,territorySites,drawTerritoryClues,drawStoryMapFoundation,drawSoldier,drawCivilian,drawShelterArrival,noteTigerSteering,sampleTigerTurn,trackTigerTurn,tigerVisualState,drawTiger,drawBattlefieldFinish});
+  return Object.freeze({VERSION,beginTerrainReactions,endTerrainReactions,drawCanopyForeground,drawMountainForeground,reserveCanopyLabel,contactStep,drawGroundShadow,drawMountainRock,drawRescueDevice,drawCaptureCageFinish,drawCommanderBanner,drawWildlifeRifle,drawMedDrone,drawSoldierPortrait,drawVehicle,drawVehicleShadow,drawHelicopterPad,helicopterLandingPose,helicopterTakeoffPose,drawCorridorTruck,truckExitLane,drawBoardingTransport,rescueBoatDeparturePose,rescueFerryPose,drawRescueBoatScene,drawCaptureCage,sceneryOpacity,routeBlockers,drawCollisionBoundary,drawObjectiveBeacon,storyFamilyForLevel,drawGroundTexture,drawTerrainPath,drawMapTree,drawMapHouse,drawMapWaterSurface,drawMapWater,drawWaterBridges,drawRainPuddles,drawMapLighting,stormWeather,drawStormRain,drawNightRescueGround,nightRoadsideTruck,drawRoadsideLights,territorySites,drawTerritoryClues,drawStoryMapFoundation,drawSoldier,drawCivilian,drawShelterArrival,noteTigerSteering,sampleTigerTurn,trackTigerTurn,tigerVisualState,drawTiger,drawBattlefieldFinish});
 });

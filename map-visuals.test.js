@@ -1304,3 +1304,71 @@ test('helicopter struts compress over grounded skids, with localized wash that c
   assert.notDeepEqual(grass(compress),grass(arriving));
   assert.deepEqual(grass(launch(160)),grass({}));
 });
+
+test('riverside helicopter wash pushes expanding ripples off the bank, tones them down on phones, and fades aloft',()=>{
+  const river={kind:'river',x:500,y:450,rx:500,ry:95,bridges:[{x:601,y:363,w:80,h:200}]};
+  const pad={x:530,y:268};
+  const landing=art.helicopterLandingPose(pad,1400,{scale:1.15,now:1620});
+  const draw=(pose,{width=960,zones=[river],riverWash=true}={})=>{
+    const {ctx,calls}=canvas(true,width);
+    art.beginTerrainReactions(ctx,{id:'river-pad',view:{x:0,y:0,w:1000,h:820},waterZones:zones});
+    art.drawBoardingTransport(ctx,pose.vehicle,{...pose,scale:1.15,now:1620,riverWash});
+    assert.equal(calls.filter(([op])=>op==='save').length,calls.filter(([op])=>op==='restore').length);
+    const ripples=calls.filter(([op,v])=>op==='strokeStyle'&&String(v).startsWith('rgba(179,234,224,'));
+    const spray=calls.filter(([op,v])=>op==='fillStyle'&&String(v).startsWith('rgba(217,247,237,'));
+    return {calls,ripples,spray};
+  };
+  const desktop=draw(landing),phone=draw(landing,{width:360});
+  assert(desktop.ripples.length>phone.ripples.length&&phone.ripples.length>0);
+  assert(desktop.spray.length>phone.spray.length&&phone.spray.length>0);
+  const waterClip=desktop.calls.findIndex(([op])=>op==='clip');
+  const bridgeClip=desktop.calls.findIndex(([op,rule])=>op==='clip'&&rule==='evenodd');
+  const stroke=desktop.calls.indexOf(desktop.ripples[0]);
+  const cabin=desktop.calls.findIndex(([op,v])=>op==='translate'&&v===pad.x);
+  assert(waterClip>=0&&waterClip<bridgeClip&&bridgeClip<stroke&&stroke<cabin);
+  const still=draw(art.helicopterLandingPose(pad,1400,{scale:1.15,quiet:true}));
+  assert.equal(still.spray.length,0);
+  assert.equal(draw(landing,{zones:[{...river,y:780}]}).ripples.length,0);
+  assert.equal(draw(landing,{riverWash:false}).ripples.length,0);
+  const high=art.helicopterTakeoffPose(pad,{x:620,y:pad.y-155,scale:1.15,spool:1,now:1620});
+  assert.equal(draw(high).ripples.length,0);
+});
+
+test('Mission 87 lands at its existing marked dry pad in Co-op and keeps warnings above riverside wash',()=>{
+  const {missionDefinition}=require('./api/_lib/squad-session');
+  const {createHarness,crowdedSnapshot}=require('./qa/coop-harness');
+  const model=missionDefinition({launchType:'shared-story',storyMissionLevel:87});
+  const ex=model.extraction,river=model.waterZones[0],landmark=model.mapTruthLandmarks.find(p=>p.id==='air_evac_helicopter');
+  assert.equal(ex.x,landmark.x);assert.equal(ex.y,landmark.y);
+  assert(!waterTerrain.overlaps(river,{x:ex.x-ex.r,y:ex.y-ex.r,w:ex.r*2,h:ex.r*2}));
+  assert.equal(model.rescueHouse.x,3975);assert.equal(model.rescueHouse.y,1871);
+  const snapshot=crowdedSnapshot();
+  Object.assign(snapshot,{storyMissionLevel:87,extraction:ex,rescueHouse:model.rescueHouse,waterZones:model.waterZones,world:model.world});
+  Object.assign(snapshot.mission,{level:87,extractionType:'helicopter'});
+  snapshot.players.forEach((p,i)=>Object.assign(p,{x:ex.x+i*38,y:ex.y}));
+  snapshot.civilians=[{...snapshot.civilians[0],x:ex.x+38,y:ex.y+126}];
+  snapshot.tigers=[{...snapshot.tigers[0],x:ex.x-80,y:ex.y+125,attackWarnings:[{kind:'pounce',startedAt:99000,resolveAt:101500}]}];
+  const h=createHarness({snapshot}),renderer=h.ctx.TigerStrikeBattlefieldRenderer;
+  h.element('squadArena').getBoundingClientRect=()=>({left:0,top:0,width:360,height:620});
+  const order=[],flight=[];
+  for(const [name,tag] of [['drawBoardingTransport','wash'],['drawCivilian','civilian'],['drawTiger','tiger']]){
+    const draw=renderer[name];
+    renderer[name]=(...args)=>{order.push(tag);if(tag==='wash')flight.push(args.slice(1));return draw(...args);};
+  }
+  h.ctx.TigerEncounters={...h.ctx.TigerEncounters,drawWarning(_ctx,_tiger,_warning,_now,options){
+    assert(options.uiScale>1.1);order.push('warning');
+  }};
+  h.qa.drawArena();
+  assert.equal(order[0],'wash');assert(order.includes('civilian')&&order.includes('tiger'));
+  assert.equal(order.at(-1),'warning');
+  assert(flight[0][1].riverWash&&flight[0][1].rotorWash.strength>0);
+  snapshot.status='complete';snapshot.extractionReadyIds=snapshot.players.map(p=>p.userId);
+  snapshot.civilians=model.civilians.map(person=>({...person,secured:true}));
+  h.qa.drawExpeditionDeparture(.082);
+  const [landing,options]=flight.at(-1);
+  assert.equal(landing.x,ex.x);assert.equal(landing.y,ex.y);
+  assert(options.rotorWash.strength>.5&&options.riverWash&&options.passengers.length===11);
+  h.qa.drawExpeditionDeparture(1);
+  assert.equal(flight.at(-1)[1].rotorWash.strength,0);
+  assert.equal(h.stats().depth,0);
+});

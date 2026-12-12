@@ -343,6 +343,11 @@
       route:spec.route.map((item)=>({ x:Math.round(item.x*w), y:Math.round(item.y*h) })),
     };
   }
+  function riversideLanding(level,width,height){
+    if(Number(level)!==87)return null;
+    const pad=MISSIONS[87].landmarks.find(item=>item.id==='air_evac_helicopter');
+    return {x:Math.round(pad.x*width),y:Math.round(pad.y*height)};
+  }
   function validate(){
     const errors = [];
     for(let level=1; level<=MAX_MISSION; level++){
@@ -363,5 +368,5 @@
     return errors;
   }
 
-  return Object.freeze({ VERSION, MAX_MISSION, MISSIONS, get, scale, validate });
+  return Object.freeze({ VERSION, MAX_MISSION, MISSIONS, get, scale, riversideLanding, validate });
 });
