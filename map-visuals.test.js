@@ -911,3 +911,54 @@ test('soldier, escort and tiger use different uphill and downhill poses while ke
   const attack={kind:'claw',startedAt:4850,resolveAt:5500};
   assert.deepEqual(frame(art.drawTiger,ridge,1,51,{now:5000,attack}),frame(art.drawTiger,ridge,1,0,{now:5000,attack}));
 });
+
+test('Mission 51 stone lips stay on the dry route and show at phone width in Battery Saver',()=>{
+  const level=51,{waterZones,world}=require('./chapter-maps').forMission(level);
+  function paint(footingLevel,heavy){
+    const {ctx,calls}=canvas(true,360);
+    const view={x:1300,y:970,w:2330,h:970};
+    art.beginTerrainReactions(ctx,{id:level,now:5000,footingLevel,waterZones,view,heavy});
+    art.drawStoryMapFoundation(ctx,{level,worldW:world.width,worldH:world.height,view,now:5000,heavy});
+    art.endTerrainReactions(ctx);
+    return calls.flatMap(([op,value],i)=>op==='strokeStyle'&&value==='#d0c5a9'?[calls.slice(i+5,i+10)]:[]);
+  }
+  const lips=paint(51,false);
+  assert.equal(lips.length,6);
+  assert.deepEqual(paint(51,true),lips);
+  assert.deepEqual(paint(52,false),[]);
+  for(const edge of lips)for(const [op,x,y] of edge){
+    assert(op==='moveTo'||op==='lineTo');
+    assert(waterZones.every(zone=>!waterTerrain.contains(zone,x,y)));
+  }
+});
+
+test('boots and paws react to each stone lip and tigers brace only on the downhill landing',()=>{
+  const level=51,{waterZones,world}=require('./chapter-maps').forMission(level);
+  const {route}=require('./mission-map-truth').scale(level,world.width,world.height);
+  const start=route[2],end=route[3],dx=end.x-start.x,dy=end.y-start.y,len=Math.hypot(dx,dy),ux=dx/len,uy=dy/len;
+  const point=(off,side)=>({x:start.x+dx*.56+ux*off-uy*side,y:start.y+dy*.56+uy*off+ux*side});
+  function pose(render,off,side,dir,attack){
+    const entity=Object.freeze({id:'traveler',...point(off,side),alive:true,injured:true,following:true,hp:150});
+    const {ctx,calls}=canvas(true,360);
+    art.beginTerrainReactions(ctx,{id:level,now:5000,footingLevel:level,waterZones});
+    const anchor=render(ctx,entity,{walking:true,blend:.88,phase:0,scale:1,facing:dir,face:dir===1?0:Math.PI,
+      moveX:ux*dir,moveY:uy*dir,now:5000,attack});
+    assert.deepEqual([anchor.x,anchor.y],[entity.x,entity.y]);
+    art.endTerrainReactions(ctx);
+    return calls;
+  }
+  const ankles=(calls,color)=>calls.flatMap(([op,value],i)=>op==='strokeStyle'&&value===color&&calls[i+1][1]>=6?[calls[i+7][2]]:[]);
+  for(const [draw,ink] of [[art.drawSoldier,'#263d32'],[art.drawCivilian,'#23343a']]){
+    const early=ankles(pose(draw,-24,-25,1),ink).slice(0,2);
+    const lip=ankles(pose(draw,-11,-25,1),ink).slice(0,2);
+    assert.equal(lip.length,2);
+    assert(lip.every(Number.isFinite));
+    assert(lip.some((y,i)=>Math.abs(y-early[i])>1));
+  }
+  const pitch=calls=>calls.find(([op])=>op==='rotate')?.[1]||0;
+  const down=pose(art.drawTiger,-19,-25,1),before=pose(art.drawTiger,-41,-25,1),up=pose(art.drawTiger,-19,-25,-1);
+  assert(pitch(down)>pitch(before)+.04);
+  assert(pitch(up)<0);
+  const warning=pose(art.drawTiger,-19,-25,1,{kind:'claw',startedAt:4880,resolveAt:5900});
+  assert.equal(pitch(warning),0);
+});

@@ -5,7 +5,7 @@
 })(typeof globalThis!=="undefined"?globalThis:this,function(waterTerrain,chapterMaps,encounters,routes,fields,vehicleArt,missionTruth){
   "use strict";
 
-  const VERSION="18.24";
+  const VERSION="18.25";
   const TAU=Math.PI*2;
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,Number(value)||0));
   // World-space projection from light above and to the left.
@@ -441,8 +441,9 @@
       const swing=step.offset*blend,hip=side*5.5,knee=hip+swing*dx*.4+(side>0?10:-7)*reach,foot=hip+swing*dx+(side>0?5:-5)*reach;
       const plant=side>0?(options.riverPose?.climb||0):0;
       const groundOffset=footing?clamp(foot*footing.groundX+swing*dy*footing.groundY,-5,5):0;
-      const kneeY=19-(side>0?11:3)*reach-6*plant-hipDrop*.55-step.lift*blend*uphill*.28;
-      const footY=29+bob-kneel-hipDrop-step.lift*blend+swing*dy*.38-3*plant-groundOffset;
+      const tread=stairFootHeight(footing,foot,29+swing*dy*.38,scale,facing);
+      const kneeY=19-(side>0?11:3)*reach-6*plant-hipDrop*.55-step.lift*blend*uphill*.28-tread*.45;
+      const footY=29+bob-kneel-hipDrop-step.lift*blend+swing*dy*.38-3*plant-groundOffset-tread;
       if(!options.noGround&&!downed)drawFootContact(ctx,foot,footY+2,step,blend,4,x+foot*facing*scale,y+(footY+2-bob+kneel+hipDrop)*scale);
       line(ctx,dark,7,[[hip,8],[knee,kneeY],[foot,footY]]);
       line(ctx,body,5,[[hip,8],[knee,kneeY],[foot,footY-2]]);
@@ -662,11 +663,13 @@
       const seatReach=relief*seated*(side>0?5:3);
       const swing=step.offset*blend*(injured&&side<0?.5:1),foot=side*5+swing+side*3*seated+seatReach;
       const groundOffset=footing?clamp(foot*footing.groundX+swing*Math.sin(face)*footing.groundY,-4,4):0;
-      const lift=step.lift*blend-bob+(side>0?3*(options.riverPose?.climb||0):0)+groundOffset;
+      const tread=stairFootHeight(footing,foot,25,scale,facing);
+      const lift=step.lift*blend-bob+(side>0?3*(options.riverPose?.climb||0):0)+groundOffset+tread;
       const knee=side*5+swing*.4+side*crouch*.30+seatReach*1.45,footY=25-lift-crouch;
       if(!options.noGround&&!entity.secured)drawFootContact(ctx,foot,footY+2,step,blend,3.5,x+foot*facing*scale,y+27*scale);
-      line(ctx,"#23343a",6,[[side*5,8],[knee,17-crouch*.65],[foot,footY]]);
-      line(ctx,pants,4.5,[[side*5,8],[knee,17-crouch*.65],[foot,footY-1]]);
+      const kneeY=17-crouch*.65-tread*.38;
+      line(ctx,"#23343a",6,[[side*5,8],[knee,kneeY],[foot,footY]]);
+      line(ctx,pants,4.5,[[side*5,8],[knee,kneeY],[foot,footY-1]]);
       box(foot-3,footY-1,8,3.8,"#1b282d");
       line(ctx,"#7c8781",.7,[[foot-1,footY+2],[foot+4,footY+2]]);
     }
@@ -873,9 +876,10 @@
     const footing=moving&&!state.pouncing&&!state.striking&&!options.roaring?
       groundFooting(ctx,x,y,options,blend,Number(entity.heading??(facing<0?Math.PI:0))||0,facing):null;
     const uphill=footing?.rise||0,downhill=footing?.brace||0;
-    const pitch=(downhill*.12-uphill*.14)*blend;
+    const ledge=ledgeLanding(footing,scale)*blend;
+    const pitch=(downhill*.12-uphill*.14)*blend+ledge*.13;
     const posture=state.cue?.pose||{head:0,ears:0,tail:0,crouch:0};
-    const crouch=state.warning?5+state.coil*5:Math.max(options.crouching?2:0,posture.crouch)+landing*7;
+    const crouch=state.warning?5+state.coil*5:Math.max(options.crouching?2:0,posture.crouch)+landing*7+ledge*4;
     const bob=moving?Math.abs(Math.sin(phase))*(running?2.2:.7):0;
     const rest=state.asleep||state.dead;
     const motion=globalThis.TigerCombatFeel?.settings().reducedFlashes ? .3 : 1;
@@ -919,9 +923,10 @@
       const lift=state.pouncing?leap*(lx<0?5:9):(moving?step.lift*blend:0);
       const knee=lx+swing*.4+(front?2:-3),foot=lx+swing;
       const groundOffset=footing?clamp(foot*footing.groundX,-6,6):0;
-      const fy=legBase-lift-crouch+bob-(lx>0?4*(options.riverPose?.climb||0):0)-groundOffset-foot*pitch;
+      const tread=stairFootHeight(footing,foot*bodyWidth,legBase,scale,facing);
+      const fy=legBase-lift-crouch+bob-(lx>0?4*(options.riverPose?.climb||0):0)-groundOffset-foot*pitch-tread;
       // The chest shifts over a supporting foreleg while its paw stays on the gait path.
-      const brace=lx>0?step.contact*(weight*(front?1+headDepth*.28:1-headDepth*.28)+downhill*blend):0;
+      const brace=lx>0?step.contact*(weight*(front?1+headDepth*.28:1-headDepth*.28)+downhill*blend+ledge*1.8):0;
       const upper=[lx+brace*2,7+brace*3],joint=[knee+brace*2,16+brace];
       if(!options.noGround&&!rest&&!state.pouncing)drawFootContact(ctx,foot,legBase-crouch+bob+1,step,moving?blend:0,front?4.5:3.5,x+foot*facing*scale*bodyWidth,y+(legBase+1)*scale);
       line(ctx,dark,7,[upper,joint,[foot,fy]]);
@@ -1987,7 +1992,12 @@
     ];
     mountainFooting=paths.map(path=>({...path,segments:path.points.slice(1).map((end,i)=>{
       const start=path.points[i],dx=end.x-start.x,dy=end.y-start.y,len=Math.hypot(dx,dy);
-      return {start,end,dx,dy,len,rise:path.heights[i+1]-path.heights[i],height:path.heights[i]};
+      const rise=path.heights[i+1]-path.heights[i];
+      const stairCenter=!path.ramp&&i===1?.41:!path.ramp&&i===2?.56:0;
+      const stairs=stairCenter?[[-48,-4],[0,4],[48,-2]].map(([offset,notch])=>({
+        at:len*stairCenter+offset,notch,height:Math.sign(rise)*(i===1?6.5:8)
+      })):null;
+      return {start,end,dx,dy,len,rise,stairs,height:path.heights[i]};
     })}));
     return mountainFooting;
   }
@@ -1996,13 +2006,17 @@
     const paths=activeTerrain(ctx)?.footing;
     if(!paths||options.noGround||blend<=.03)return null;
     let best=null,nearest=Infinity;
-    for(const {segments,width} of paths)for(const {start,dx,dy,len,rise} of segments){
-      const t=((x-start.x)*dx+(y-start.y)*dy)/(len*len),along=clamp(t,0,1);
+    for(const {segments,width} of paths)for(const {start,dx,dy,len,rise,stairs} of segments){
+      const ux=dx/len,uy=dy/len;
+      const along=clamp(((x-start.x)*ux+(y-start.y)*uy)/len,0,1);
+      const across=(y-start.y)*ux-(x-start.x)*uy;
       const distance=Math.hypot(x-start.x-dx*along,y-start.y-dy*along);
       if(distance>=width*.62||distance>=nearest)continue;
       nearest=distance;
       const grade=6*along*(1-along)*rise/len*(1-riverEase(width*.3,width*.62,distance));
-      best={gx:grade*dx/len,gy:grade*dy/len};
+      const at=along*len;
+      const steps=stairs&&at>stairs[0].at-74&&at<stairs.at(-1).at+74&&Math.abs(across)<width*.52?stairs:null;
+      best={gx:grade*ux,gy:grade*uy,ux,uy,steps,at,across,halfWidth:width*.5};
     }
     if(!best||Math.hypot(best.gx,best.gy)<.002)return null;
     const mx=Number.isFinite(options.moveX)?options.moveX:Math.cos(heading);
@@ -2010,8 +2024,69 @@
     const grade=clamp((best.gx*mx+best.gy*my)*8,-1,1);
     return {
       rise:Math.max(0,grade),brace:Math.max(0,-grade),
-      lean:grade*mx*facing,groundX:best.gx*facing,groundY:best.gy
+      lean:grade*mx*facing,groundX:best.gx*facing,groundY:best.gy,
+      steps:best.steps?best:null,travel:mx*best.ux+my*best.uy
     };
+  }
+
+  // The center notch is shared by the lip artwork and the local height lookup.
+  function stairLip(step,across,halfWidth){
+    return step.at+step.notch*(1-Math.min(1,Math.abs(across)/halfWidth))+.035*across;
+  }
+
+  function stairFootHeight(footing,footX,footY,scale,facing){
+    const stairs=footing?.steps;
+    if(!stairs)return 0;
+    const {ux,uy,at,across,halfWidth,steps}=stairs;
+    const placeX=footX*scale*facing,placeY=footY*scale;
+    const footAt=at+placeX*ux+placeY*uy;
+    const footAcross=across+placeY*ux-placeX*uy;
+    const strength=1-riverEase(halfWidth-13,halfWidth,Math.abs(footAcross));
+    if(!strength)return 0;
+    let height=0;
+    for(const step of steps){
+      const toe=footAt-stairLip(step,footAcross,halfWidth);
+      const center=at+placeY*uy-stairLip(step,across+placeY*ux,halfWidth);
+      height+=step.height*(riverEase(-3,3,toe)-riverEase(-11,11,center));
+    }
+    return clamp(height*strength/scale,-12,12);
+  }
+
+  function ledgeLanding(footing,scale){
+    const stairs=footing?.steps;
+    if(!stairs||Math.abs(footing.travel)<.34||footing.travel*stairs.steps[0].height>=0)return 0;
+    const {at,across,ux,uy,halfWidth,steps}=stairs;
+    const foreAt=at+Math.sign(footing.travel)*20*scale+26*uy*scale;
+    let landing=0;
+    for(const step of steps){
+      const progress=(foreAt-stairLip(step,across+26*ux*scale,halfWidth))*Math.sign(footing.travel)/scale;
+      landing=Math.max(landing,riverEase(-16,3,progress)*(1-riverEase(4,24,progress)));
+    }
+    return landing*(1-riverEase(halfWidth-18,halfWidth,Math.abs(across+26*ux*scale)));
+  }
+
+  function drawMountainSteps(ctx,{start,dx,dy,len,stairs},width,view,heavy){
+    if(!stairs)return;
+    const ux=dx/len,uy=dy/len,half=width*.5;
+    const point=(along,across)=>[start.x+ux*along-uy*across,start.y+uy*along+ux*across];
+    const surface=['#9a9887','#b0a890','#a29b87'];
+    for(const [i,step] of stairs.entries()){
+      const [x,y]=point(step.at,0);
+      if(x<view.x-120||x>view.x+view.w+120||y<view.y-120||y>view.y+view.h+120)continue;
+      const up=Math.sign(step.height),edge=[-half,-half*.49,0,half*.47,half];
+      const rim=edge.map(across=>point(stairLip(step,across,half),across));
+      const tread=edge.map((across,j)=>point(stairLip(step,across,half)+up*(33+(j%2)*5),across));
+      const riser=edge.map((across,j)=>point(stairLip(step,across,half)-up*(6+(j%2)*2),across));
+      ctx.fillStyle=surface[i];traceTerrainPolygon(ctx,[...rim,...tread.reverse()]);ctx.fill();
+      ctx.fillStyle='#514e43';traceTerrainPolygon(ctx,[...rim,...riser.reverse()]);ctx.fill();
+      line(ctx,'#d0c5a9',1.9,rim);
+      if(heavy)continue;
+      for(const j of [-1,1]){
+        const across=half*j*(.31+i*.09),along=stairLip(step,across,half);
+        line(ctx,'rgba(83,77,64,.54)',1.5,[point(along,across),point(along+up*15,across+4),point(along+up*35,across-3)]);
+        line(ctx,'rgba(232,219,178,.31)',1.2,[point(along+up*19,across-16),point(along+up*25,across-8)]);
+      }
+    }
   }
 
   function drawMountainFootingGround(ctx,paths,view,heavy){
@@ -2082,6 +2157,7 @@
             if(!heavy)ellipse(ctx,x+uy*28,y-ux*28,2+noise*4,1.8,'rgba(223,212,184,.38)',uy);
           }
         }
+        drawMountainSteps(ctx,segment,width,view,heavy);
       }
     }
     ctx.restore();
