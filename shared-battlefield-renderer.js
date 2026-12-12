@@ -1,11 +1,11 @@
 (function(root,factory){
-  const api=factory(typeof module==='object'&&module.exports?require('./water-terrain'):root.TigerWaterTerrain,typeof module==='object'&&module.exports?require('./chapter-maps'):root.TigerChapterMaps,typeof module==='object'&&module.exports?require('./tiger-encounters'):root.TigerEncounters,typeof module==='object'&&module.exports?require('./mission-routes'):root.TigerMissionRoutes,typeof module==='object'&&module.exports?require('./field-operations'):root.TigerFieldOperations,typeof module==='object'&&module.exports?require('./vehicle-art'):root.TigerVehicleArt);
+  const api=factory(typeof module==='object'&&module.exports?require('./water-terrain'):root.TigerWaterTerrain,typeof module==='object'&&module.exports?require('./chapter-maps'):root.TigerChapterMaps,typeof module==='object'&&module.exports?require('./tiger-encounters'):root.TigerEncounters,typeof module==='object'&&module.exports?require('./mission-routes'):root.TigerMissionRoutes,typeof module==='object'&&module.exports?require('./field-operations'):root.TigerFieldOperations,typeof module==='object'&&module.exports?require('./vehicle-art'):root.TigerVehicleArt,typeof module==='object'&&module.exports?require('./mission-map-truth'):root.TigerStrikeMissionMapTruth);
   if(typeof module==="object"&&module.exports)module.exports=api;
   if(root)root.TigerStrikeBattlefieldRenderer=api;
-})(typeof globalThis!=="undefined"?globalThis:this,function(waterTerrain,chapterMaps,encounters,routes,fields,vehicleArt){
+})(typeof globalThis!=="undefined"?globalThis:this,function(waterTerrain,chapterMaps,encounters,routes,fields,vehicleArt,missionTruth){
   "use strict";
 
-  const VERSION="18.23";
+  const VERSION="18.24";
   const TAU=Math.PI*2;
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,Number(value)||0));
   // World-space projection from light above and to the left.
@@ -71,7 +71,7 @@
   // and a new mission cannot inherit an old field of bent grass.
   const terrainFrames=new WeakMap();
   const GRASS_CELL=58,GRASS_RECOVERY_MS=430;
-  function beginTerrainReactions(ctx,{id,now=Date.now(),view,waterZones=[],heavy=false,riverCrossing=false}={}){
+  function beginTerrainReactions(ctx,{id,now=Date.now(),view,waterZones=[],heavy=false,riverCrossing=false,footingLevel=0}={}){
     const previous=terrainFrames.get(ctx);
     const bends=previous&&previous.id===id?previous.bends:new Map();
     for(const [key,bend] of bends)if(now-bend.at>=GRASS_RECOVERY_MS||now<bend.at)bends.delete(key);
@@ -80,7 +80,7 @@
     const cssWidth=river?ctx.canvas?.clientWidth:0;
     const compactRiver=cssWidth>0&&cssWidth<=500;
     const riverActors=river?(previous?.id===id&&previous.riverActors?previous.riverActors:new Map()):null;
-    terrainFrames.set(ctx,{active:true,id,now,inView,waterZones,river,riverActors,compactRiver,heavy:terrainDetailReduced({heavy}),
+    terrainFrames.set(ctx,{active:true,id,now,inView,waterZones,river,riverActors,compactRiver,footing:mountainFootingFor(footingLevel),heavy:terrainDetailReduced({heavy}),
       soft:!!globalThis.TigerCombatFeel?.settings().reducedFlashes,bends,
       canopyBends:previous&&previous.id===id?previous.canopyBends:new Map(),
       canopyBranches:previous&&previous.id===id?previous.canopyBranches:new Map(),
@@ -421,6 +421,9 @@
     const vest=cloth.vest||"#293e3a",helmet=cloth.helmet||"#567b49",trim=cloth.trim||"#c6d49b";
     const tailoring=elite.expeditionUniform?.palette?.tailoring||(elite.soldier==='crimson_commander'?'commander':elite.soldier==='midnight'?'night':elite.soldier==='recruit_uniform'?'rescue':SOLDIER_TAILORING[body]||"ranger");
     const bob=(1-Math.cos(phase*2))*.28*blend,scale=clamp(options.scale??1,.25,4);
+    const footing=!downed&&reach<.08?groundFooting(ctx,x,y,options,blend,face,facing):null;
+    const uphill=footing?.rise||0,downhill=footing?.brace||0;
+    const hipDrop=(uphill*1.8+downhill*2.8)*blend;
     const detail=scale>=.8&&!globalThis.TigerSmoothPlay?.policy().battery,skin=entity.skin||options.skin||"#c69978";
     const box=(x,y,w,h,color,r=2)=>{ctx.fillStyle=color;rounded(ctx,x,y,w,h,r);ctx.fill();};
     const sun=options.noGround?0:canopyActor(ctx,x,y,scale,downed?0:blend,46,{
@@ -429,16 +432,18 @@
     if(!options.noGround&&!downed)pressGrass(ctx,x,y+27*scale,blend,options.moveX??Math.cos(face),options.moveY??Math.sin(face));
     if(!options.noGround)drawGroundShadow(ctx,x,y,17,scale,0,downed?.7:1);
     ctx.save();ctx.translate(x,y);ctx.scale(facing*scale,scale);
-    ctx.translate(reach*3,-bob+kneel+(downed?8:0));
+    ctx.translate(reach*3,-bob+kneel+hipDrop+(downed?8:0));
     if(reaction>0){ctx.translate(-reaction*1.8,reaction*1.5);ctx.rotate(-reaction*.085);}
     // Independent articulated legs keep the character upright while walking.
     for(const side of [-1,1]){
-      const step=contactStep(phase+(side<0?Math.PI:0),9*(options.riverPose?.stride??1),4);
+      const step=contactStep(phase+(side<0?Math.PI:0),9*(options.riverPose?.stride??1)*(1-uphill*.12-downhill*.20),4+uphill*4);
       const dx=Number.isFinite(options.moveX)?options.moveX*facing:1,dy=Number(options.moveY)||0;
       const swing=step.offset*blend,hip=side*5.5,knee=hip+swing*dx*.4+(side>0?10:-7)*reach,foot=hip+swing*dx+(side>0?5:-5)*reach;
       const plant=side>0?(options.riverPose?.climb||0):0;
-      const kneeY=19-(side>0?11:3)*reach-6*plant,footY=29+bob-kneel-step.lift*blend+swing*dy*.38-3*plant;
-      if(!options.noGround&&!downed)drawFootContact(ctx,foot,footY+2,step,blend,4,x+foot*facing*scale,y+(footY+2-bob+kneel)*scale);
+      const groundOffset=footing?clamp(foot*footing.groundX+swing*dy*footing.groundY,-5,5):0;
+      const kneeY=19-(side>0?11:3)*reach-6*plant-hipDrop*.55-step.lift*blend*uphill*.28;
+      const footY=29+bob-kneel-hipDrop-step.lift*blend+swing*dy*.38-3*plant-groundOffset;
+      if(!options.noGround&&!downed)drawFootContact(ctx,foot,footY+2,step,blend,4,x+foot*facing*scale,y+(footY+2-bob+kneel+hipDrop)*scale);
       line(ctx,dark,7,[[hip,8],[knee,kneeY],[foot,footY]]);
       line(ctx,body,5,[[hip,8],[knee,kneeY],[foot,footY-2]]);
       box(knee-3,kneeY-5,6,5,vest,1.5);line(ctx,light,.6,[[knee-2,kneeY-4],[knee+2,kneeY-4]]);
@@ -447,6 +452,7 @@
       line(ctx,"#67716c",.8,[[foot-2,footY+2],[foot+4,footY+2]]);
       if(detail){line(ctx,"#a79a7e",.6,[[foot-2,footY],[foot+1,footY-1],[foot+3,footY]]);line(ctx,"#354239",.6,[[knee-2,18],[foot-1,footY-3]]);}
     }
+    if(footing)ctx.translate(footing.lean*blend*5,0);
     if(elite.wildlifeCarried)drawWildlifeRifle(ctx,-18,8,{scale:.63,angle:-1.42});
     // Uniform, vest, belt, shoulder plates and backpack.
     box(-15,-12,7,22,dark,3);box(-16,-9,5,9,vest);
@@ -584,7 +590,7 @@
     }
     if(support>.04){
       const side=supportSide,hx=side*(11+(Math.min(34,Math.abs(options.escort.dx)/scale*.54)-11)*support);
-      const hy=3+(-10+clamp(options.escort.dy/scale*.5,-21,21)-3)*support;
+      const hy=3+(-10+clamp(options.escort.dy/scale*.5,-21,21)-3-uphill*4+downhill*2)*support;
       const elbowX=side*(13+(Math.abs(hx)-13)*.53);
       const arm=[[side*9,-10],[elbowX,hy*.52-1],[hx,hy]];
       line(ctx,dark,7,arm);line(ctx,body,5,arm);
@@ -629,12 +635,16 @@
     const assist=options.assist;
     const seated=clamp(options.seatBlend,0,1);
     const injuryBend=injured?(assist?3+4*(1-assist.rise)+5*assist.reach:entity.following?3:7)*(1-relief*.72):0;
-    const crouch=11*seated+injuryBend*(1-seated);
-    const stride=Math.sin(phase)*5*blend,bob=Math.abs(Math.cos(phase))*.8*blend;
     const hair=Number(entity.hair)||0,facing=Math.cos(face)<0?-1:1;
+    const footing=!entity.secured&&entity.alive!==false&&seated<.1&&!assist?.reach?
+      groundFooting(ctx,x,y,options,blend,face,facing):null;
+    const uphill=footing?.rise||0,downhill=footing?.brace||0;
+    const crouch=11*seated+injuryBend*(1-seated)+(uphill*2+downhill*3)*blend;
+    const stepLength=1-(uphill*.14+downhill*.21)*(injured?1.4:1);
+    const stride=Math.sin(phase)*5*blend*stepLength,bob=Math.abs(Math.cos(phase))*.8*blend;
     const supportSide=support&&options.escort.dx*facing<0?-1:1;
     const lookX=clamp(expression?.lookX,-1,1)*facing,lookY=clamp(expression?.lookY,-1,1);
-    const lean=supportSide*support*4.5+lookX*alert*(1-blend)*1.8;
+    const lean=supportSide*support*4.5+lookX*alert*(1-blend)*1.8+(footing?.lean||0)*blend*4;
     const sun=options.noGround?0:canopyActor(ctx,x,y,scale,blend,48,{protect:alert>.6||injured||entity.secured||assist?.reach>.08});
     const waveSide=injured||Math.abs(expression?.waveX||0)<8?1:Math.sign(expression.waveX)*facing;
     const signal=clamp(expression?.signal,0,1)*(1-(options.riverPose?.swim||0))*(1-clamp(blend/.25,0,1))*(1-support)*(1-clamp(assist?.reach,0,1));
@@ -648,10 +658,11 @@
     if(!options.noGround){ctx.save();ctx.scale(facing,1);drawGroundShadow(ctx,0,0,15,1,0);ctx.restore();}
     ctx.translate(0,crouch-bob);
     for(const side of [-1,1]){
-      const step=contactStep(phase+(side<0?Math.PI:0),7*(options.riverPose?.stride??1),3);
+      const step=contactStep(phase+(side<0?Math.PI:0),7*(options.riverPose?.stride??1)*stepLength,3+uphill*2.5);
       const seatReach=relief*seated*(side>0?5:3);
       const swing=step.offset*blend*(injured&&side<0?.5:1),foot=side*5+swing+side*3*seated+seatReach;
-      const lift=step.lift*blend-bob+(side>0?3*(options.riverPose?.climb||0):0);
+      const groundOffset=footing?clamp(foot*footing.groundX+swing*Math.sin(face)*footing.groundY,-4,4):0;
+      const lift=step.lift*blend-bob+(side>0?3*(options.riverPose?.climb||0):0)+groundOffset;
       const knee=side*5+swing*.4+side*crouch*.30+seatReach*1.45,footY=25-lift-crouch;
       if(!options.noGround&&!entity.secured)drawFootContact(ctx,foot,footY+2,step,blend,3.5,x+foot*facing*scale,y+27*scale);
       line(ctx,"#23343a",6,[[side*5,8],[knee,17-crouch*.65],[foot,footY]]);
@@ -681,7 +692,7 @@
       const restX=(caring?24:side*(12-seated*6+wave*11+relief*1.6))+helping*13+paddle*11+clamp(expression?.wrist,-1,1)*wave*7;
       const restY=(caring?-6+Math.sin(now/350)*2:5+side*stride*.35-victory*35-wave*47-brace*9)+shoulders-helping*15+seated*5-Math.max(0,paddle)*9;
       const handX=reachSide?restX+(clamp(options.escort.dx*facing/scale*.46-lean,-31,31)-restX)*reachSide:restX;
-      const handY=reachSide?restY+(-10+clamp(options.escort.dy/scale*.5,-21,21)-crouch-restY)*reachSide:restY;
+      const handY=reachSide?restY+(-10+clamp(options.escort.dy/scale*.5,-21,21)-crouch-restY-uphill*3+downhill*2)*reachSide:restY;
       const arm=[[side*9,-10+shoulders],[elbow,-2-victory*16-wave*17-brace*3-reachSide*4+shoulders],[handX,handY]];
       line(ctx,"rgba(27,40,44,.55)",5.8,arm);
       line(ctx,shirt,4.5,arm);
@@ -859,6 +870,10 @@
     const flight=state.pounceProgress;
     const leap=state.pouncing?Math.sin(clamp(flight/.78,0,1)*Math.PI):0;
     const landing=state.pouncing&&flight>.78?Math.sin(clamp((flight-.78)/.22,0,1)*Math.PI):0;
+    const footing=moving&&!state.pouncing&&!state.striking&&!options.roaring?
+      groundFooting(ctx,x,y,options,blend,Number(entity.heading??(facing<0?Math.PI:0))||0,facing):null;
+    const uphill=footing?.rise||0,downhill=footing?.brace||0;
+    const pitch=(downhill*.12-uphill*.14)*blend;
     const posture=state.cue?.pose||{head:0,ears:0,tail:0,crouch:0};
     const crouch=state.warning?5+state.coil*5:Math.max(options.crouching?2:0,posture.crouch)+landing*7;
     const bob=moving?Math.abs(Math.sin(phase))*(running?2.2:.7):0;
@@ -886,6 +901,7 @@
     ctx.save();ctx.translate(x,y);ctx.scale(facing*scale*bodyWidth,scale);
     ctx.translate(-state.coil*4,crouch-bob-leap*14*motion+(rest?13:0));
     if(reaction>0||leap>0){ctx.rotate(-reaction*.10-leap*.12*motion);ctx.translate(-reaction*2,reaction*2);}
+    if(pitch)ctx.rotate(pitch);
     else if(!rest&&!state.warning&&!state.striking&&options.riverPose?.paddle)ctx.rotate(options.riverPose.paddle*.035);
     // Tail, body and chest silhouette: a flexible spine, not a sliding oval.
     const tailWave=(moving?Math.sin(phase-.7)*(running?7:3):0)+(rest?0:posture.tail)-weight*headDepth*2;
@@ -895,15 +911,17 @@
     function leg(lx,index,front){
       const paired=index===0||index===3;
       const legPhase=phase+(running?(paired?0:Math.PI):[0,Math.PI*.5,Math.PI,Math.PI*1.5][index]);
-      const step=contactStep(legPhase,(running?12:7)*(options.riverPose?.stride??1),running?7:3);
+      const step=contactStep(legPhase,(running?12:7)*(options.riverPose?.stride??1)*(1-uphill*.11-downhill*.22),
+        (running?7:3)+uphill*(lx>0?5:2));
       const gaitSwing=moving?step.offset*blend:0;
       const reach=state.pouncing?(lx<0?-14*leap+8*landing:21*leap+8*landing):state.coil*(lx<0?6:-3);
       const swing=rest?0:state.pouncing||state.coil?reach:state.striking&&lx>0?Math.sin(flight*Math.PI)*15:gaitSwing*(state.injured&&index===2?.45:1);
       const lift=state.pouncing?leap*(lx<0?5:9):(moving?step.lift*blend:0);
       const knee=lx+swing*.4+(front?2:-3),foot=lx+swing;
-      const fy=legBase-lift-crouch+bob-(lx>0?4*(options.riverPose?.climb||0):0);
+      const groundOffset=footing?clamp(foot*footing.groundX,-6,6):0;
+      const fy=legBase-lift-crouch+bob-(lx>0?4*(options.riverPose?.climb||0):0)-groundOffset-foot*pitch;
       // The chest shifts over a supporting foreleg while its paw stays on the gait path.
-      const brace=lx>0?weight*step.contact*(front?1+headDepth*.28:1-headDepth*.28):0;
+      const brace=lx>0?step.contact*(weight*(front?1+headDepth*.28:1-headDepth*.28)+downhill*blend):0;
       const upper=[lx+brace*2,7+brace*3],joint=[knee+brace*2,16+brace];
       if(!options.noGround&&!rest&&!state.pouncing)drawFootContact(ctx,foot,legBase-crouch+bob+1,step,moving?blend:0,front?4.5:3.5,x+foot*facing*scale*bodyWidth,y+(legBase+1)*scale);
       line(ctx,dark,7,[upper,joint,[foot,fy]]);
@@ -1951,6 +1969,124 @@
     ctx.fillStyle='#47765a';ctx.beginPath();ctx.ellipse(-47,25,42,11,-.18,0,Math.PI*2);ctx.fill();ctx.restore();
   }
 
+  let mountainFooting;
+  function mountainFootingFor(level){
+    if(level!==51)return null;
+    if(mountainFooting)return mountainFooting;
+    const chapter=chapterMaps?.forMission(level),world=chapter?.world;
+    const ridge=world&&missionTruth?.scale(level,world.width,world.height)?.route;
+    const bridge=chapter?.waterZones.find(zone=>zone.kind==='river')?.bridges[0];
+    if(!ridge||!bridge)return null;
+    const x=bridge.x+bridge.w/2,top=bridge.y,bottom=top+bridge.h;
+    // The escort follows its existing checkpoints. Bridge ramps join the
+    // existing road at both ends of the flat, dry deck.
+    const paths=[
+      {points:ridge,heights:[0,25,133,51,0],width:142,ramp:false},
+      {points:[{x,y:top-230},{x,y:top}],heights:[0,29],width:94,ramp:true},
+      {points:[{x,y:bottom},{x,y:bottom+230}],heights:[29,0],width:94,ramp:true}
+    ];
+    mountainFooting=paths.map(path=>({...path,segments:path.points.slice(1).map((end,i)=>{
+      const start=path.points[i],dx=end.x-start.x,dy=end.y-start.y,len=Math.hypot(dx,dy);
+      return {start,end,dx,dy,len,rise:path.heights[i+1]-path.heights[i],height:path.heights[i]};
+    })}));
+    return mountainFooting;
+  }
+
+  function groundFooting(ctx,x,y,options,blend,heading,facing){
+    const paths=activeTerrain(ctx)?.footing;
+    if(!paths||options.noGround||blend<=.03)return null;
+    let best=null,nearest=Infinity;
+    for(const {segments,width} of paths)for(const {start,dx,dy,len,rise} of segments){
+      const t=((x-start.x)*dx+(y-start.y)*dy)/(len*len),along=clamp(t,0,1);
+      const distance=Math.hypot(x-start.x-dx*along,y-start.y-dy*along);
+      if(distance>=width*.62||distance>=nearest)continue;
+      nearest=distance;
+      const grade=6*along*(1-along)*rise/len*(1-riverEase(width*.3,width*.62,distance));
+      best={gx:grade*dx/len,gy:grade*dy/len};
+    }
+    if(!best||Math.hypot(best.gx,best.gy)<.002)return null;
+    const mx=Number.isFinite(options.moveX)?options.moveX:Math.cos(heading);
+    const my=Number.isFinite(options.moveY)?options.moveY:Math.sin(heading);
+    const grade=clamp((best.gx*mx+best.gy*my)*8,-1,1);
+    return {
+      rise:Math.max(0,grade),brace:Math.max(0,-grade),
+      lean:grade*mx*facing,groundX:best.gx*facing,groundY:best.gy
+    };
+  }
+
+  function drawMountainFootingGround(ctx,paths,view,heavy){
+    ctx.save();
+    for(const {points,segments,width,ramp} of paths){
+      const visible=segment=>{
+        const {start:a,end:b}=segment,pad=width+80;
+        return Math.max(a.x,b.x)+pad>=view.x&&Math.min(a.x,b.x)-pad<=view.x+view.w&&
+          Math.max(a.y,b.y)+pad>=view.y&&Math.min(a.y,b.y)-pad<=view.y+view.h;
+      };
+      if(!segments.some(visible))continue;
+      const course=points.map(p=>[p.x,p.y]);
+      if(!ramp){
+        // Low shelf faces follow the bend. Muted rock and grass stay on the
+        // ground plane and leave the lane and mission markers unobstructed.
+        line(ctx,'rgba(23,34,32,.36)',width+146,course.map(([x,y])=>[x+9,y+29]));
+        line(ctx,'#697266',width+115,course);
+        line(ctx,'#827b6b',width+60,course);
+      }
+      drawTerrainPath(ctx,course,width,{surface:ramp?'paved':'dirt',color:ramp?'#545858':'#98866b',edge:'#464e4d',view,heavy,butt:ramp});
+      for(const [section,segment] of segments.entries()){
+        if(!visible(segment))continue;
+        const {start,end,dx,dy,len,rise,height}=segment,ux=dx/len,uy=dy/len;
+        if(ramp){
+          const gradient=ctx.createLinearGradient(start.x,start.y,end.x,end.y);
+          gradient.addColorStop(0,height?'rgba(211,190,149,.25)':'rgba(211,190,149,0)');
+          gradient.addColorStop(1,height?'rgba(211,190,149,0)':'rgba(211,190,149,.25)');
+          ctx.save();ctx.lineCap='butt';ctx.strokeStyle=gradient;ctx.lineWidth=width-4;
+          ctx.beginPath();ctx.moveTo(start.x,start.y);ctx.lineTo(end.x,end.y);ctx.stroke();ctx.restore();
+        }
+        const spacing=heavy?72:42;
+        const mid=(view.x+view.w/2-start.x)*ux+(view.y+view.h/2-start.y)*uy;
+        const range=Math.hypot(view.w,view.h)*.53+width;
+        const first=Math.max(1,Math.floor((mid-range)/spacing)),last=Math.min(Math.floor(len/spacing),Math.ceil((mid+range)/spacing));
+        for(let i=first;i<=last;i++){
+          const noise=seeded(67*section+i,71),along=i*spacing;
+          const x=start.x+ux*along,y=start.y+uy*along;
+          for(const side of [-1,1]){
+            const edge=(width*.5+(ramp?0:15+noise*17))*side;
+            const px=x-uy*edge,py=y+ux*edge,n=ramp?7:9+noise*19;
+            if(ramp){
+              line(ctx,'#727b76',3,[[px-ux*n,py-uy*n],[px+ux*n,py+uy*n]]);
+              continue;
+            }
+            const facet=(along,out)=>[px+ux*along-uy*out*side,py+uy*along+ux*out*side];
+            const reach=14+noise*(side>0?29:20);
+            const crown=facet(-.48*n,-6),lip=facet(.66*n,2),foot=facet(.34*n,reach);
+            ctx.fillStyle=side>0?'#51594e':'#848676';
+            traceTerrainPolygon(ctx,[facet(-1.5*n,4),crown,lip,facet(1.42*n,reach*.60),foot,facet(-.65*n,reach*.86)]);
+            ctx.fill();
+            ctx.fillStyle=side>0?'#777a69':'#999584';
+            traceTerrainPolygon(ctx,[facet(-1.5*n,4),crown,lip,facet(.80*n,reach*.46),facet(-.52*n,reach*.42)]);
+            ctx.fill();
+            line(ctx,'rgba(47,56,48,.48)',1.5,[lip,facet(.40*n,reach*.42),foot]);
+            if(!heavy){
+              line(ctx,'rgba(213,206,173,.42)',1.4,[crown,facet(.1*n,-1),lip]);
+              if(noise>.44){
+                const [gx,gy]=facet(-.8*n,reach*.72);
+                ellipse(ctx,gx,gy,7,3,'rgba(69,102,63,.60)',uy);
+                line(ctx,'rgba(150,164,108,.52)',1.1,[[gx-3,gy+2],[gx,gy-4],[gx+2,gy+1],[gx+6,gy-2]]);
+              }
+            }
+          }
+          if(!ramp){
+            const shade=rise>0?'rgba(68,55,42,.23)':'rgba(217,197,161,.27)',span=width*(.15+noise*.17);
+            const side=noise>.4?1:-1,sx=x-uy*side*(width*.31),sy=y+ux*side*(width*.31);
+            line(ctx,shade,1.7,[[sx+uy*span,sy-ux*span],[sx+ux*5,sy+uy*5],[sx+ux*14,sy+uy*14]]);
+            if(!heavy)ellipse(ctx,x+uy*28,y-ux*28,2+noise*4,1.8,'rgba(223,212,184,.38)',uy);
+          }
+        }
+      }
+    }
+    ctx.restore();
+  }
+
   function drawStoryMapFoundation(ctx,options={}){
     options={...options,clearZones:[...(options.clearZones||[]),...(routes?.shelters(options.routesEnabled===false?0:options.level,{width:options.worldW,height:options.worldH})||[]).map(s=>({...s,r:120,objective:true})),...(fields?.fixtures(options.fieldsEnabled===false?0:options.level,{width:options.worldW,height:options.worldH})||[]).map(s=>({...s,r:100,objective:true}))]};
     const chapterMap=Number(options.level)>0?chapterMaps?.forMission(options.level):null;
@@ -2024,7 +2160,15 @@
     }else{
       ctx.fillStyle="rgba(245,158,11,.08)";for(let i=0;i<7;i++){const x=worldW*(.08+i*.14);ctx.save();ctx.translate(x,worldH*.18);ctx.rotate(-.42);ctx.fillRect(-8,-160,16,320);ctx.restore();}
       path([[0,worldH*.48],[worldW,worldH*.48]],108,"#44464b","#202226");path([[worldW*.52,0],[worldW*.52,worldH]],96,"#44464b","#202226");
-      for(let i=0;i<24;i++){const x=worldW*(.08+(i%6)*.17),y=worldH*(.16+Math.floor(i/6)*.22);building(x,y,130+(i%3)*28,88+(i%2)*32);}
+      const footing=options.level===51?activeTerrain(ctx)?.footing:null;
+      if(footing)drawMountainFootingGround(ctx,footing,view,terrainDetailReduced(options));
+      for(let i=0;i<24;i++){
+        const x=worldW*(.08+(i%6)*.17),y=worldH*(.16+Math.floor(i/6)*.22);
+        if(!footing||!footing.some(({segments,width})=>segments.some(({start,dx,dy,len})=>{
+          const t=clamp(((x-start.x)*dx+(y-start.y)*dy)/(len*len),0,1);
+          return Math.hypot(x-start.x-dx*t,y-start.y-dy*t)<width*.5+108;
+        })))building(x,y,130+(i%3)*28,88+(i%2)*32);
+      }
       ctx.strokeStyle="rgba(250,204,21,.48)";ctx.lineWidth=7;for(let i=0;i<12;i++){ctx.beginPath();ctx.moveTo(worldW*(.04+i*.08),worldH*.69);ctx.lineTo(worldW*(.09+i*.08),worldH*.79);ctx.stroke();}
     }
     drawWaterBridges(ctx,options.waterZones,{view,heavy:options.heavy});

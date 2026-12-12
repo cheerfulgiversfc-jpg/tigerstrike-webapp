@@ -858,3 +858,56 @@ test('jungle foliage clears above swimming soldiers, civilians and tigers at pho
   assert(unchanged>0);
   for(const draw of [art.drawSoldier,art.drawCivilian,art.drawTiger])assert(foreground(draw)<unchanged);
 });
+
+test('Mountain Village Escort draws the existing ridge course and both ends of its dry bridge',()=>{
+  const level=51,{waterZones,world}=require('./chapter-maps').forMission(level);
+  const {route}=require('./mission-map-truth').scale(level,world.width,world.height);
+  const {x,y,w,h}=waterZones[0].bridges[0],bridgeX=x+w/2;
+  function paint(view,footingLevel,heavy=false){
+    const {ctx,calls}=canvas(true,360);
+    art.beginTerrainReactions(ctx,{id:level,now:5000,view,waterZones,footingLevel,heavy});
+    art.drawStoryMapFoundation(ctx,{level,worldW:world.width,worldH:world.height,view,now:5000,heavy});
+    art.endTerrainReactions(ctx);
+    assert.equal(calls.filter(([op])=>op==='save').length,calls.filter(([op])=>op==='restore').length);
+    return calls;
+  }
+  const view={x:1640,y:1000,w:480,h:500};
+  const ridge=paint(view,51),routeMaterial=ridge.findIndex(([op,value])=>op==='strokeStyle'&&value==='#98866b');
+  assert(routeMaterial>0);
+  assert.deepEqual(ridge.slice(routeMaterial+2,routeMaterial+8),[['beginPath'],...route.map(({x,y},i)=>[i?'lineTo':'moveTo',x,y])]);
+  assert(!paint(view,52).some(([op,value])=>op==='strokeStyle'&&value==='#98866b'));
+  const approach=paint({x:bridgeX-180,y:y-140,w:360,h:500},51);
+  assert(approach.some(([op,ax,ay,bx,by])=>op==='createLinearGradient'&&ax===bridgeX&&bx===bridgeX&&ay===y-230&&by===y));
+  assert(approach.some(([op,ax,ay,bx,by])=>op==='createLinearGradient'&&ax===bridgeX&&bx===bridgeX&&ay===y+h&&by===y+h+230));
+  assert(!waterTerrain.swimming(waterZones,bridgeX,y+h/2));
+});
+
+test('soldier, escort and tiger use different uphill and downhill poses while keeping their world anchors',()=>{
+  const {waterZones,world}=require('./chapter-maps').forMission(51);
+  const {route}=require('./mission-map-truth').scale(51,world.width,world.height);
+  const x=(route[1].x+route[2].x)/2,y=(route[1].y+route[2].y)/2;
+  const dx=route[2].x-route[1].x,dy=route[2].y-route[1].y,len=Math.hypot(dx,dy),phase=4.7;
+  const [river]=waterZones,bridge=river.bridges[0],deck={x:bridge.x+bridge.w/2,y:bridge.y+bridge.h/2};
+  function frame(draw,where,dir,footingLevel=51,options={}){
+    const {ctx,calls}=canvas(true);
+    const entity=Object.freeze({id:'hiker',...where,hp:100,face:0,alive:true,injured:true,following:true});
+    art.beginTerrainReactions(ctx,{id:'ridge',now:5000,waterZones,footingLevel});
+    const pose=draw(ctx,entity,{walking:true,blend:.85,phase,scale:1,facing:1,now:5000,moveX:dir*dx/len,moveY:dir*dy/len,...options});
+    assert.equal(pose.x,where.x);
+    assert.equal(pose.y,where.y);
+    art.endTerrainReactions(ctx);
+    return calls.filter(([,value])=>typeof value!=='object');
+  }
+  const ridge={x,y};
+  for(const draw of [art.drawSoldier,art.drawCivilian,art.drawTiger]){
+    const flat=frame(draw,ridge,1,0),up=frame(draw,ridge,1),down=frame(draw,ridge,-1);
+    assert.notDeepEqual(up,flat);
+    assert.notDeepEqual(down,flat);
+    assert.notDeepEqual(up,down);
+    assert.deepEqual(frame(draw,deck,1),frame(draw,deck,1,0));
+    const ramp={x:deck.x,y:bridge.y-115},climbing={moveX:0,moveY:1};
+    assert.notDeepEqual(frame(draw,ramp,1,51,climbing),frame(draw,ramp,1,0,climbing));
+  }
+  const attack={kind:'claw',startedAt:4850,resolveAt:5500};
+  assert.deepEqual(frame(art.drawTiger,ridge,1,51,{now:5000,attack}),frame(art.drawTiger,ridge,1,0,{now:5000,attack}));
+});
