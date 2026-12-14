@@ -89,7 +89,7 @@ test('jungle canopy placement is stable per chapter and stays off riverbeds and 
   }
 });
 
-test('all playable battlefields enable directional characters while each mode keeps its terrain',()=>{
+test('all playable battlefields enable wet crossings and directional characters while keeping mode terrain',()=>{
   // Execute the options from each client without running its game loop.
   const config=source=>{
     const match=source.match(/(const activeCampaign=[^;]+;)\s*battlefield\?\.beginTerrainReactions\?\.\(ctx,(\{[^;]+riverCrossing:[^;]+\})\);/);
@@ -122,7 +122,7 @@ test('all playable battlefields enable directional characters while each mode ke
     {tutorial:true,S:{_missionStartAt:0}}, {S:{mode:'Arcade'}}, {S:{mode:'Survival'}}, {S:{storyVariant:'gauntlet'}}
   ]){
     const options=solo({...input,S:{...S,...input.S,storyLevel:1}});
-    assert.equal(options.riverCrossing,false);
+    assert.equal(options.riverCrossing,true);
     assert.equal(options.footingLevel,0);
     assert.equal(options.directionalActors,true);
   }
@@ -136,7 +136,7 @@ test('all playable battlefields enable directional characters while each mode ke
     'crisis-settlement-siege','crisis-escaped-alpha','crisis-government-raid'
   ]){
     const options=squad({snap:{launchType,status:'active'}});
-    assert.equal(options.riverCrossing,false,launchType);
+    assert.equal(options.riverCrossing,true,launchType);
     assert.equal(options.footingLevel,0,launchType);
     assert.equal(options.directionalActors,true,launchType);
   }

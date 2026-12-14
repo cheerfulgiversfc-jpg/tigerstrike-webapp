@@ -3164,6 +3164,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       const weather=stormExtraction?'storm':String(snap.mission?.weatherFx||'clear');
       battlefield?.drawRainPuddles?.(ctx,view,{weather,waterZones:snap.waterZones,now:Date.now(),storm,
         roadKeepout:storm?(x,y,r)=>nearRoad(x,y,roadW/2+r+6):null});
+      battlefield?.drawRiverCrossingGround?.(ctx);
     }
 
     for(let i=0;i<(sharedStoryFoundation?0:(endlessSurvival?105:(denAssault?150:(villageSiege?185:(convoyRescue?210:(alphaHunt?175:(stormExtraction?125:(tigerKingChapter?315:(tigerTerritoryChapter?290:240)))))))));i++){
@@ -3775,7 +3776,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     const chapterLevel=Number(snap.storyMissionLevel);
     const activeCampaign=activeSharedStoryBattlefield(snap);
     battlefield?.beginTerrainReactions?.(ctx,{id:`${snap.code}:${snap.startedAt}`,now:performance.now(),view,waterZones:snap.waterZones,
-      riverCrossing:activeCampaign||snap.status==='active'&&(!!snap.expedition||rescueEventActive(snap)),
+      riverCrossing:snap.status==='active',
       footingLevel:activeCampaign?chapterLevel:0,directionalActors:snap.status==='active'});
     drawExpandedDistrict(ctx,snap,view);
     const mountainSnow=activeCampaign&&chapterLevel>=52&&chapterLevel<=60&&Number(snap.mission?.snowstormIntensity)>0;

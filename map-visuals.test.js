@@ -951,6 +951,39 @@ test('Mission 44 keeps wet colors through the exit and stamps fading ground trac
   }
 });
 
+test('the second water body wets swimmers while paved banks and dry bridges stay distinct',()=>{
+  const river=waterTerrain.river(2000,1800,[500]);
+  const pond={kind:'pond',x:500,y:620,rx:180,ry:120,rot:.1};
+  const puddle={kind:'puddle',x:500,y:280,rx:32,ry:18};
+  const {ctx,calls}=canvas(true,360);
+  const view={x:240,y:205,w:540,h:1320};
+  const waterZones=[river,pond,puddle];
+  const soaked=()=>calls.some(([op,offset,tone])=>op==='colorStop'&&offset===.45&&String(tone).startsWith('rgb('));
+  function pose(now,y,id='pond'){
+    art.beginTerrainReactions(ctx,{id,now,view,waterZones,riverCrossing:true,directionalActors:true});
+    art.drawTerrainPath(ctx,[[280,820],[730,820]],160,{surface:'paved'});
+    calls.length=0;
+    if(y!=null)art.drawSoldier(ctx,{id:'agent',x:500,y,face:Math.PI/2},{phase:.2,blend:.8,moveX:0,moveY:1});
+    const wet=soaked();
+    const clips=calls.filter(([op])=>op==='clip').length;
+    calls.length=0;
+    art.drawRiverCrossingGround(ctx);
+    const paved=calls.some(([op,tone])=>op==='fillStyle'&&String(tone).startsWith('rgba(30,52,60,'));
+    const mud=calls.some(([op,tone])=>op==='fillStyle'&&String(tone).startsWith('rgba(57,40,27,'));
+    art.endTerrainReactions(ctx);
+    return {wet,clips,paved,mud};
+  }
+  assert.equal(pose(1000,puddle.y).wet,false);
+  assert.equal(pose(1200,river.y,'bridge').wet,false);
+  assert.equal(pose(1500,700).wet,true);
+  assert(pose(1610,722).clips>0,'the pond uses the same shallow-water pose');
+  assert.equal(pose(1730,755).wet,true);
+  assert.equal(pose(1980,788).wet,true);
+  const tracks=pose(2150,803);
+  assert(tracks.paved&&!tracks.mud,JSON.stringify(tracks));
+  assert.deepEqual(pose(6200,null),{wet:false,clips:0,paved:false,mud:false});
+});
+
 test('shelter and boat boarding preserve a wet civilian while they leave the river',()=>{
   const {waterZones}=require('./chapter-maps').forMission(48),river=waterZones[0];
   const {ctx,calls}=canvas(true,360),x=1800,bank=waterTerrain.banks(river,x);

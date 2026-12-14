@@ -5,7 +5,7 @@
 })(typeof globalThis!=="undefined"?globalThis:this,function(waterTerrain,chapterMaps,encounters,routes,fields,vehicleArt,missionTruth){
   "use strict";
 
-  const VERSION="18.38";
+  const VERSION="18.40";
   const TAU=Math.PI*2;
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,Number(value)||0));
   // World-space projection from light above and to the left.
@@ -76,13 +76,13 @@
     const bends=previous&&previous.id===id?previous.bends:new Map();
     for(const [key,bend] of bends)if(now-bend.at>=GRASS_RECOVERY_MS||now<bend.at)bends.delete(key);
     const inView=view?(x,y)=>x>=view.x-32&&x<=view.x+view.w+32&&y>=view.y-32&&y<=view.y+view.h+32:()=>true;
-    const river=riverCrossing?waterZones.find(zone=>zone.kind==='river'):null;
-    const cssWidth=river?ctx.canvas?.clientWidth:0;
+    const crossingZones=riverCrossing?waterZones.filter(zone=>zone.kind==='river'||zone.kind==='pond'):[];
+    const cssWidth=crossingZones.length?ctx.canvas?.clientWidth:0;
     const compactRiver=cssWidth>0&&cssWidth<=500;
-    const riverActors=river?(previous?.id===id&&previous.riverActors?previous.riverActors:new Map()):null;
+    const riverActors=crossingZones.length?(previous?.id===id&&previous.riverActors?previous.riverActors:new Map()):null;
     const directions=directionalActors?(previous?.id===id&&previous.directions||new Map()):null;
-    const riverTracks=river?(previous?.id===id&&previous.riverTracks||[]):null;
-    terrainFrames.set(ctx,{active:true,id,now,inView,waterZones,river,riverActors,riverTracks,compactRiver,directions,footing:mountainFootingFor(footingLevel),heavy:terrainDetailReduced({heavy}),
+    const riverTracks=crossingZones.length?(previous?.id===id&&previous.riverTracks||[]):null;
+    terrainFrames.set(ctx,{active:true,id,now,inView,waterZones,crossingZones,riverActors,riverTracks,compactRiver,directions,footing:mountainFootingFor(footingLevel),heavy:terrainDetailReduced({heavy}),
       soft:!!globalThis.TigerCombatFeel?.settings().reducedFlashes,bends,
       canopyBends:previous&&previous.id===id?previous.canopyBends:new Map(),
       canopyBranches:previous&&previous.id===id?previous.canopyBranches:new Map(),
@@ -249,18 +249,27 @@
   }
 
   function sampleRiverActor(frame,entity,options,kind){
-    const {x,y}=entity,{river,riverActors,now}=frame;
+    const {x,y}=entity,{crossingZones,riverActors,now}=frame;
     const id=entity.userId??entity.id??(options.mine?'local':null),key=id==null?null:`${kind}:${id}`;
-    const onBridge=waterTerrain.onBridge(river,x,y);
-    const depth=onBridge?0:waterTerrain.depth(river,x,y);
+    const onBridge=crossingZones.some(zone=>waterTerrain.onBridge(zone,x,y));
+    let water=null,depth=0;
+    if(!onBridge)for(const zone of crossingZones){
+      const current=waterTerrain.depth(zone,x,y);
+      if(current>depth){water=zone;depth=current;}
+    }
     const last=key===null?null:riverActors.get(key);
     const travel=last?Math.hypot(x-last.x,y-last.y):0;
     const previous=last&&now>=last.at&&now-last.at<=320&&travel<=88?last:null;
     const wetHistory=last&&now>=last.at&&travel<=88?last:null;
-    let wet=wetAmount(wetHistory,now);
-    if(!depth&&!wet&&!previous?.depth&&!previous?.exit){
-      const bank=waterTerrain.banks(river,x);
-      if(onBridge||x<river.x-river.rx||x>river.x+river.rx||y<bank.top-74||y>bank.bottom+74)return null;
+    const wetBefore=wetAmount(wetHistory,now);
+    if(!depth&&!wetBefore&&!previous?.depth&&!previous?.exit){
+      const nearWater=crossingZones.some(zone=>{
+        if(zone.kind==='pond')return waterTerrain.overlaps(zone,{x,y,w:0,h:0},74);
+        if(x<zone.x-zone.rx||x>zone.x+zone.rx)return false;
+        const {top,bottom}=waterTerrain.banks(zone,x);
+        return y>=top-74&&y<=bottom+74;
+      });
+      if(onBridge||!nearWater)return null;
     }
     const pace=clamp(options.blend??(options.walking ? .66 : 0),0,1);
     const facing=Number(options.face??entity.face??entity.heading??(options.facing===-1?Math.PI:0))||0;
@@ -269,8 +278,14 @@
       previous?.angle??facing;
     let entry=previous?.entry,exit=previous?.exit;
     if(depth&&previous&&!previous.depth){
-      const bank=waterTerrain.banks(river,x);
-      entry={x,y:previous.y<bank.center?bank.top+2:bank.bottom-2,at:now};
+      // Sample between the two rendered positions to anchor the ripple at the real shore.
+      let dry=0,wet=1;
+      for(let i=0;i<6;i++){
+        const mid=(dry+wet)/2;
+        if(waterTerrain.contains(water,previous.x+(x-previous.x)*mid,previous.y+(y-previous.y)*mid))wet=mid;
+        else dry=mid;
+      }
+      entry={x:previous.x+(x-previous.x)*wet,y:previous.y+(y-previous.y)*wet,at:now,water};
       exit=null;
     }
     if(!onBridge&&!depth&&previous?.depth)exit={at:now};
@@ -279,11 +294,11 @@
     const swim=riverEase(.12,.42,depth),wade=riverEase(0,.19,depth);
     const climb=exit&&!depth?1-riverEase(0,320,now-exit.at):0;
     const defaultScale=kind==='tiger'?(entity.boss?1.28:entity.type==='Armored'?1.08:.98):1;
-    let soak=wetHistory?.soak||0,wetAt=wetHistory?.wetAt||0;
+    let wet=wetBefore,soak=wetHistory?.soak||0,wetAt=wetHistory?.wetAt||0;
     if(depth>.035){
       soak=wet=Math.max(wet,.49*wade+.51*swim);wetAt=now;
     }
-    const trail={x,y,depth,swim,wade,climb,kind,pace,angle,at:now,entry,exit,wet,wetAt,soak,
+    const trail={x,y,water,depth,swim,wade,climb,kind,pace,angle,at:now,entry,exit,wet,wetAt,soak,
       footfalls:wetHistory?.footfalls||[],
       phase:Number(options.phase)||0,scale:clamp(options.scale??defaultScale,.2,4)};
     if(key!==null)riverActors.set(key,trail);
@@ -293,7 +308,7 @@
   function stampRiverTrack(ctx,trace,foot,step,x,y,scale){
     if(!trace?.footfalls||trace.depth||trace.wet<.11||trace.pace<.12||!step.contact||step.settle<=0)return;
     const frame=activeTerrain(ctx);
-    if(!frame?.riverTracks||!frame.inView(x,y)||underObjective(frame,x,y,12)||waterTerrain.onBridge(frame.river,x,y))return;
+    if(!frame?.riverTracks||!frame.inView(x,y)||underObjective(frame,x,y,12)||frame.crossingZones.some(zone=>waterTerrain.onBridge(zone,x,y)))return;
     const surface=terrainAt(frame,x,y);
     if(surface==='water'||surface==='shallows'||surface==='puddle')return;
     const prior=trace.footfalls[foot];
@@ -333,7 +348,7 @@
 
   function drawRiverActor(ctx,entity,options,paint,kind){
     const frame=activeTerrain(ctx);
-    if(!frame?.river||options.noGround||options.wetPose||!Number.isFinite(entity.x)||!Number.isFinite(entity.y))return null;
+    if(!frame?.riverActors||options.noGround||options.wetPose||!Number.isFinite(entity.x)||!Number.isFinite(entity.y))return null;
     const trace=sampleRiverActor(frame,entity,options,kind);
     if(!trace?.depth&&!trace?.climb)return trace?.wet>.015?paint(ctx,entity,{...options,wetPose:trace}):null;
     const {x,y,swim,wade,climb,scale}=trace,animal=kind==='tiger';
@@ -361,12 +376,12 @@
   }
 
   function drawRiverRipples(ctx,trace,frame){
-    const {x,y,kind,swim,pace,angle,entry,scale}=trace;
-    const {now,river,heavy,soft,compactRiver}=frame,animal=kind==='tiger';
+    const {x,y,kind,water,swim,pace,angle,entry,scale}=trace;
+    const {now,crossingZones,heavy,soft,compactRiver}=frame,animal=kind==='tiger';
     const calm=soft||underObjective(frame,x,y,32) ? .56 : compactRiver ? .76 : 1;
     if(entry&&frame.inView(entry.x,entry.y)){
       const age=(now-entry.at)/750;
-      ctx.save();clipWaterNear(ctx,river,entry.x,entry.y,42*scale);
+      ctx.save();clipWaterNear(ctx,entry.water,entry.x,entry.y,42*scale);
       ctx.strokeStyle=`rgba(197,235,229,${(1-age)*.64*calm})`;ctx.lineWidth=1.4;
       ctx.beginPath();ctx.ellipse(entry.x,entry.y,(6+30*age)*scale,(2+11*age)*scale,0,0,TAU);ctx.stroke();
       ctx.restore();
@@ -380,7 +395,7 @@
         const dropAge=(age+i*.21)%1,back=(i+1)*6*pace*scale;
         const dx=x-Math.cos(angle)*back+Math.sin(angle)*(i%2?4:-4)*scale;
         const dy=y+(23+dropAge*6)*scale-Math.sin(angle)*back;
-        if(waterTerrain.contains(river,dx,dy)||waterTerrain.onBridge(river,dx,dy))continue;
+        if(crossingZones.some(zone=>waterTerrain.contains(zone,dx,dy)||waterTerrain.onBridge(zone,dx,dy)))continue;
         ellipse(ctx,dx,dy,(1.4+dropAge)*scale,.85*scale,`rgba(168,222,218,${(1-age)*(1-dropAge)*.63*calm})`);
         if(!underObjective(frame,dx,dy,22)){
           const drift=(trace.shake||0)*11*((i%2)*2-1);
@@ -391,7 +406,7 @@
       }
       return;
     }
-    ctx.save();clipWaterNear(ctx,river,x,y,100*scale);
+    ctx.save();clipWaterNear(ctx,water,x,y,100*scale);
     ctx.translate(x,y);ctx.scale(scale,scale);
     if(swim>.04){
       ctx.strokeStyle=`rgba(187,230,222,${(.24+swim*.22)*calm})`;ctx.lineWidth=1.35;
@@ -431,7 +446,7 @@
 
   function drawRiverCrossingGround(ctx){
     const frame=activeTerrain(ctx);
-    if(!frame?.river)return;
+    if(!frame?.riverActors)return;
     drawRiverTracks(ctx,frame);
     for(const [key,trace] of frame.riverActors){
       const age=frame.now-trace.at;
@@ -832,6 +847,10 @@
     line(ctx,"rgba(28,45,49,.38)",1,[[0,-11],[0,10]]);
     line(ctx,"rgba(243,232,204,.5)",1,[[-5,-13],[0,-8],[5,-13]]);
     box(-7,-5,5,6,"rgba(29,45,47,.20)",1);box(-8,10,16,3,pants,1);
+    const exit=options.wetPose?.exit;
+    const dryBank=exit&&blend<.16&&alert<.20&&!options.wetPose.depth&&!activeTerrain(ctx)?.soft;
+    const stepOut=options.riverPose?.climb||0;
+    const brushPhase=options.brushSleeve?(relief-.23)/.66:dryBank?(options.wetPose.at-exit.at-520)/620:0;
     // The raised hand remains attached to the articulated sleeve as it waves.
     for(const side of [-1,1]){
       const wave=side===waveSide?signal:0;
@@ -842,8 +861,8 @@
       const brace=alert*(1-wave)*(1-support)*(1-helping);
       const elbow=side*(caring?17:12+Math.abs(stride)*.12+wave*7)+helping*6+side*reachSide*5;
       const paddle=side*(options.riverPose?.paddle||0);
-      const brush=side>0&&options.brushSleeve&&wet>.1?Math.sin(Math.PI*clamp((relief-.23)/.66,0,1)):0;
-      const restX=(caring?24:side*(12-seated*6+wave*11+relief*1.6))+helping*13+paddle*11+clamp(expression?.wrist,-1,1)*wave*7-brush*20;
+      const brush=side>0&&wet>.1&&!helping&&!support&&!wave?Math.sin(Math.PI*clamp(brushPhase,0,1)):0;
+      const restX=(caring?24:side*(12-seated*6+wave*11+relief*1.6))+helping*13+paddle*11+clamp(expression?.wrist,-1,1)*wave*7-brush*20+side*stepOut*4;
       const restY=(caring?-6+Math.sin(now/350)*2:5+side*stride*.35-victory*35-wave*47-brace*9)+shoulders-helping*15+seated*5-Math.max(0,paddle)*9-brush*13;
       const handX=reachSide?restX+(clamp(options.escort.dx*facing/scale*.46-lean,-31,31)-restX)*reachSide:restX;
       const handY=reachSide?restY+(-10+clamp(options.escort.dy/scale*.5,-21,21)-crouch-restY-uphill*3+downhill*2)*reachSide:restY;
@@ -3373,5 +3392,5 @@
     ctx.restore();
   }
 
-  return Object.freeze({VERSION,beginTerrainReactions,endTerrainReactions,drawCanopyForeground,drawMountainForeground,reserveCanopyLabel,contactStep,drawGroundShadow,drawMountainRock,drawRescueDevice,drawCaptureCageFinish,drawCommanderBanner,drawWildlifeRifle,drawMedDrone,drawSoldierPortrait,drawVehicle,drawVehicleShadow,drawHelicopterPad,helicopterLandingPose,helicopterTakeoffPose,drawCorridorTruck,truckExitLane,drawBoardingTransport,rescueBoatDeparturePose,rescueFerryPose,drawRescueBoatScene,drawCaptureCage,sceneryOpacity,routeBlockers,drawCollisionBoundary,drawObjectiveBeacon,storyFamilyForLevel,drawGroundTexture,drawTerrainPath,drawMapTree,drawMapHouse,drawMapWaterSurface,drawMapWater,drawWaterBridges,drawRainPuddles,drawMapLighting,stormWeather,drawStormRain,drawNightRescueGround,nightRoadsideTruck,drawRoadsideLights,territorySites,drawTerritoryClues,drawStoryMapFoundation,drawSoldier,drawCivilian,drawShelterArrival,noteTigerSteering,sampleTigerTurn,trackTigerTurn,tigerVisualState,drawTiger,drawBattlefieldFinish});
+  return Object.freeze({VERSION,beginTerrainReactions,endTerrainReactions,drawRiverCrossingGround,drawCanopyForeground,drawMountainForeground,reserveCanopyLabel,contactStep,drawGroundShadow,drawMountainRock,drawRescueDevice,drawCaptureCageFinish,drawCommanderBanner,drawWildlifeRifle,drawMedDrone,drawSoldierPortrait,drawVehicle,drawVehicleShadow,drawHelicopterPad,helicopterLandingPose,helicopterTakeoffPose,drawCorridorTruck,truckExitLane,drawBoardingTransport,rescueBoatDeparturePose,rescueFerryPose,drawRescueBoatScene,drawCaptureCage,sceneryOpacity,routeBlockers,drawCollisionBoundary,drawObjectiveBeacon,storyFamilyForLevel,drawGroundTexture,drawTerrainPath,drawMapTree,drawMapHouse,drawMapWaterSurface,drawMapWater,drawWaterBridges,drawRainPuddles,drawMapLighting,stormWeather,drawStormRain,drawNightRescueGround,nightRoadsideTruck,drawRoadsideLights,territorySites,drawTerritoryClues,drawStoryMapFoundation,drawSoldier,drawCivilian,drawShelterArrival,noteTigerSteering,sampleTigerTurn,trackTigerTurn,tigerVisualState,drawTiger,drawBattlefieldFinish});
 });
