@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5351";
+const TS_BUILD = "5352";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -54369,17 +54369,18 @@ function drawSharedStoryHouse(x, y, width, height, roof="#9a5c38",clearZones=[])
   ctx.restore();
 }
 
+const districtHouses = [
+  [68,86,150,94,"#9a5c38"], [930,82,165,100,"#7c4a32"],
+  [82,650,154,102,"#72452f"], [735,700,142,94,"#9a5c38"],
+  [980,855,156,104,"#8b5a3c"], [335,730,138,90,"#7c4a32"]
+];
+
 function drawSharedStoryDistrictScenery(offsetX=0, offsetY=0, heavy=false, view=null,clearZones=[],waterZones=[]){
   // These are the same fixed measurements used by Shared Story co-op. Story's
   // world can be larger than a co-op room, so repeat the district instead of
   // stretching houses and trees into oversized obstacles.
   const nearFooting=(x,y,pad)=>globalThis.TigerStrikeBattlefieldRenderer?.nearFieldFooting?.(ctx,offsetX+x,offsetY+y,pad);
-  const houses = [
-    [68,86,150,94,"#9a5c38"], [930,82,165,100,"#7c4a32"],
-    [82,650,154,102,"#72452f"], [735,700,142,94,"#9a5c38"],
-    [980,855,156,104,"#8b5a3c"], [335,730,138,90,"#7c4a32"]
-  ];
-  for(const [x,y,width,height,roof] of houses){
+  for(const [x,y,width,height,roof] of districtHouses){
     if(view&&(offsetX+x+width+20<view.x||offsetX+x-20>view.x+view.w||offsetY+y+height+30<view.y||offsetY+y-60>view.y+view.h))continue;
     if(waterZones.some(z=>globalThis.TigerWaterTerrain?.overlaps(z,{x:offsetX+x-12,y:offsetY+y-30,w:width+26,h:height+45},12)))continue;
     if(!nearFooting(x+width/2,y+height/2,width*.56))drawSharedStoryHouse(offsetX+x,offsetY+y,width,height,roof,clearZones);
@@ -54391,7 +54392,7 @@ function drawSharedStoryDistrictScenery(offsetX=0, offsetY=0, heavy=false, view=
     if((x>515&&x<700)||(y>440&&y<630)||((x>40&&x<255)&&(y>45&&y<210))||((x>900&&x<1165)&&(y>45&&y<220))||((x>55&&x<265)&&(y>620&&y<790))||((x>700&&x<900)&&(y>670&&y<825))||((x>950&&y>820))) continue;
     if(waterZones.some(z=>globalThis.TigerWaterTerrain?.overlaps(z,{x:offsetX+x-35,y:offsetY+y-45,w:70,h:75},8)))continue;
     if(view&&(offsetX+x<view.x-75||offsetX+x>view.x+view.w+75||offsetY+y<view.y-75||offsetY+y>view.y+view.h+75))continue;
-    if(!nearFooting(x,y,36))drawSharedStoryTree(offsetX+x,offsetY+y,.72+(i%4)*.1,clearZones);
+    if(!nearFooting(x,y,36)&&!globalThis.TigerStrikeBattlefieldRenderer?.nearFieldCanopy?.(ctx,offsetX+x,offsetY+y,27))drawSharedStoryTree(offsetX+x,offsetY+y,.72+(i%4)*.1,clearZones);
   }
 }
 
@@ -54442,11 +54443,16 @@ function drawSharedStoryDistrictFoundation(w, h, heavy=false, view={x:0,y:0,w,h}
   globalThis.TigerStrikeBattlefieldRenderer?.drawWaterBridges?.(ctx,waterZones,{view,heavy});
   const houseRects=[];
   for(let oy=Math.max(0,Math.floor((view.y-160)/1100)*1100);oy<Math.min(h,view.y+view.h+160);oy+=1100)for(let ox=Math.max(0,Math.floor((view.x-180)/1200)*1200);ox<Math.min(w,view.x+view.w+180);ox+=1200){
-    for(const [x,y,ww,hh] of [[68,86,150,94],[930,82,165,100],[82,650,154,102],[735,700,142,94],[980,855,156,104],[335,730,138,90]])houseRects.push({x:ox+x-12,y:oy+y-30,w:ww+26,h:hh+45});
+    for(const [x,y,ww,hh] of districtHouses)houseRects.push({x:ox+x-12,y:oy+y-30,w:ww+26,h:hh+45});
   }
   globalThis.TigerStrikeBattlefieldRenderer?.drawRainPuddles?.(ctx,view,{weather:terrainOptions.weather,now:terrainOptions.now,waterZones,blockedRects:houseRects});
   renderer?.drawFieldFooting?.(ctx,view,{clearZones,heavy});
   renderer?.drawRiverCrossingGround?.(ctx);
+  if(terrainOptions.fieldCanopy){
+    const onRoad=(x,y,pad)=>Math.abs(x%1200-606)<66+pad||Math.abs(y%1100-536)<66+pad;
+    renderer?.drawFieldCanopy?.(ctx,view,{worldW:w,worldH:h,waterZones,clearZones,structures:houseRects,
+      heavy,weather:terrainOptions.weather,night:terrainOptions.night,spacing:terrainOptions.canopySpacing,onRoad});
+  }
   for(let oy=Math.max(0,Math.floor((view.y-160)/1100)*1100);oy<Math.min(h,view.y+view.h+160);oy+=1100)for(let ox=Math.max(0,Math.floor((view.x-180)/1200)*1200);ox<Math.min(w,view.x+view.w+180);ox+=1200)drawSharedStoryDistrictScenery(ox,oy,heavy,view,clearZones,waterZones);
   renderer?.drawMapLighting?.(ctx,view,{worldW:w,worldH:h,weather:terrainOptions.weather});
   if(terrainOptions.night&&renderer?.nightRoadsideTruck){
@@ -54593,12 +54599,13 @@ function drawMapSceneMobileFast(frameNow, worldW, worldH, viewW, viewH, themeKey
   const intensity=soloNightIntensity(mode,level,dynamicDayNightPhase(frameNow,S).key);
   const night=intensity>0?{intensity,focus:S.me,anchor:zone}:null;
   const rotorWash=soloExtractionRotorWash(frameNow);
+  const fieldCanopy=activeSoloBattlefield();
   if(story&&globalThis.TigerChapterMaps){
-    const canopy=!!window.TigerChapterMaps.forMission(level).canopySpacing&&!!S._missionStartAt&&!S.missionEnded&&!baseHqActive()&&
-      (S.storyVariant||STORY_VARIANTS.CAMPAIGN)===STORY_VARIANTS.CAMPAIGN;
-    globalThis.TigerStrikeBattlefieldRenderer.drawStoryMapFoundation(ctx,{level,worldW:w,worldH:h,heavy,view,tigers:S.tigers,clearZones,now:frameNow,weather,night,canopy,rotorWash});
+    const canopy=fieldCanopy&&!!window.TigerChapterMaps.forMission(level).canopySpacing;
+    globalThis.TigerStrikeBattlefieldRenderer.drawStoryMapFoundation(ctx,{level,worldW:w,worldH:h,heavy,view,tigers:S.tigers,clearZones,now:frameNow,weather,night,canopy,fieldCanopy,rotorWash});
   }else{
-    drawSharedStoryDistrictFoundation(w,h,heavy,view,clearZones,{now:frameNow,weather,night,rotorWash,waterZones:__mapWaterZones});
+    const canopySpacing=mode==='Survival'?410:themeKey==='ST_DOWNTOWN'||themeKey==='ST_INDUSTRIAL'?470:365;
+    drawSharedStoryDistrictFoundation(w,h,heavy,view,clearZones,{now:frameNow,weather,night,rotorWash,waterZones:__mapWaterZones,fieldCanopy,canopySpacing});
   }
 
   if(S.mode !== "Survival"){

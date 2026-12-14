@@ -3098,6 +3098,12 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     const storm=stormExtraction?battlefield?.stormWeather?.(performance.now()):null;
     const stormShelters=storm?[[worldW*.17,worldH*.20,1.05],[worldW*.51,worldH*.31,.92],[worldW*.84,worldH*.61,1.12]]:[];
     const endlessSurvival = snap.launchType === "endless-survival";
+    const caves=denAssault?[[worldW*.18,worldH*.17,1.05],[worldW*.58,worldH*.31,1.3],[worldW*.82,worldH*.62,1.12],[worldW*.43,worldH*.70,.92]]:[];
+    const peaks=alphaHunt?[[worldW*.16,worldH*.18,1.12],[worldW*.43,worldH*.31,1.35],[worldW*.72,worldH*.17,1.05],[worldW*.86,worldH*.61,1.28],[worldW*.34,worldH*.70,.96]]:[];
+    const forts=endlessSurvival?[[worldW*.17,worldH*.20,1.1],[worldW*.48,worldH*.33,1.2],[worldW*.78,worldH*.20,1],[worldW*.82,worldH*.66,1.15],[worldW*.35,worldH*.72,.95]]:[];
+    const nightFang=snap.launchType==="live-squad"&&snap.mission?.title==="Operation Night Fang";
+    const intensity=Number(snap.mission?.nightVisibilityIntensity)||0;
+    const fieldCanopy=snap.status==='active';
     const eventRescue=rescueEventActive(snap);
     const storyLevel = snap.expedition?(snap.expedition.id==='mountain-sos'?21:Number(snap.mission?.level||1)):eventRescue?24:snap.launchType === "shared-story" ? Math.max(1,Number(snap.storyMissionLevel||snap.mission?.level||1)) : 0;
     const bloodChapter = storyLevel >= 11 && storyLevel <= 20;
@@ -3183,12 +3189,27 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
 
     if(!sharedStoryFoundation)window.TigerStrikeBattlefieldRenderer?.drawWaterBridges?.(ctx,snap.waterZones,{view});
     if(!sharedStoryFoundation)window.TigerStrikeBattlefieldRenderer?.drawMapLighting?.(ctx,view,{worldW,worldH,weather:stormExtraction?"storm":snap.mission?.weatherFx});
+    const buildings=[];
     if(!sharedStoryFoundation){
+      const count=endlessSurvival?6:denAssault?12:villageSiege?58:convoyRescue?18:alphaHunt?8:stormExtraction?14:34;
+      for(let i=0;i<count;i++){
+        const x=100+((i*421+160)%Math.max(140,Math.floor(worldW-280)));
+        const y=110+((i*263+120)%Math.max(140,Math.floor(riverTop-260)));
+        if(!visible(x,y,290)||nearRoad(x+80,y+52,125)||inWaterZone(x+80,y+52,110)||battlefield?.nearFieldFooting?.(ctx,x+80,y+52,104))continue;
+        buildings.push({x,y,w:142+(i%3)*14,h:88+(i%2)*12,i});
+      }
       const weather=stormExtraction?'storm':String(snap.mission?.weatherFx||'clear');
       battlefield?.drawRainPuddles?.(ctx,view,{weather,waterZones:snap.waterZones,now:Date.now(),storm,
         roadKeepout:storm?(x,y,r)=>nearRoad(x,y,roadW/2+r+6):null});
       battlefield?.drawFieldFooting?.(ctx,view,{clearZones:sceneryClearZones,onRoad:nearRoad});
       battlefield?.drawRiverCrossingGround?.(ctx);
+      if(fieldCanopy){
+        const structures=buildings.map(({x,y,w,h})=>({x:x-12,y:y-42,w:w+24,h:h+48}));
+        for(const [x,y,size] of [...stormShelters,...caves,...peaks,...forts])structures.push({x:x-105*size,y:y-130*size,w:210*size,h:174*size});
+        const canopyIntensity=intensity||(nightFang||alphaHunt ? .68 : stormExtraction ? .7 : 0);
+        battlefield?.drawFieldCanopy?.(ctx,view,{worldW,worldH,waterZones:snap.waterZones,clearZones:sceneryClearZones,structures,weather,
+          night:{intensity:canopyIntensity},spacing:villageSiege||endlessSurvival?430:366,onRoad:(x,y,pad)=>nearRoad(x,y,roadW/2+pad)});
+      }
     }
 
     for(let i=0;i<(sharedStoryFoundation?0:(endlessSurvival?105:(denAssault?150:(villageSiege?185:(convoyRescue?210:(alphaHunt?175:(stormExtraction?125:(tigerKingChapter?315:(tigerTerritoryChapter?290:240)))))))));i++){
@@ -3196,17 +3217,12 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       const y=80+((i*191+97)%Math.max(100,Math.floor(worldH-180)));
       if(!visible(x,y,70)||nearRoad(x,y,88)||y>riverTop-55||inWaterZone(x,y,48)||battlefield?.nearFieldFooting?.(ctx,x,y,36)) continue;
       if(denAssault && i%3===0){ctx.fillStyle=i%2?"#78716c":"#57534e";ctx.beginPath();ctx.ellipse(x,y,18+(i%5)*4,13+(i%4)*3,(i%7)*.22,0,Math.PI*2);ctx.fill();}
-      else drawStoryTree(ctx,x,y,.68+(i%5)*.075);
+      else if(!battlefield?.nearFieldCanopy?.(ctx,x,y,28))drawStoryTree(ctx,x,y,.68+(i%5)*.075);
     }
     const roofColors=["#9a5c38","#7c4a32","#72452f","#a1623c"];
-    for(let i=0;i<(sharedStoryFoundation?0:(endlessSurvival?6:(denAssault?12:(villageSiege?58:(convoyRescue?18:(alphaHunt?8:(stormExtraction?14:(tigerKingChapter?18:(tigerTerritoryChapter?12:34)))))))));i++){
-      const x=100+((i*421+160)%Math.max(140,Math.floor(worldW-280)));
-      const y=110+((i*263+120)%Math.max(140,Math.floor(riverTop-260)));
-      if(!visible(x,y,210)||nearRoad(x+80,y+52,125)||inWaterZone(x+80,y+52,110)||battlefield?.nearFieldFooting?.(ctx,x+80,y+52,104)) continue;
-      drawStoryBuilding(ctx,x,y,142+(i%3)*14,88+(i%2)*12,roofColors[i%roofColors.length],true,(stormExtraction||denAssault)&&i%3===0);
+    for(const {x,y,w,h,i} of buildings){
+      if(visible(x,y,210))drawStoryBuilding(ctx,x,y,w,h,roofColors[i%roofColors.length],true,(stormExtraction||denAssault)&&i%3===0);
     }
-    const nightFang=snap.launchType==="live-squad"&&snap.mission?.title==="Operation Night Fang";
-    const intensity=Number(snap.mission?.nightVisibilityIntensity)||0;
     const litRescue=nightFang||intensity>0||!!storm;
     if(nightFang){
       const y=horizontalRoads[2],road={ax:0,ay:y,bx:worldW,by:y,width:roadW,material:"paved"};
@@ -3218,15 +3234,14 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     const baseY=spawns.length?spawns.reduce((sum,row)=>sum+row.y,0)/spawns.length:worldH*.78;
     if(sharedStoryFoundation){
       const family=window.TigerStrikeBattlefieldRenderer.storyFamilyForLevel(storyLevel);
-      const canopy=snap.launchType==="shared-story"&&!!window.TigerChapterMaps?.forMission(storyLevel).canopySpacing&&snap.status==='active'&&!snap.expedition;
-      const canopyClearZones=canopy?[{x:baseX,y:baseY-72,r:123,top:baseY-117,bottom:baseY-29,objective:true}]:[];
-      window.TigerStrikeBattlefieldRenderer.drawStoryMapFoundation(ctx,{level:storyLevel,family,worldW,worldH,view,waterZones:snap.waterZones,useMissionWater:!!snap.expedition||eventRescue,trails:['mountain','corridor'].includes(snap.expedition?.scene?.kind)?snap.expedition.scene.path:null,trailWidth:snap.expedition?.scene?.kind==='corridor'?94:undefined,mountain:snap.expedition?.scene?.kind==='mountain'?snap.expedition.scene:null,clearZones:sceneryClearZones,now:Date.now(),canopy,canopyClearZones,rotorWash:departureWash||landingFrame?.rotorWash||storyLanding?.rotorWash,weather:stormExtraction?'storm':String(snap.mission?.weatherFx||'clear'),tigers:snap.tigers,routesEnabled:snap.routeVersion===1,fieldsEnabled:snap.fieldVersion===1,night:intensity>0?{intensity,focus:state.local||localSnapshotPlayer(),anchor:(Number(snap.mission.rescueRequired)>0?snap.rescueHouse:null)||snap.extraction}:null});
+      const canopy=fieldCanopy&&snap.launchType==="shared-story"&&!!window.TigerChapterMaps?.forMission(storyLevel).canopySpacing;
+      const canopyClearZones=fieldCanopy?[{x:baseX,y:baseY-72,r:123,top:baseY-117,bottom:baseY-29,objective:true}]:[];
+      window.TigerStrikeBattlefieldRenderer.drawStoryMapFoundation(ctx,{level:storyLevel,family,worldW,worldH,view,waterZones:snap.waterZones,useMissionWater:!!snap.expedition||eventRescue,trails:['mountain','corridor'].includes(snap.expedition?.scene?.kind)?snap.expedition.scene.path:null,trailWidth:snap.expedition?.scene?.kind==='corridor'?94:undefined,mountain:snap.expedition?.scene?.kind==='mountain'?snap.expedition.scene:null,clearZones:sceneryClearZones,now:Date.now(),canopy,fieldCanopy,canopyClearZones,rotorWash:departureWash||landingFrame?.rotorWash||storyLanding?.rotorWash,weather:stormExtraction?'storm':String(snap.mission?.weatherFx||'clear'),tigers:snap.tigers,routesEnabled:snap.routeVersion===1,fieldsEnabled:snap.fieldVersion===1,night:intensity>0?{intensity,focus:state.local||localSnapshotPlayer(),anchor:(Number(snap.mission.rescueRequired)>0?snap.rescueHouse:null)||snap.extraction}:null});
       // Chapter color is owned by the shared foundation in both play modes.
       // Shared foundation textures the ground before roads and buildings.
       // Water was drawn beneath the foundation's roads, bridges and scenery.
     }
     if(denAssault){
-      const caves=[[worldW*.18,worldH*.17,1.05],[worldW*.58,worldH*.31,1.3],[worldW*.82,worldH*.62,1.12],[worldW*.43,worldH*.70,.92]];
       for(const [x,y,size] of caves){if(visible(x,y,150))drawDenCave(ctx,x,y,size);}
       ctx.fillStyle="rgba(245,158,11,.14)";ctx.beginPath();ctx.arc(worldW*.62,worldH*.51,230,0,Math.PI*2);ctx.fill();ctx.strokeStyle="rgba(251,146,60,.42)";ctx.lineWidth=8;ctx.setLineDash([20,16]);ctx.stroke();ctx.setLineDash([]);
     }
@@ -3256,7 +3271,6 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       for(const [x,y] of checkpoints){if(!visible(x,y,100))continue;ctx.strokeStyle="rgba(56,189,248,.65)";ctx.lineWidth=5;ctx.setLineDash([14,10]);ctx.beginPath();ctx.arc(x,y,66,0,Math.PI*2);ctx.stroke();ctx.setLineDash([]);}
     }
     if(alphaHunt){
-      const peaks=[[worldW*.16,worldH*.18,1.12],[worldW*.43,worldH*.31,1.35],[worldW*.72,worldH*.17,1.05],[worldW*.86,worldH*.61,1.28],[worldW*.34,worldH*.70,.96]];
       for(const [x,y,size] of peaks){if(visible(x,y,160))drawHighlandPeak(ctx,x,y,size);}
       const moonPools=[[worldW*.24,worldH*.42,170],[worldW*.63,worldH*.57,240],[worldW*.79,worldH*.32,145]];
       for(const [x,y,r] of moonPools){if(!visible(x,y,r+40))continue;ctx.fillStyle="rgba(147,197,253,.09)";ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill();ctx.strokeStyle="rgba(165,180,252,.32)";ctx.lineWidth=5;ctx.setLineDash([18,14]);ctx.stroke();ctx.setLineDash([]);}
@@ -3281,7 +3295,6 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       battlefield.drawStormRain(ctx,view,storm);
     }
     if(endlessSurvival){
-      const forts=[[worldW*.17,worldH*.20,1.1],[worldW*.48,worldH*.33,1.2],[worldW*.78,worldH*.20,1],[worldW*.82,worldH*.66,1.15],[worldW*.35,worldH*.72,.95]];
       for(const [x,y,size] of forts){if(visible(x,y,170))drawLastStandFort(ctx,x,y,size);}
       const ringX=worldW*.55,ringY=worldH*.51;
       if(visible(ringX,ringY,360)){ctx.fillStyle="rgba(127,29,29,.18)";ctx.beginPath();ctx.arc(ringX,ringY,255,0,Math.PI*2);ctx.fill();ctx.strokeStyle="rgba(251,146,60,.72)";ctx.lineWidth=8;ctx.setLineDash([22,16]);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle="rgba(28,16,26,.92)";roundRect(ctx,ringX-154,ringY-58,308,48,12);ctx.fill();ctx.strokeStyle="#fb923c";ctx.lineWidth=3;ctx.stroke();ctx.fillStyle="#ffedd5";ctx.font="950 17px system-ui";ctx.textAlign="center";ctx.fillText(`SURVIVAL WAVE ${Math.max(1,Number(snap.mission?.survivalWave||1))}`,ringX,ringY-27);}

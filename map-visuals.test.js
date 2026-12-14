@@ -654,6 +654,94 @@ for(const level of [1,24,67,84,94])test(`Mission ${level} Co-op keeps phone-widt
   assert.equal(harness.stats().depth,0);
 });
 
+test('field canopy uses stable dry placements, animated light and lighter Battery Saver foliage',()=>{
+  const view={x:0,y:0,w:1800,h:1100},world={worldW:1800,worldH:1100};
+  const waterZones=[waterTerrain.river(world.worldW,world.worldH,[606])];
+  const structures=[{x:290,y:270,w:360,h:290}];
+  const onRoad=(x,_y,pad)=>Math.abs(x-606)<65+pad;
+  const objective={x:1070,y:950,r:125,objective:true};
+  function paint({now=1400,heavy=false,night,water=waterZones}={}){
+    const {ctx,calls}=canvas(true,360);
+    art.beginTerrainReactions(ctx,{id:'field',now,view,waterZones:water,heavy});
+    art.drawFieldCanopy(ctx,view,{...world,waterZones:water,structures,onRoad,clearZones:[objective],night,heavy,spacing:335});
+    const roots=calls.flatMap(([op,,color],i)=>op==='colorStop'&&color==='#373d2c'?[calls.slice(0,i).findLast(([kind])=>kind==='translate').slice(1)]:[]);
+    assert(roots.length>3);
+    for(const [x,y] of roots){
+      assert(art.nearFieldCanopy(ctx,x,y));
+      assert(!onRoad(x,y,0));
+      assert(!water.some(zone=>waterTerrain.contains(zone,x,y)||waterTerrain.onBridge(zone,x,y)));
+      assert(!structures.some(r=>x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h));
+      assert(Math.hypot(x-objective.x,y-objective.y)>objective.r);
+    }
+    const light=calls.filter(([op,,ink])=>op==='colorStop'&&String(ink).startsWith('rgba(249,222,142,')).length;
+    art.drawCanopyForeground(ctx);
+    art.endTerrainReactions(ctx);
+    assert.equal(calls.filter(([op])=>op==='save').length,calls.filter(([op])=>op==='restore').length);
+    return {roots,calls:calls.filter(([,value])=>typeof value!=='object'),light};
+  }
+  const sun=paint(),move=paint({now:2550}),lite=paint({heavy:true});
+  assert.equal(sun.light>0,true);
+  assert.deepEqual(sun.roots,move.roots);
+  assert.notDeepEqual(sun.calls,move.calls);
+  assert(lite.calls.length<sun.calls.length);
+  assert.deepEqual(lite.calls,paint({heavy:true,now:2550}).calls);
+  assert.equal(paint({night:{intensity:.8}}).light,0);
+  assert(paint({water:[]}).roots.length>=sun.roots.length);
+});
+
+test('Arcade and Survival districts use the shared canopy pass without changing their roads or water',()=>{
+  const view={x:0,y:0,w:1400,h:850},waterZones=[waterTerrain.river(2400,2200,[606,1806])];
+  for(const spacing of [365,410]){
+    const {ctx,calls}=canvas(true,360);
+    art.beginTerrainReactions(ctx,{id:'district',view,waterZones,now:1400});
+    solo(ctx).drawSharedStoryDistrictFoundation(2400,2200,false,view,[],{fieldCanopy:true,canopySpacing:spacing,waterZones});
+    art.drawCanopyForeground(ctx);
+    assert(calls.some(([op,,color])=>op==='colorStop'&&color==='#373d2c'));
+    assert(calls.some(([op,,color])=>op==='colorStop'&&color==='#194832'));
+    art.endTerrainReactions(ctx);
+  }
+});
+
+test('non-Story rooms and non-jungle Story maps paint the canopy below mobile attack warnings',()=>{
+  const {createHarness,crowdedSnapshot}=require('./qa/coop-harness');
+  const {missionDefinition}=require('./api/_lib/squad-session');
+  for(const [launchType,level,expedition] of [
+    ['shared-story',34],['shared-story',49],['shared-story',57],['live-squad'],['tiger-den'],['village-siege'],
+    ['convoy-rescue'],['alpha-hunt'],['storm-extraction'],['endless-survival'],['crisis-settlement-siege'],
+    ['monsoon-solo'],['monsoon-rescue'],['expedition-solo',0,{id:'mountain-sos',stage:2,route:'forest'}],
+    ['expedition-squad',0,{id:'wildlife-corridor',stage:2,route:'forest'}]
+  ]){
+    const spec=missionDefinition({launchType,storyMissionLevel:level,expedition});
+    const snapshot=crowdedSnapshot();
+    const {x,y}=snapshot.players[0];
+    Object.assign(snapshot,{launchType,storyMissionLevel:level||0,world:spec.world,waterZones:spec.waterZones,
+      mission:{...snapshot.mission,...spec,level:level||1},expedition:expedition&&{...expedition,scene:spec.expeditionScene},
+      extraction:spec.extraction,rescueHouse:spec.rescueHouse,checkpoints:spec.checkpoints??[]});
+    snapshot.tigers=[{...snapshot.tigers[0],x:x+50,y:y+70,attackWarnings:[{kind:'pounce',x,y,startedAt:99000,resolveAt:102000}]}];
+    snapshot.civilians=[{...snapshot.civilians[0],x:x+70,y:y-80,following:false}];
+    const harness=createHarness({snapshot}),renderer=harness.ctx.TigerStrikeBattlefieldRenderer,drawn=[];
+    harness.element('squadArena').getBoundingClientRect=()=>({left:0,top:0,width:360,height:650});
+    for(const [name,label] of [['drawFieldCanopy','field'],['drawStoryMapFoundation','story'],['drawCanopyForeground','leaves'],['drawCivilian','civilian'],['drawTiger','tiger'],['drawObjectiveBeacon','beacon']]){
+      const draw=renderer[name];
+      renderer[name]=(...args)=>{
+        if(label==='story')assert.equal(args[1].fieldCanopy,true,launchType);
+        drawn.push(label);
+        return draw(...args);
+      };
+    }
+    harness.ctx.TigerEncounters={...harness.ctx.TigerEncounters,drawWarning(_ctx,_t,a,_at,o){
+      assert.equal(a.kind,'pounce');assert(o.uiScale>1);drawn.push('warning');
+    }};
+    harness.qa.drawArena();
+    assert(drawn.includes('field')||drawn.includes('story'),launchType);
+    assert(drawn.includes('civilian')&&drawn.includes('tiger'),launchType);
+    assert(drawn.indexOf('leaves')>drawn.lastIndexOf('tiger'),launchType);
+    if(snapshot.extraction||snapshot.rescueHouse||snapshot.checkpoints.length)assert(drawn.lastIndexOf('beacon')>drawn.indexOf('leaves'),launchType);
+    assert.equal(drawn.at(-1),'warning',launchType);
+    assert.equal(harness.stats().depth,0);
+  }
+});
+
 test('trunk depth follows actor feet and leaves a clear cutaway for faces, labels and threats',()=>{
   const view={x:510,y:1760,w:740,h:590};
   function drawAt(width,level,placeActors){
