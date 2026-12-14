@@ -71,6 +71,17 @@ test('comfort reduces flinch amplitude; observers never modify simulation or tri
   const c=reactions.create();c.hurt('a',1000);assert(c.pose('soldier','a',1100,{reducedFlashes:true})<c.pose('soldier','a',1100));
   const frozen=Object.freeze(snap(1000,{players:Object.freeze([Object.freeze({...player})]),tigers:Object.freeze([Object.freeze({...boss})])}));const before=JSON.stringify(frozen);c.observe(frozen,1000);assert.equal(JSON.stringify(frozen),before);
 });
+test('compact head-on combat can raise the warning label without moving the impact cue',()=>{
+  const tiger={x:410,y:350},attack={kind:'bite',x:412,y:485,startedAt:900,resolveAt:1700};
+  const regular=canvas(),compact=canvas(),options={uiScale:2.3,view:{x:0,y:0,w:810,h:720}};
+  reactions.drawWarning(regular.ctx,tiger,attack,1200,{},options);
+  reactions.drawWarning(compact.ctx,tiger,attack,1200,{}, {...options,labelAboveTiger:true});
+  const labelY=c=>c.calls.find(([op])=>op==='fillText')[3];
+  assert(labelY(compact)<labelY(regular)-100);
+  assert.deepEqual(compact.calls.filter(([op])=>['arc','moveTo','lineTo'].includes(op)),
+    regular.calls.filter(([op])=>['arc','moveTo','lineTo'].includes(op)));
+});
+
 test('both modes use the shared reactions and retain Part 1 comfort controls without new overlays',()=>{
   const game=fs.readFileSync('game.js','utf8'),coop=fs.readFileSync('squad-coop.js','utf8'),html=fs.readFileSync('index.html','utf8'),module=fs.readFileSync('combat-reactions.js','utf8');
   assert(game.includes('observeSoloCombatReactions();'));assert(coop.includes('reactionPresentation?.observe(snapshot'));

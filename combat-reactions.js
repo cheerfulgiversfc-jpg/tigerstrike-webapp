@@ -108,7 +108,8 @@
     ctx.globalAlpha=1;ctx.strokeStyle='#fecdd3';ctx.beginPath();ctx.arc(attack.x,attack.y,27,-Math.PI/2,-Math.PI/2+Math.PI*2*warning.progress);ctx.stroke();
     ctx.beginPath();ctx.moveTo(attack.x-7,attack.y-7);ctx.lineTo(attack.x+7,attack.y+7);ctx.moveTo(attack.x+7,attack.y-7);ctx.lineTo(attack.x-7,attack.y+7);ctx.stroke();
     const scale=Math.max(1,Math.min(2.5,Number(options.uiScale)||1));
-    const label=cueLabel(attack,Math.min(280*scale,warning.label.length*6.8*scale+16),options.view,-60*scale,23*scale);
+    const anchor=options.labelAboveTiger?{x:tiger.x,y:Math.min(tiger.y,attack.y)}:attack;
+    const label=cueLabel(anchor,Math.min(280*scale,warning.label.length*6.8*scale+16),options.view,-60*scale,23*scale);
     ctx.fillStyle='rgba(12,18,29,.94)';ctx.fillRect(label.x-label.width/2,label.y,label.width,23*scale);
     ctx.fillStyle='#ffe4e6';ctx.font=`900 ${11*scale}px system-ui`;ctx.textAlign='center';ctx.fillText(warning.label,label.x,label.y+16*scale,label.width-8);
     ctx.restore();
@@ -135,7 +136,7 @@
     const kind=String(attack.kind||'pounce').toUpperCase();
     ctx.save();ctx.lineCap='round';ctx.strokeStyle=age<0?'#f5b899':'#f3d4be';ctx.lineWidth=comfort.reducedFlashes?2:3;
     if(age<0){
-      if(showWarning)drawWarning(ctx,{x:attack.tigerX,y:attack.tigerY},attack,now,comfort,{canRoll:true,countdown:comfort.countdown,uiScale:comfort.uiScale,view:comfort.view});
+      if(showWarning)drawWarning(ctx,{x:attack.tigerX,y:attack.tigerY},attack,now,comfort,{canRoll:true,countdown:comfort.countdown,uiScale:comfort.uiScale,view:comfort.view,labelAboveTiger:comfort.labelAboveTiger});
     }else{
       ctx.globalAlpha=Math.max(.15,1-age/480);ctx.translate(attack.x,attack.y-10);
       if(kind==='BITE'){

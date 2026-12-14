@@ -766,6 +766,63 @@ test('one low branch follows a brush and springs back without shifting its attac
   assert(soft[1]>-39&&soft[1]<-29);
 });
 
+test('Mission 1 soldier keeps the weapon pointed at the tiger while backstepping or turning',()=>{
+  const {ctx,calls}=canvas(true,360);
+  const player=Object.freeze({id:'soldier',x:420,y:620,face:-Math.PI/2});
+  function frame(now,face,run='combat'){
+    art.beginTerrainReactions(ctx,{id:run,now,directionalActors:true});
+    calls.length=0;
+    const marker=art.drawSoldier(ctx,{...player,face},{aiming:true,mine:true,moveX:0,moveY:1,blend:.85,phase:.3});
+    assert.equal(marker.y,player.y);
+    art.endTerrainReactions(ctx);
+    const weapon=calls.findIndex(([op,,y])=>op==='translate'&&y===-5);
+    const mirror=calls.find(([op,x,y])=>op==='scale'&&Math.abs(x)===1&&y===1)[1];
+    assert.equal(calls[weapon+1][0],'rotate');
+    const localAim=calls[weapon+1][1];
+    assert(Math.abs(mirror*Math.cos(localAim)-Math.cos(face))<.001);
+    assert(Math.abs(Math.sin(localAim)-Math.sin(face))<.001);
+    return calls.some(([op,x,y,xx,yy])=>op==='createLinearGradient'&&x===-11&&y===-13&&xx===11&&yy===13);
+  }
+  assert(frame(1000,-Math.PI/2),'a north-facing soldier shows their backpack');
+  assert(frame(1016,Math.PI/3),'the shoulders turn while weapon aim immediately follows a new target');
+  assert(!frame(1200,Math.PI/2),'the front-facing carrier no longer shows the rear pack');
+  assert(!frame(1210,Math.PI/2,'restart'));
+});
+
+test('Mission 1 civilian turns to the rescuer, then turns toward the escort route',()=>{
+  const {ctx,calls}=canvas(true,360),civilian={id:'civilian',x:250,y:440,look:'field',injured:true,following:true};
+  function pose(now,face,assist){
+    art.beginTerrainReactions(ctx,{id:'escort',now,directionalActors:true});
+    calls.length=0;
+    const marker=art.drawCivilian(ctx,civilian,{face,phase:.3,blend:assist?0:.7,assist});
+    art.endTerrainReactions(ctx);
+    assert.equal(marker.y,civilian.y);
+    return calls.some(([op,x,y,rx,ry])=>op==='ellipse'&&x===0&&y===-24&&rx===7.8&&ry===8.6);
+  }
+  assert(pose(1000,0,{dx:0,dy:42,reach:.8,rise:.5}));
+  pose(1016,Math.PI/2);
+  assert(!pose(1170,Math.PI/2));
+});
+
+test('Mission 1 tiger shows the face, rear, and real attack wind-up on the same anchor',()=>{
+  const tiger=Object.freeze({id:'tiger',x:440,y:640,hp:100,hpMax:100});
+  for(const [yaw,head] of [[Math.PI/2,-3],[-Math.PI/2,-24]]){
+    const {ctx,calls}=canvas(true,360);
+    art.beginTerrainReactions(ctx,{id:'turn',now:1000,directionalActors:true});
+    const marker=art.drawTiger(ctx,tiger,{heading:yaw,walking:true,blend:.75,phase:.3,now:1000});
+    assert.equal(marker.y,tiger.y);
+    assert(calls.some(([op,x,y])=>op==='translate'&&Math.abs(x)<.001&&y===head));
+    art.endTerrainReactions(ctx);
+  }
+  const {ctx,calls}=canvas(true,360),attack={kind:'bite',x:tiger.x,y:tiger.y+70,startedAt:1000,resolveAt:1800};
+  art.beginTerrainReactions(ctx,{id:'warning',now:1400,directionalActors:true});
+  const warning=art.drawTiger(ctx,tiger,{heading:0,attack,now:1400});
+  assert.equal(warning.state.warning,true);
+  assert.equal(warning.labelY,tiger.y-61);
+  assert(calls.some(([op,x,y])=>op==='translate'&&Math.abs(x)<.001&&y===1),'the real bite aims the body downfield and lowers the muzzle');
+  art.endTerrainReactions(ctx);
+});
+
 test('all Story chapters use depth-based poses, wet colors, and dry bridges with steady actor anchors',()=>{
   for(const map of require('./chapter-maps').chapters){
     const [river]=map.waterZones,x=1745,bank=waterTerrain.banks(river,x);

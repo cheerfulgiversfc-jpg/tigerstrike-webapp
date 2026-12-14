@@ -108,20 +108,24 @@ test('Solo and Co-op opt into wet river crossings throughout Story and river res
     const soloOptions=solo({S:{...S,storyLevel:level},waterZones});
     assert.equal(soloOptions.riverCrossing,true);
     assert.equal(soloOptions.footingLevel,level);
+    assert.equal(soloOptions.directionalActors,level===1);
     const options=squad({snap:{...snap,storyMissionLevel:level,waterZones}});
     assert.equal(options.riverCrossing,true);
     assert.equal(options.waterZones,waterZones);
     assert.equal(options.footingLevel,level);
+    assert.equal(options.directionalActors,level===1);
   }
   for(const input of [{tutorial:true},{hq:true},{S:{...S,mode:'Arcade'}},{S:{...S,storyVariant:'gauntlet'}},{S:{...S,missionEnded:true}}]){
-    const options=solo({...input,S:{...S,...input.S,storyLevel:44}});
+    const options=solo({...input,S:{...S,...input.S,storyLevel:1}});
     assert.equal(options.riverCrossing,false);
+    assert.equal(options.directionalActors,false);
   }
   for(const change of [{launchType:'storm-extraction'},{status:'complete'},{
     launchType:'monsoon-rescue',status:'waiting'
   },{expedition:{id:'river-gate'},status:'complete'}]){
-    const options=squad({snap:{...snap,storyMissionLevel:44,...change}});
+    const options=squad({snap:{...snap,storyMissionLevel:1,...change}});
     assert.equal(options.riverCrossing,false);
+    assert.equal(options.directionalActors,false);
   }
   const riverMissions=[
     ...['monsoon-solo','monsoon-rescue'].map(launchType=>({launchType})),
