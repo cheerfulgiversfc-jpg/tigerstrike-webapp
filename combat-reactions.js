@@ -99,6 +99,41 @@
     }
     return {width,x:point.x,y:point.y+offset};
   }
+  const warningControlRects=new WeakMap();
+  function placeWarningLabel(ctx,label,height,view){
+    const canvas=ctx.canvas,host=canvas?.parentElement;
+    if(!view||!host?.querySelectorAll)return label;
+    const stamp=globalThis.performance?.now?.()??Date.now();
+    let layout=warningControlRects.get(canvas);
+    if(!layout||stamp-layout.at>90){
+      const box=canvas.getBoundingClientRect();
+      const controls=host.querySelectorAll('.compactTouchLayer:not([hidden]) .compactTouchButton, .touchOverlay .touchBtn, .squadControls .squadActionBtn');
+      const rects=Array.from(controls,button=>button.getBoundingClientRect())
+        .filter(r=>r.width&&r.height&&r.right>box.left&&r.left<box.right&&r.bottom>box.top&&r.top<box.bottom);
+      layout={at:stamp,box,rects};
+      warningControlRects.set(canvas,layout);
+    }
+    const {box,rects}=layout;
+    if(!box.width||!box.height||!rects.length)return label;
+    const sx=view.w/box.width,sy=view.h/box.height,pad=5;
+    const blocks=rects.map(r=>({
+      left:view.x+(r.left-box.left-pad)*sx,right:view.x+(r.right-box.left+pad)*sx,
+      top:view.y+(r.top-box.top-pad)*sy,bottom:view.y+(r.bottom-box.top+pad)*sy
+    }));
+    const half=label.width*.5;
+    const blocked=(x,y)=>blocks.some(r=>x+half>r.left&&x-half<r.right&&y+height>r.top&&y<r.bottom);
+    if(!blocked(label.x,label.y))return label;
+    const xs=[label.x,...blocks.flatMap(r=>[r.left-half,r.right+half])];
+    const ys=[label.y,...blocks.flatMap(r=>[r.top-height,r.bottom])];
+    let best=label,score=Infinity;
+    for(const x of xs)for(const y of ys){
+      if(x-half<view.x||x+half>view.x+view.w||y<view.y+5||y+height>view.y+view.h-5||blocked(x,y))continue;
+      const change=Math.abs(x-label.x)*1.2+Math.abs(y-label.y)+(y>label.y?12:0);
+      if(change<score){score=change;best={...label,x,y};}
+    }
+    return best;
+  }
+
   function drawWarning(ctx,tiger,attack,now=Date.now(),comfort={},options={}){
     const warning=warningState(attack,now,options);
     if(!warning||!valid(tiger))return;
@@ -109,7 +144,8 @@
     ctx.beginPath();ctx.moveTo(attack.x-7,attack.y-7);ctx.lineTo(attack.x+7,attack.y+7);ctx.moveTo(attack.x+7,attack.y-7);ctx.lineTo(attack.x-7,attack.y+7);ctx.stroke();
     const scale=Math.max(1,Math.min(2.5,Number(options.uiScale)||1));
     const anchor=options.labelAboveTiger?{x:tiger.x,y:Math.min(tiger.y,attack.y)}:attack;
-    const label=cueLabel(anchor,Math.min(280*scale,warning.label.length*6.8*scale+16),options.view,-60*scale,23*scale);
+    const natural=cueLabel(anchor,Math.min(280*scale,warning.label.length*6.8*scale+16),options.view,-60*scale,23*scale);
+    const label=placeWarningLabel(ctx,natural,23*scale,options.view);
     ctx.fillStyle='rgba(12,18,29,.94)';ctx.fillRect(label.x-label.width/2,label.y,label.width,23*scale);
     ctx.fillStyle='#ffe4e6';ctx.font=`900 ${11*scale}px system-ui`;ctx.textAlign='center';ctx.fillText(warning.label,label.x,label.y+16*scale,label.width-8);
     ctx.restore();

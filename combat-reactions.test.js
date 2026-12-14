@@ -2,7 +2,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const reactions=require('./combat-reactions'),art=require('./shared-battlefield-renderer');
 const player={userId:1,x:200,y:240,hp:100,armor:100},boss={id:'boss',boss:true,x:400,y:240,hp:500};
 const snap=(at=1000,extra={})=>({code:'TEST',startedAt:1,serverNow:at,status:'active',players:[{...player}],tigers:[],civilians:[],securedCivilianIds:[],...extra});
-function canvas(){const calls=[];return {calls,ctx:new Proxy({}, {get:(_,key)=>/create.*Gradient/.test(key)?()=>({addColorStop(){}}):(...args)=>calls.push([key,...args]),set:()=>true})};}
+function canvas(element){const calls=[];return {calls,ctx:new Proxy({}, {get:(_,key)=>key==='canvas'?element:/create.*Gradient/.test(key)?()=>({addColorStop(){}}):(...args)=>calls.push([key,...args]),set:()=>true})};}
 test('damage reactions follow real health or armor loss, not healing, duplicate snapshots or reconnect',()=>{
   const c=reactions.create();c.observe(snap(),1000);assert.equal(c.pose('soldier',1,1050),0);
   c.observe(snap(1100,{players:[{...player,hp:80}]}),1100);const pose=c.pose('soldier',1,1200);assert(pose>0);
@@ -78,6 +78,25 @@ test('compact head-on combat can raise the warning label without moving the impa
   reactions.drawWarning(compact.ctx,tiger,attack,1200,{}, {...options,labelAboveTiger:true});
   const labelY=c=>c.calls.find(([op])=>op==='fillText')[3];
   assert(labelY(compact)<labelY(regular)-100);
+  assert.deepEqual(compact.calls.filter(([op])=>['arc','moveTo','lineTo'].includes(op)),
+    regular.calls.filter(([op])=>['arc','moveTo','lineTo'].includes(op)));
+});
+
+test('phone warning labels avoid the visible compact buttons without moving the impact cue',()=>{
+  const make=(controls)=>{
+    const screen={left:20,top:200,right:380,bottom:660,width:360,height:460};
+    return canvas({getBoundingClientRect:()=>screen,parentElement:{
+      querySelectorAll:()=>controls.map(rect=>({getBoundingClientRect:()=>rect}))
+    }});
+  };
+  const buttons=[{left:212,top:500,right:274,bottom:558,width:62,height:58},{left:284,top:500,right:346,bottom:558,width:62,height:58}];
+  const regular=make([]),compact=make(buttons),view={x:1300,y:2100,w:720,h:920};
+  const tiger={x:1790,y:2840},attack={kind:'claw',x:1792,y:2860,startedAt:900,resolveAt:1700};
+  for(const c of [regular,compact])reactions.drawWarning(c.ctx,tiger,attack,1200,{}, {view,uiScale:2,labelAboveTiger:true});
+  const [,,baseline]=regular.calls.find(([op])=>op==='fillRect');
+  const [,,adjusted]=compact.calls.find(([op])=>op==='fillRect');
+  assert(adjusted<baseline);
+  assert(adjusted+46<=view.y+(buttons[0].top-200-5)*2);
   assert.deepEqual(compact.calls.filter(([op])=>['arc','moveTo','lineTo'].includes(op)),
     regular.calls.filter(([op])=>['arc','moveTo','lineTo'].includes(op)));
 });
