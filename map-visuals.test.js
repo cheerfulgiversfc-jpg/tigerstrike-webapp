@@ -594,6 +594,67 @@ test('Storm Extraction keeps rain behind actors, beacons and phone-scaled warnin
   assert(!order.some(tag=>['rain','headlights','shelter'].includes(tag)));
 });
 
+test('daylight rain uses the shared field pass and Co-op Story uses the matching chapter climate',async()=>{
+  const maps=require('./chapter-maps'),server=require('./api/_lib/squad-session');
+  const {width:w,height:h}=maps.forMission(89).world;
+  const view={x:300,y:200,w:1000,h:720},weatherAnchor={x:830,y:620};
+  const render=(weather,heavy=false)=>{
+    const out=canvas(true,360);
+    art.beginTerrainReactions(out.ctx,{id:'rain',view,now:5200,heavy});
+    art.drawStoryMapFoundation(out.ctx,{level:89,worldW:w,worldH:h,view,weather,weatherAnchor,fieldCanopy:true,now:5200,heavy});
+    art.endTerrainReactions(out.ctx);
+    return out.calls;
+  };
+  const ambient=(calls,color)=>calls.findIndex(([op,ink])=>op==='strokeStyle'&&ink===color);
+  const rain=render('storm'),dry=render('clear');
+  assert(ambient(rain,'rgba(178,218,238,.32)')>=0);
+  assert(ambient(render('rain'),'rgba(178,218,238,.25)')>=0);
+  assert(ambient(dry,'rgba(178,218,238,.32)')<0);
+  assert(rain.some(([op,ink])=>op==='strokeStyle'&&String(ink).startsWith('rgba(205,238,242,')));
+  assert(rain.length>render('storm',true).length);
+  for(const [level,weather] of [[6,'rain'],[44,'rain'],[57,'snow'],[89,'storm'],[96,'storm']]){
+    const host={id:955400+level,first_name:'Weather audit'};
+    const room=await server.createSession(host,{launchType:'shared-story',storyMissionLevel:level});
+    const snapshot=await server.buildSnapshot(room,host.id);
+    assert.equal(snapshot.mission.weatherFx,weather);
+    assert.equal(maps.forMission(level).weather,weather);
+  }
+  const district=canvas(true,360);
+  const waterZones=[waterTerrain.river(2400,2200,[606,1806])];
+  art.beginTerrainReactions(district.ctx,{id:'district',view,now:5200,waterZones});
+  solo(district.ctx).drawSharedStoryDistrictFoundation(2400,2200,false,view,[],{weather:'rain',now:5200,weatherAnchor,waterZones});
+  art.drawShelterGlow(district.ctx,weatherAnchor.x,weatherAnchor.y);
+  assert(ambient(district.calls,'rgba(178,218,238,.25)')>=0);
+  assert(ambient(district.calls,'rgba(255,236,194,.70)')>=0);
+  assert(district.calls.some(([op,,ink])=>op==='colorStop'&&ink==='rgba(255,212,137,.42)'));
+  art.endTerrainReactions(district.ctx);
+});
+
+test('moving rescue truck beams follow its heading, light rain and reflect on wet pavement',()=>{
+  const view={x:0,y:0,w:1000,h:900};
+  function paint({weather='storm',angle=0,x=350,y=460}={}){
+    const {ctx,calls}=canvas(true,360),waterZones=[{kind:'pond',x:566,y:460,rx:70,ry:65}];
+    art.beginTerrainReactions(ctx,{id:'truck-lights',view,waterZones,now:5200});
+    art.drawRainPuddles(ctx,view,{weather,waterZones,now:5200});
+    art.drawTerrainPath(ctx,[[0,y],[1000,y]],112,{color:'#34404e'});
+    art.drawWeatherLighting(ctx,view,{storm:art.fieldWeather(weather,5200),waterZones});
+    calls.length=0;
+    const roadPose={x,y,angle,speed:72,distance:120,marks:[],at:5200,steer:0,brake:0};
+    art.drawBoardingTransport(ctx,{type:'truck',x,y,angle},{now:5200,roadPose,moving:true,scale:1});
+    art.endTerrainReactions(ctx);
+    const origin=calls.findIndex(([op,,ink])=>op==='colorStop'&&ink==='rgba(255,232,176,0.26)');
+    assert.equal(calls.filter(([op])=>op==='save').length,calls.filter(([op])=>op==='restore').length);
+    return {origin,gradient:calls[origin-1],calls};
+  }
+  const right=paint(),left=paint({x:560,angle:Math.PI});
+  assert(right.origin>0&&left.origin>0);
+  assert(right.gradient[3]>right.gradient[1]&&left.gradient[3]<left.gradient[1]);
+  assert(right.calls.slice(0,right.origin).some(([op,rule])=>op==='clip'&&rule==='evenodd'));
+  assert(right.calls.some(([op,ink])=>op==='fillStyle'&&String(ink).startsWith('rgba(224,242,239,')));
+  assert(right.calls.some(([op,ink])=>op==='strokeStyle'&&ink==='rgba(255,236,194,.70)'));
+  assert.equal(paint({weather:'clear'}).origin,-1);
+});
+
 test('Mission 1 canopy drifts in world space, clears actors and reserves objective labels',()=>{
   const view={x:510,y:1760,w:740,h:590},worldW=4800,worldH=2800;
   const color=(draw,c)=>draw.calls.filter(([op,_at,value])=>op==='colorStop'&&value===c).length;

@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5352";
+const TS_BUILD = "5353";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -54406,7 +54406,8 @@ function drawSharedStoryDistrictFoundation(w, h, heavy=false, view={x:0,y:0,w,h}
   ctx.fillStyle = terrain;
   ctx.fillRect(0, 0, w, h);
   const renderer=globalThis.TigerStrikeBattlefieldRenderer;
-  renderer?.drawGroundTexture(ctx,view,{heavy,clearZones,waterZones,rotorWash:terrainOptions.rotorWash});
+  const storm=renderer?.fieldWeather?.(terrainOptions.weather,globalThis.performance?.now()??terrainOptions.now,heavy);
+  renderer?.drawGroundTexture(ctx,view,{heavy,clearZones,waterZones,rotorWash:terrainOptions.rotorWash,storm});
 
   for(let oy=Math.max(0,Math.floor((view.y-160)/1100)*1100); oy<Math.min(h,view.y+view.h+160); oy+=1100){
     for(let ox=Math.max(0,Math.floor((view.x-180)/1200)*1200); ox<Math.min(w,view.x+view.w+180); ox+=1200){
@@ -54445,7 +54446,7 @@ function drawSharedStoryDistrictFoundation(w, h, heavy=false, view={x:0,y:0,w,h}
   for(let oy=Math.max(0,Math.floor((view.y-160)/1100)*1100);oy<Math.min(h,view.y+view.h+160);oy+=1100)for(let ox=Math.max(0,Math.floor((view.x-180)/1200)*1200);ox<Math.min(w,view.x+view.w+180);ox+=1200){
     for(const [x,y,ww,hh] of districtHouses)houseRects.push({x:ox+x-12,y:oy+y-30,w:ww+26,h:hh+45});
   }
-  globalThis.TigerStrikeBattlefieldRenderer?.drawRainPuddles?.(ctx,view,{weather:terrainOptions.weather,now:terrainOptions.now,waterZones,blockedRects:houseRects});
+  globalThis.TigerStrikeBattlefieldRenderer?.drawRainPuddles?.(ctx,view,{weather:terrainOptions.weather,now:terrainOptions.now,waterZones,blockedRects:houseRects,storm});
   renderer?.drawFieldFooting?.(ctx,view,{clearZones,heavy});
   renderer?.drawRiverCrossingGround?.(ctx);
   if(terrainOptions.fieldCanopy){
@@ -54455,13 +54456,13 @@ function drawSharedStoryDistrictFoundation(w, h, heavy=false, view={x:0,y:0,w,h}
   }
   for(let oy=Math.max(0,Math.floor((view.y-160)/1100)*1100);oy<Math.min(h,view.y+view.h+160);oy+=1100)for(let ox=Math.max(0,Math.floor((view.x-180)/1200)*1200);ox<Math.min(w,view.x+view.w+180);ox+=1200)drawSharedStoryDistrictScenery(ox,oy,heavy,view,clearZones,waterZones);
   renderer?.drawMapLighting?.(ctx,view,{worldW:w,worldH:h,weather:terrainOptions.weather});
-  if(terrainOptions.night&&renderer?.nightRoadsideTruck){
-    const {anchor}=terrainOptions.night,roads=[];
+  const anchor=terrainOptions.weatherAnchor||terrainOptions.night?.anchor;
+  const roads=[];
+  if(anchor&&(storm||terrainOptions.night)){
     const row=Math.floor(anchor.y/1100)*1100;
     for(const y of [row-564,row+536,row+1636])if(y>40&&y<h-40)roads.push([[[0,y],[w,y]],108,"paved"]);
-    const truck=renderer.nightRoadsideTruck(roads,{anchor,world:{width:w,height:h},waterZones,clearZones});
-    renderer.drawNightRescueGround(ctx,view,{...terrainOptions.night,truck,heavy,waterZones});
   }
+  renderer?.drawWeatherLighting?.(ctx,view,{night:terrainOptions.night,storm,roads,anchor,world:{width:w,height:h},waterZones,clearZones,heavy});
 }
 
 function drawMissionMapTruthOverlay(opts={}){
@@ -54597,15 +54598,16 @@ function drawMapSceneMobileFast(frameNow, worldW, worldH, viewW, viewH, themeKey
   const level=story?missionProgressForWorld(S):0;
   const weather=lightingAtmosphereMood(frameNow).weatherFx;
   const intensity=soloNightIntensity(mode,level,dynamicDayNightPhase(frameNow,S).key);
-  const night=intensity>0?{intensity,focus:S.me,anchor:zone}:null;
+  const weatherAnchor=(S.rescueSites||[]).find(site=>['house','cabin','building'].includes(site.kind))||zone;
+  const night=intensity>0?{intensity,focus:S.me,anchor:weatherAnchor}:null;
   const rotorWash=soloExtractionRotorWash(frameNow);
   const fieldCanopy=activeSoloBattlefield();
   if(story&&globalThis.TigerChapterMaps){
     const canopy=fieldCanopy&&!!window.TigerChapterMaps.forMission(level).canopySpacing;
-    globalThis.TigerStrikeBattlefieldRenderer.drawStoryMapFoundation(ctx,{level,worldW:w,worldH:h,heavy,view,tigers:S.tigers,clearZones,now:frameNow,weather,night,canopy,fieldCanopy,rotorWash});
+    globalThis.TigerStrikeBattlefieldRenderer.drawStoryMapFoundation(ctx,{level,worldW:w,worldH:h,heavy,view,tigers:S.tigers,clearZones,now:frameNow,weather,night,canopy,fieldCanopy,rotorWash,weatherAnchor});
   }else{
     const canopySpacing=mode==='Survival'?410:themeKey==='ST_DOWNTOWN'||themeKey==='ST_INDUSTRIAL'?470:365;
-    drawSharedStoryDistrictFoundation(w,h,heavy,view,clearZones,{now:frameNow,weather,night,rotorWash,waterZones:__mapWaterZones,fieldCanopy,canopySpacing});
+    drawSharedStoryDistrictFoundation(w,h,heavy,view,clearZones,{now:frameNow,weather,night,rotorWash,waterZones:__mapWaterZones,fieldCanopy,canopySpacing,weatherAnchor});
   }
 
   if(S.mode !== "Survival"){
@@ -56868,6 +56870,7 @@ function drawRescueSite(site){
     building: "rgba(167,139,250,.84)",
   };
   const accent = accentByKind[site.kind] || accentByKind.trail;
+  if(['house','cabin','building'].includes(site.kind))window.TigerStrikeBattlefieldRenderer?.drawShelterGlow?.(ctx,site.x,site.y+12*siteScale,.66*siteScale);
   groundShadow(site.x, site.y + (12 * siteScale), 32 * siteScale, 10 * siteScale, 0.24);
 
   function drawWheel(wx, wy, rr=3.2){

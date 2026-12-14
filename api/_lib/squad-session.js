@@ -3596,7 +3596,9 @@ async function buildSnapshot(session, viewerId){
       livingWorld:livingWorldEffect.enabled ? livingWorldEffect : null,
       postCampaign:!!mission.postCampaign,
       postCampaignTypeId:cleanText(mission.postCampaignTypeId || "", 40),
-      weatherFx:mission.weatherFx||(rescueEvent.isEvent(session.launchType)?"rain":"clear"),
+      weatherFx:mission.weatherFx||(session.launchType==="shared-story"
+        ?chapterMaps.forMission(session.storyMissionLevel).weather
+        :rescueEvent.isEvent(session.launchType)?"rain":"clear"),
       difficultyLabel:cleanText(mission.difficultyLabel || "", 30),
       playerCount:Math.max(1, Number(mission.playerCount || session.memberIds.length || 1)),
     },
