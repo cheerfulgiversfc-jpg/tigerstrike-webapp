@@ -5,7 +5,7 @@
 })(typeof globalThis!=="undefined"?globalThis:this,function(waterTerrain,chapterMaps,encounters,routes,fields,vehicleArt,missionTruth){
   "use strict";
 
-  const VERSION="18.40";
+  const VERSION="18.41";
   const TAU=Math.PI*2;
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,Number(value)||0));
   // World-space projection from light above and to the left.
@@ -2888,7 +2888,7 @@
     const terrain=activeTerrain(ctx);
     if(!terrain||wash.strength<.035)return;
     const radius=wash.radius,spread=radius*.82;
-    const river=terrain.waterZones.find(zone=>zone.kind==='river'&&
+    const river=terrain.waterZones.find(zone=>(zone.kind==='river'||zone.kind==='pond')&&
       waterTerrain.overlaps(zone,{x:wash.x-radius,y:wash.y-spread,w:radius*2,h:spread*2}));
     if(!river)return;
     const compact=terrain.heavy||wash.quiet||(ctx.canvas?.clientWidth>0&&ctx.canvas.clientWidth<=480);
@@ -2902,7 +2902,7 @@
       ctx.lineWidth=compact?2.1:2.7;
       ctx.beginPath();ctx.ellipse(wash.x,wash.y,size,size*.82,0,0,TAU);ctx.stroke();
     }
-    if(!wash.quiet&&skim*wash.strength>.10){
+    if(river.kind==='river'&&!wash.quiet&&skim*wash.strength>.10){
       const bank=waterTerrain.banks(river,wash.x),side=wash.y<bank.center?1:-1;
       const limit=compact?3:7;
       let drawn=0;
@@ -2938,8 +2938,48 @@
   }
   function drawVehicle(ctx,entity={},options={}){
     if(!ctx)return;
+    if(options.roadPose){
+      const frame=activeTerrain(ctx),quiet=options.reducedMotion||frame?.soft;
+      const scale=clamp(options.scale??1,.1,4);
+      if(frame)drawTruckTireTrail(ctx,frame,options.roadPose,scale,quiet);
+      options={...options,roadMotion:roadContactMotion(frame,options.roadPose,scale,quiet)};
+    }
     drawVehicleShadow(ctx,entity,options);
     return vehicleArt.draw(ctx,entity,options);
+  }
+  // Drive the presentation along its existing departure lane. Sampling the
+  // recent distance keeps the tire trail deterministic when a movie is replayed.
+  function roadVehiclePose(start,end,progress,{now=0,duration=3000}={}){
+    const dx=end.x-start.x,dy=end.y-start.y,length=Math.hypot(dx,dy);
+    const seconds=Math.max(.1,duration/1000),t=clamp(progress,0,1);
+    const heading=length>.01?Math.atan2(dy,dx):start.angle||0;
+    const facing=start.angle??heading;
+    const turn=Math.atan2(Math.sin(heading-facing),Math.cos(heading-facing));
+    const sample=fraction=>{
+      const u=clamp(fraction,0,1),along=riverEase(0,1,u);
+      const angle=facing+turn*riverEase(0,.32,u);
+      return {x:start.x+dx*along,y:start.y+dy*along,angle,distance:length*along};
+    };
+    const marks=[];
+    if(t>0&&length>1)for(let lag=560;lag>=0;lag-=112){
+      const prior=t-lag/(seconds*1000);
+      if(prior>0)marks.push({...sample(prior),t:now-lag});
+    }
+    return {...sample(t),at:now,speed:length*6*t*(1-t)/seconds,
+      steer:turn*Math.sin(Math.PI*clamp(t/.32,0,1)),
+      brake:t>.54&&length>1?Math.sin(Math.PI*(t-.54)/.46)*.62:0,marks};
+  }
+  function roadContactMotion(frame,pose,scale,quiet){
+    const pace=clamp(pose.speed/130,0,1),distance=pose.distance||0;
+    const axleLift=along=>{
+      const surface=truckGroundSurface(frame,truckGroundPoint(pose,along,0,scale));
+      const amplitude=surface==='bridge'?.8:surface==='dirt'||surface==='grass'?2.8:.35;
+      return Math.sin((distance+along*scale)/(surface==='bridge'?5:14))*amplitude*pace*(quiet?.3:1);
+    };
+    const front=axleLift(47),rear=axleLift(-47);
+    const turn=clamp(pose.steer,-1.3,1.3),brake=clamp(pose.brake,0,1);
+    return {lift:(front+rear)/2,pitch:(front-rear)/94-brake*(quiet?.014:.042),
+      lean:turn*pace*(quiet?.014:.044),steer:turn*.37,wheelTravel:distance/scale,brake};
   }
   function truckGroundPoint(pose,along,across,scale){
     const dx=Math.cos(pose.angle||0),dy=Math.sin(pose.angle||0);
@@ -2967,6 +3007,10 @@
           ctx.strokeStyle=`rgba(201,235,234,${.52*strength})`;
           ctx.lineWidth=1.2;ctx.beginPath();ctx.ellipse(wheel.x,wheel.y,3+age*12,2+age*4,mark.angle,0,TAU);ctx.stroke();
           ctx.restore();
+        }else if(frame.wet&&surface==='paved'){
+          const end=truckGroundPoint(mark,-57-age*17,side*(25+age*5),scale);
+          if(truckGroundSurface(frame,end)!=='paved'||underObjective(frame,end.x,end.y,12))continue;
+          line(ctx,`rgba(164,208,220,${.30*strength})`,1.35*scale,[[wheel.x,wheel.y],[end.x,end.y-2.5*scale]]);
         }else if(!frame.wet&&(surface==='dirt'||surface==='grass')){
           const dust=truckGroundPoint(mark,-49-age*8,side*(23+age*4),scale);
           if(truckGroundSurface(frame,dust)!==surface)continue;
@@ -2978,23 +3022,13 @@
   function drawCorridorTruck(ctx,pose,options={}){
     const scale=clamp(options.scale??1,.1,4),frame=activeTerrain(ctx);
     const quiet=options.reducedMotion||frame?.soft;
-    const pace=clamp(pose.speed/130,0,1),distance=pose.distance||0;
-    const axleLift=along=>{
-      const surface=truckGroundSurface(frame,truckGroundPoint(pose,along,0,scale));
-      const amplitude=surface==='bridge'?.8:surface==='dirt'||surface==='grass'?2.8:.35;
-      return Math.sin((distance+along*scale)/(surface==='bridge'?5:14))*amplitude*pace*(quiet?.3:1);
-    };
-    const front=axleLift(47),rear=axleLift(-47);
-    const turn=clamp(pose.steer,-1.3,1.3),brake=clamp(pose.brake,0,1);
     ctx.save();
     if(frame)drawTruckTireTrail(ctx,frame,pose,scale,quiet);
     ctx.translate(pose.x,pose.y);ctx.rotate(pose.angle||0);
     drawContactShadow(ctx,0,0,67*scale,27*scale,{height:0,alpha:.95});
     ctx.restore();
-    return drawVehicle(ctx,{type:'truck',x:pose.x,y:pose.y,angle:pose.angle},{...options,scale,shadow:false,groundMotion:{
-      lift:(front+rear)/2,pitch:(front-rear)/94-brake*(quiet?.014:.042),
-      lean:turn*pace*(quiet?.014:.044),steer:turn*.37,wheelTravel:distance/scale,brake
-    }});
+    return drawVehicle(ctx,{type:'truck',x:pose.x,y:pose.y,angle:pose.angle},{...options,scale,shadow:false,
+      groundMotion:roadContactMotion(frame,pose,scale,quiet)});
   }
   function truckExitLane(ctx,point){
     const frame=activeTerrain(ctx);
@@ -3017,6 +3051,15 @@
         best={x,y,dx:dx*direction*travel/length,dy:dy*direction*travel/length,angle:direction*dx<0?Math.PI:0};
         bestDistance=distance;
         break;
+      }
+    }
+    if(!best&&point.world&&dry(point.x,point.y)){
+      // A road pickup may end on a dirt shoulder outside the visible road tile.
+      for(const direction of [1,-1]){
+        const limit=Math.min(360,direction>0?point.world.width-point.x-60:point.x-60);
+        let travel=0;
+        while(travel+20<=limit&&dry(point.x+(travel+20)*direction,point.y))travel+=20;
+        if(travel>=100)return {x:point.x,y:point.y,dx:direction*travel,dy:0,angle:direction<0?Math.PI:0};
       }
     }
     return best;
@@ -3165,6 +3208,15 @@
     const t=clamp(progress,0,1),ramp=.32,u=clamp(t/ramp,0,1);
     const speed=u*u*(3-2*u);
     const distance=(t<ramp?ramp*u**3*(1-u/2):t-ramp/2)/(1-ramp/2);
+    if(river.kind==='pond'){
+      const angle=Number(boat.angle)||0;
+      if(t===0)return {...boat,angle,speed:0,turn:0,travel:0};
+      const dx=Math.cos(angle),dy=Math.sin(angle);
+      let reach=0;
+      while(reach<480&&waterTerrain.depth(river,boat.x+dx*(reach+10),boat.y+dy*(reach+10))>.12)reach+=10;
+      const travel=reach*distance;
+      return {x:boat.x+dx*travel,y:boat.y+dy*travel,angle,speed:speed*Math.min(1,reach/140),turn:0,travel};
+    }
     const east=river.x+river.rx-88-boat.x,west=boat.x-(river.x-river.rx+88);
     const leg=east>=560||east>=west?Math.min(560,east):-Math.min(560,west);
     const endX=Number.isFinite(boat.endX)?boat.endX:boat.x+leg;
@@ -3245,7 +3297,7 @@
     ctx.restore();
   }
   function drawRescueBoatScene(ctx,boat,options={}){
-    const now=Number(options.now??Date.now()),scale=clamp(options.scale??1,.25,2);
+    const now=Number(options.now??Date.now()),scale=clamp(options.scale??1,.25,3.5);
     const people=(options.passengers||[]).slice(0,8);
     const calm=!!options.reducedMotion||!!globalThis.TigerCombatFeel?.settings()?.reducedFlashes;
     const river=options.river,frame=activeTerrain(ctx);
@@ -3256,7 +3308,7 @@
     const stepping=people.reduce((weight,row)=>weight+Math.max(0,1-Math.abs(clamp(row.progress,0,1)-.72)*9),0);
     const load=Math.min(2.2,stepping*1.3);
     const phase=now/445+(Number(boat.travel)||0)/85;
-    const chop=(.68+speed*2.3)*(light?.72:1);
+    const chop=(.68+speed*2.3+(frame?.wet ? .62 : 0))*(light?.72:1);
     const bob=calm?0:river?Math.sin(phase)*chop+Math.sin(phase*.67+2)*chop*.48+load:
       Math.sin(now/520)*(options.moving?1.4:.62)+load;
     const angle=Number(boat.angle)||0,heading=Math.cos(angle)<0?-1:1;
@@ -3392,5 +3444,5 @@
     ctx.restore();
   }
 
-  return Object.freeze({VERSION,beginTerrainReactions,endTerrainReactions,drawRiverCrossingGround,drawCanopyForeground,drawMountainForeground,reserveCanopyLabel,contactStep,drawGroundShadow,drawMountainRock,drawRescueDevice,drawCaptureCageFinish,drawCommanderBanner,drawWildlifeRifle,drawMedDrone,drawSoldierPortrait,drawVehicle,drawVehicleShadow,drawHelicopterPad,helicopterLandingPose,helicopterTakeoffPose,drawCorridorTruck,truckExitLane,drawBoardingTransport,rescueBoatDeparturePose,rescueFerryPose,drawRescueBoatScene,drawCaptureCage,sceneryOpacity,routeBlockers,drawCollisionBoundary,drawObjectiveBeacon,storyFamilyForLevel,drawGroundTexture,drawTerrainPath,drawMapTree,drawMapHouse,drawMapWaterSurface,drawMapWater,drawWaterBridges,drawRainPuddles,drawMapLighting,stormWeather,drawStormRain,drawNightRescueGround,nightRoadsideTruck,drawRoadsideLights,territorySites,drawTerritoryClues,drawStoryMapFoundation,drawSoldier,drawCivilian,drawShelterArrival,noteTigerSteering,sampleTigerTurn,trackTigerTurn,tigerVisualState,drawTiger,drawBattlefieldFinish});
+  return Object.freeze({VERSION,beginTerrainReactions,endTerrainReactions,drawRiverCrossingGround,drawCanopyForeground,drawMountainForeground,reserveCanopyLabel,contactStep,drawGroundShadow,drawMountainRock,drawRescueDevice,drawCaptureCageFinish,drawCommanderBanner,drawWildlifeRifle,drawMedDrone,drawSoldierPortrait,drawVehicle,drawVehicleShadow,drawHelicopterPad,helicopterLandingPose,helicopterTakeoffPose,drawCorridorTruck,roadVehiclePose,truckExitLane,drawBoardingTransport,rescueBoatDeparturePose,rescueFerryPose,drawRescueBoatScene,drawCaptureCage,sceneryOpacity,routeBlockers,drawCollisionBoundary,drawObjectiveBeacon,storyFamilyForLevel,drawGroundTexture,drawTerrainPath,drawMapTree,drawMapHouse,drawMapWaterSurface,drawMapWater,drawWaterBridges,drawRainPuddles,drawMapLighting,stormWeather,drawStormRain,drawNightRescueGround,nightRoadsideTruck,drawRoadsideLights,territorySites,drawTerritoryClues,drawStoryMapFoundation,drawSoldier,drawCivilian,drawShelterArrival,noteTigerSteering,sampleTigerTurn,trackTigerTurn,tigerVisualState,drawTiger,drawBattlefieldFinish});
 });

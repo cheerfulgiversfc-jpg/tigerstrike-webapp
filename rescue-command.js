@@ -64,8 +64,12 @@
       if(careTiger&&i===0){R.drawCivilian(c,{x:700,y:225,look:'doctor',face:0},{now,scale:.55,caring:!reduced});carePulse(c,720,205,now,reduced);}
     }
     R.drawSoldier(c,{x:scene?.kind==='talk-person'?295:555,y:scene?.kind==='talk-person'?300:354,face:scene?.kind==='talk-person'?0:-2,eliteAppearance:data.identity?{expeditionUniform:data.identity}:{}},{now,scale:.8,lowerWeapon:true,showMarker:false});
-    if(replay){const x=progress<.25?-90+progress*2400:progress>.75?510+(progress-.75)*2400:510;
-      R.drawVehicle(c,{type:'truck',x,y:522,angle:0},{now,scale:.8,moving:progress<.25||progress>.75});
+    if(replay){
+      const arrival=progress<=.75,moving=progress<.25||progress>.75;
+      const roadPose=R.roadVehiclePose({x:arrival?-90:510,y:522},{x:arrival?510:1110,y:522},
+        arrival?Math.min(1,progress/.25):(progress-.75)/.25,{now,duration:1600});
+      const {x}=roadPose;
+      R.drawVehicle(c,{type:'truck',...roadPose},{now,scale:.8,moving,roadPose:moving?roadPose:null,reducedMotion:reduced});
       if(animals.length>0&&progress<.5)R.drawCaptureCage(c,x-28,492,.48,{now,tiger:animals[0]});
     }else R.drawVehicle(c,{type:'truck',x:790,y:522,angle:0},{now,scale:.7,moving:false});
     R.drawMapLighting(c,{x:0,y:0,w:1000,h:650});

@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5349";
+const TS_BUILD = "5350";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -51937,13 +51937,37 @@ function markedHelicopterMission(){
 function drawExtractionBeforeActors(ex){
   return ex?.key==="boat"||ex?.key==="helicopter";
 }
+function extractionDepartureProgress(ex,now){
+  return ex.departing?clamp((now-ex.departStartedAt)/Math.max(1,ex.departUntil-ex.departStartedAt),0,1):0;
+}
+function soloExtractionFlight(ex,now){
+  const renderer=window.TigerStrikeBattlefieldRenderer;
+  const quiet=!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches||!!combatComfortSettings().reducedFlashes;
+  const berth={x:Number(ex.vehicleX||ex.x),y:Number(ex.vehicleY||ex.y)};
+  const progress=extractionDepartureProgress(ex,now);
+  const travel=clamp((progress-.185)/.815,0,1);
+  const motion=window.TigerExtractionGeometry.departureMotion('helicopter',travel,0);
+  const scale=1.02*motion.scale;
+  const flight=ex.departing?renderer.helicopterTakeoffPose(berth,{
+    x:berth.x+motion.dx,y:berth.y+motion.dy,spool:clamp(progress/.22,0,1),now,scale,quiet
+  }):renderer.helicopterLandingPose(berth,ex.startedAt>0?now-ex.startedAt:2700,{now,scale,quiet,distance:62,height:136});
+  return {...flight,scale,reducedMotion:quiet};
+}
+function soloExtractionRotorWash(now){
+  const ex=S.extractionSequence;
+  if(ex?.active&&!ex.complete&&ex.key==='helicopter')return soloExtractionFlight(ex,now).rotorWash;
+  const route=S.evacRoute;
+  if(route?.active&&!route.blocked&&!route.departed&&route.vehicle==='helicopter'){
+    return soloExtractionFlight({...route,startedAt:route.cinematicStartedAt},now).rotorWash;
+  }
+  return null;
+}
 function drawExtractionVehicle(ex, now=Date.now()){
-  const departPct = ex.departing
-    ? clamp((now - ex.departStartedAt) / Math.max(1, ex.departUntil - ex.departStartedAt), 0, 1)
-    : 0;
+  const departPct=extractionDepartureProgress(ex,now);
   const transport=boardingTransportType(ex.key);
   const battlefield=window.TigerStrikeBattlefieldRenderer;
   const helicopter=ex.key==="helicopter";
+  const road=transport==="truck"||["suv","bus","safe_hold","street"].includes(ex.key);
   const startX=Number(ex.vehicleX||ex.x),startY=Number(ex.vehicleY||ex.y);
   const angleAtPickup=Number(ex.vehicleAngle||0);
   const lane=transport==="truck"?battlefield.truckExitLane?.(ctx,{x:startX,y:startY,angle:angleAtPickup}):null;
@@ -51975,20 +51999,24 @@ function drawExtractionVehicle(ex, now=Date.now()){
     ensureMapObstacleCache();
     const start={x:Number(ex.vehicleX||ex.x),y:Number(ex.vehicleY||ex.y)};
     boatWater=__mapWaterZones.find(z=>globalThis.TigerWaterTerrain.contains(z,start.x,start.y));
-    if(boatWater?.kind==='river'){
+    if(boatWater&&['river','pond'].includes(boatWater.kind)){
       riverBoat=battlefield.rescueBoatDeparturePose(start,boatWater,departPct);
       ({x,y,angle}=riverBoat);
     }
   }
-  const quiet=!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches||!!combatComfortSettings().reducedFlashes;
-  const scale=(helicopter ? 1.02 : riverBoat ? .94 : .62)*vehicleScale;
-  const berth={x:startX,y:launchY};
-  const flight=helicopter?(ex.departing?
-    battlefield.helicopterTakeoffPose(berth,{x,y,spool:clamp(departPct/.22,0,1),now,scale,quiet}):
-    battlefield.helicopterLandingPose(berth,ex.startedAt>0?now-ex.startedAt:2700,{now,scale,quiet,distance:62,height:136})):null;
+  let roadPose;
+  if(road&&ex.departing){
+    const delta=lane||window.TigerExtractionGeometry.departureMotion(ex.key,1,angle);
+    roadPose=battlefield.roadVehiclePose({x:lane?.x??startX,y:launchY,angle},
+      {x:(lane?.x??startX)+delta.dx,y:launchY+delta.dy},travel,{now,
+        duration:Math.max(1,ex.departUntil-ex.departStartedAt)*(transport ? .815 : 1)});
+    ({x,y,angle}=roadPose);
+  }
+  const flight=helicopter?soloExtractionFlight(ex,now):null;
+  const scale=flight?.scale??(riverBoat?.94:.62)*vehicleScale;
   const approaching=!!flight?.approaching;
   if(flight)({x,y}=flight.vehicle);
-  if(!riverBoat&&!flight){
+  if(!riverBoat&&!flight&&!roadPose){
     drawEvacCinematicWash(x, y, ex.key, angle, departPct, now);
     drawPremiumEvacDepartureBurst(x, y, ex.key, angle, departPct, now);
   }
@@ -51999,7 +52027,7 @@ function drawExtractionVehicle(ex, now=Date.now()){
     const appearance=window.TigerEliteArmory?.appearance()||{};
     const crew=ex.playerBoarded?[{person:{...S.me,eliteAppearance:appearance}}]:[];
     const options={now,scale,livery:appearance.extraction,passengers,
-      reducedMotion:helicopter?quiet:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches};
+      reducedMotion:flight?.reducedMotion??window.matchMedia?.('(prefers-reduced-motion: reduce)').matches};
     if(boatScene){
       const dock=globalThis.TigerWaterTerrain.dryPoint([boatWater],startX,launchY,9);
       const drawn=battlefield.drawRescueBoatScene(ctx,riverBoat||{x,y,angle},{...options,dock,river:riverBoat?boatWater:null,deckhand:true,boardingPaused:ex.boardingPaused,
@@ -52010,7 +52038,7 @@ function drawExtractionVehicle(ex, now=Date.now()){
       const waiting=passengers.length>0||ex.holdProgressMs>0;
       const open=approaching?0:ex.departing?1-clamp((departPct-.10)/.085,0,1):waiting?1:0;
       battlefield.drawBoardingTransport(ctx,{type:transport,x,y,angle},{...options,open,groundY:launchY,approaching,
-        moving:travel>0,landingGear:flight?.landingGear,rotorWash:flight?.rotorWash,riverWash:helicopter});
+        moving:travel>0,roadPose,landingGear:flight?.landingGear,rotorWash:flight?.rotorWash,riverWash:helicopter});
     }
     ctx.save();
     ctx.fillStyle="rgba(5,12,20,.88)";roundedRectFill(x-72,y-54,144,22,9);
@@ -52021,11 +52049,17 @@ function drawExtractionVehicle(ex, now=Date.now()){
     return;
   }
   ctx.save();
-  window.TigerStrikeBattlefieldRenderer.drawVehicleShadow(ctx,{type:ex.key,x,y},{scale:.62*vehicleScale,groundY:launchY,shadowAlpha:1-departPct*.35});
-  ctx.translate(x, y);
-  ctx.scale(vehicleScale, vehicleScale);
-  ctx.globalAlpha = 0.98 - (departPct * 0.34);
-  window.TigerStrikeBattlefieldRenderer.drawVehicle(ctx,{type:ex.key,x:0,y:0,angle},{now,scale:.62,shadow:false,moving:ex.departing,livery:window.TigerEliteArmory?.appearance().extraction});
+  if(roadPose){
+    battlefield.drawVehicle(ctx,{type:ex.key,x,y,angle},{now,scale,roadPose,moving:true,livery:window.TigerEliteArmory?.appearance().extraction});
+    ctx.translate(x,y);
+    ctx.scale(vehicleScale,vehicleScale);
+  }else{
+    battlefield.drawVehicleShadow(ctx,{type:ex.key,x,y},{scale:.62*vehicleScale,groundY:launchY,shadowAlpha:1-departPct*.35});
+    ctx.translate(x,y);
+    ctx.scale(vehicleScale,vehicleScale);
+    ctx.globalAlpha=.98-departPct*.34;
+    battlefield.drawVehicle(ctx,{type:ex.key,x:0,y:0,angle},{now,scale:.62,shadow:false,moving:ex.departing,livery:window.TigerEliteArmory?.appearance().extraction});
+  }
   if(ex.departing){
     const departedPassengers = Math.min(8, Math.max(0, Math.floor(Number(ex.boardedCount || 0))));
     for(let i=0;i<departedPassengers;i++){
@@ -54366,7 +54400,7 @@ function drawSharedStoryDistrictFoundation(w, h, heavy=false, view={x:0,y:0,w,h}
   ctx.fillStyle = terrain;
   ctx.fillRect(0, 0, w, h);
   const renderer=globalThis.TigerStrikeBattlefieldRenderer;
-  renderer?.drawGroundTexture(ctx,view,{heavy,clearZones,waterZones});
+  renderer?.drawGroundTexture(ctx,view,{heavy,clearZones,waterZones,rotorWash:terrainOptions.rotorWash});
 
   for(let oy=Math.max(0,Math.floor((view.y-160)/1100)*1100); oy<Math.min(h,view.y+view.h+160); oy+=1100){
     for(let ox=Math.max(0,Math.floor((view.x-180)/1200)*1200); ox<Math.min(w,view.x+view.w+180); ox+=1200){
@@ -54552,12 +54586,13 @@ function drawMapSceneMobileFast(frameNow, worldW, worldH, viewW, viewH, themeKey
   const weather=lightingAtmosphereMood(frameNow).weatherFx;
   const intensity=soloNightIntensity(mode,level,dynamicDayNightPhase(frameNow,S).key);
   const night=intensity>0?{intensity,focus:S.me,anchor:zone}:null;
+  const rotorWash=soloExtractionRotorWash(frameNow);
   if(story&&globalThis.TigerChapterMaps){
     const canopy=!!window.TigerChapterMaps.forMission(level).canopySpacing&&!!S._missionStartAt&&!S.missionEnded&&!baseHqActive()&&
       (S.storyVariant||STORY_VARIANTS.CAMPAIGN)===STORY_VARIANTS.CAMPAIGN;
-    globalThis.TigerStrikeBattlefieldRenderer.drawStoryMapFoundation(ctx,{level,worldW:w,worldH:h,heavy,view,tigers:S.tigers,clearZones,now:frameNow,weather,night,canopy});
+    globalThis.TigerStrikeBattlefieldRenderer.drawStoryMapFoundation(ctx,{level,worldW:w,worldH:h,heavy,view,tigers:S.tigers,clearZones,now:frameNow,weather,night,canopy,rotorWash});
   }else{
-    drawSharedStoryDistrictFoundation(w,h,heavy,view,clearZones,{now:frameNow,weather,night,waterZones:__mapWaterZones});
+    drawSharedStoryDistrictFoundation(w,h,heavy,view,clearZones,{now:frameNow,weather,night,rotorWash,waterZones:__mapWaterZones});
   }
 
   if(S.mode !== "Survival"){

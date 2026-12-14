@@ -285,6 +285,10 @@
       path(c,[[-85,-6],[-12,-12],[53,-10],[84,0],[53,11],[-70,9]],'#b6c8c1');path(c,[[-7,-7],[-39,-53],[-16,-48],[22,-7]],'#738e8e');path(c,[[-7,7],[-39,49],[-17,45],[22,7]],'#718b8d');path(c,[[-71,-4],[-91,-30],[-72,-28],[-51,-4]],base);glass(c,47,-7,20,8);for(let i=0;i<7;i++)glass(c,-33+i*10,-7,5,4);livery(c,kind,premium);line(c,[[-35,-31],[-35,-60]],'#d2ddd1',2);line(c,[[-35,29],[-35,58]],'#d2ddd1',2);
     }else{
       const bus=kind==='bus',suv=kind==='suv',semi=kind==='transport',long=bus||semi,left=semi?-127:bus?-82:suv?-49:-68,right=semi?125:bus?82:suv?50:68;
+      const axle=options.roadMotion;
+      const wheels=[];
+      const wheel=(x,y,r)=>{if(axle)wheels.push({x,y,r});else tire(c,x,y,phase,r);};
+      if(axle){c.save();c.translate(0,-axle.lift);c.rotate(axle.pitch+axle.lean*.5);}
       line(c,[[left,20],[right,20]],'#1b3037',6);
       if(semi){
         // Open conservation carrier: live cages remain visible on the deck.
@@ -293,14 +297,14 @@
         for(let i=0;i<6;i++)line(c,[[-126+i*36,-41],[-126+i*36,0]],'#567c73',1.4);
         rivets(c,-120,13,17,10);box(c,-112,2,100,11,'#1f5952',1);c.fillStyle='#e4edda';c.font='bold 7px system-ui';c.textAlign='center';c.fillText('WILDLIFE RECOVERY',-63,10);
         metal(c,66,-27,62,47,base,'#a5bda4');box(c,69,-39,23,18,base,4);glass(c,98,-23,22,19);crew(c,98,-23,22,19);glass(c,73,-23,18,14);line(c,[[96,-23],[96,14]],'#9cb7ac',1);box(c,104,1,9,2,'#c0d0c0',1);box(c,72,16,24,5,'#758f91',1);
-        for(const x of[-105,-83,42,63]){tire(c,x-2,24,phase,9);tire(c,x+3,24,phase,9);}tire(c,115,24,phase,10);
+        for(const x of[-105,-83,42,63]){wheel(x-2,24,9);wheel(x+3,24,9);}wheel(115,24,10);
       }else if(bus){
-        metal(c,-82,-34,164,56,options.color||'#b9973e','#e0d49c');box(c,-77,-26,151,21,'#233f4e',3);for(let i=0;i<9;i++)glass(c,-73+i*16,-24,12,17);box(c,50,-1,17,22,'#43665e',2);line(c,[[58,0],[58,19]],'#b5c6b9',1);tire(c,-53,25,phase,11);tire(c,54,25,phase,11);
+        metal(c,-82,-34,164,56,options.color||'#b9973e','#e0d49c');box(c,-77,-26,151,21,'#233f4e',3);for(let i=0;i<9;i++)glass(c,-73+i*16,-24,12,17);box(c,50,-1,17,22,'#43665e',2);line(c,[[58,0],[58,19]],'#b5c6b9',1);wheel(-53,25,11);wheel(54,25,11);
       }else if(suv){
-        path(c,[[-50,-7],[-33,-29],[17,-30],[36,-13],[49,-7],[51,20],[-49,20]],base);glass(c,-29,-25,23,16);glass(c,0,-25,20,16);crew(c,0,-25,20,16);box(c,-48,-2,95,17,base,4);line(c,[[-5,-27],[-5,16]],'#90aaa0',1);box(c,0,0,8,2,'#cad8cc',1);box(c,-29,-34,48,3,'#364d52',1);tire(c,-30,22,phase,11);tire(c,31,22,phase,11);
+        path(c,[[-50,-7],[-33,-29],[17,-30],[36,-13],[49,-7],[51,20],[-49,20]],base);glass(c,-29,-25,23,16);glass(c,0,-25,20,16);crew(c,0,-25,20,16);box(c,-48,-2,95,17,base,4);line(c,[[-5,-27],[-5,16]],'#90aaa0',1);box(c,0,0,8,2,'#cad8cc',1);box(c,-29,-34,48,3,'#364d52',1);wheel(-30,22,11);wheel(31,22,11);
       }else{
         metal(c,-68,-25,82,45,base,'#94b39f');box(c,-64,-30,74,7,'#314e4e',2);for(let i=0;i<7;i++)line(c,[[-60+i*10,-20],[-60+i*10,16]],'#557b6a',1);
-        path(c,[[17,-29],[48,-29],[66,-10],[69,20],[17,20]],base);glass(c,24,-25,20,17);glass(c,48,-22,12,14);crew(c,48,-22,12,14);box(c,48,0,8,2,'#d1d9c7',1);line(c,[[21,-5],[21,15]],'#a0baaa',1);tire(c,-45,23,phase,11);tire(c,43,23,phase,11);
+        path(c,[[17,-29],[48,-29],[66,-10],[69,20],[17,20]],base);glass(c,24,-25,20,17);glass(c,48,-22,12,14);crew(c,48,-22,12,14);box(c,48,0,8,2,'#d1d9c7',1);line(c,[[21,-5],[21,15]],'#a0baaa',1);wheel(-45,23,11);wheel(43,23,11);
       }
       line(c,[[left+8,17],[right-16,17]],'rgba(220,219,183,.4)',.7);for(const dx of [left+18,left+39,right-18]){box(c,dx,15,7,2,'#c8b58c',.5);line(c,[[dx,4],[dx+3,6]],'rgba(24,40,42,.4)',.7);}
       const grilleX=right-6;box(c,grilleX,4,6,13,'#273e45',1);for(let i=0;i<4;i++)line(c,[[grilleX+1,6+i*3],[grilleX+5,6+i*3]],'#b5c8c4',.7);box(c,right-2,-2,4,5,'#eae4bb',1);box(c,left,8,3,5,'#b77863',1);line(c,[[right-6,21],[right+3,21]],'#a4b8b5',3);line(c,[[right-25,-24],[right-19,-35],[right-11,-35]],'#405c65',1.5);livery(c,semi?'truck':kind,premium);
@@ -311,9 +315,19 @@
         }
       }
       if(kind==='truck'&&options.boarding)paintAccess(c,'truck',options.boarding,base,premium);
+      if(axle){
+        c.restore();
+        const rotation=axle.wheelTravel/10;
+        for(const {x,y,r} of wheels){
+          c.save();c.translate(x,y);
+          if(x>0)c.scale(1-Math.abs(axle.steer)*.32,1);
+          tire(c,0,0,rotation,r);
+          c.restore();
+        }
+      }
     }
     if(options.damaged){line(c,[[-13,-15],[2,-1],[-8,6],[9,18]],'#543b35',2);line(c,[[12,-17],[18,-9],[12,-3]],'#d0b7a4',1);}
     c.restore();return {kind,x:Number(entity.x)||0,y:Number(entity.y)||0};
   }
-  return Object.freeze({VERSION:8,kindOf,boardingLayout,truckRamp,draw});
+  return Object.freeze({VERSION:9,kindOf,boardingLayout,truckRamp,draw});
 });

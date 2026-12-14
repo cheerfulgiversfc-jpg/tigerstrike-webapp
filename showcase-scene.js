@@ -5,7 +5,7 @@
     const view={x:boat?600:1800,y:boat?2000:1100,w:1200,h:720};
     const clear=(options.clear||[]).map(p=>({x:view.x+p.x*2,y:view.y+p.y*2,r:(p.r||50)*2,objective:true}));
     c.save();c.scale(w/view.w,h/view.h);c.translate(-view.x,-view.y);
-    R.drawStoryMapFoundation(c,{level:1,worldW:4800,worldH:2800,view,now:options.now,routesEnabled:false,fieldsEnabled:false,clearZones:clear,weather:'clear'});
+    R.drawStoryMapFoundation(c,{level:1,worldW:4800,worldH:2800,view,now:options.now,routesEnabled:false,fieldsEnabled:false,clearZones:clear,weather:'clear',rotorWash:options.rotorWash&&{...options.rotorWash,x:view.x+options.rotorWash.x*2,y:view.y+options.rotorWash.y*2,radius:options.rotorWash.radius*2}});
     if(!boat){R.drawMapHouse(c,1890,1182,138,92,{roof:'#8f5437',roofRise:49});R.drawMapTree(c,2110,1180,1.7);R.drawMapTree(c,2880,1140,1.55);R.drawMapTree(c,2960,1670,1.5);}
     R.drawMapLighting(c,view);c.restore();return view;
   }
@@ -18,38 +18,43 @@
     const elapsed=(now-Number(options.openedAt||0))/1000;
     if(current==='extraction'){
       const names=['helicopter','boat','truck'],type=options.vehicle||names[Math.floor(elapsed/6)%3],p=((elapsed%6)+6)%6/6;
-      const view=backdrop(c,{width:w,height:h,type,now});let x=-95+p*790,y=185,angle=0;
+      const frame=rescue?.transportDepartureFrame(p,0,2),quiet=!!options.reducedMotion;
+      const pad={x:300,y:198,r:65},flight=type==='helicopter'&&frame?(p<.55?
+        R.helicopterLandingPose(pad,p*18000,{now,scale:1.54,quiet,distance:36,height:90}):
+        R.helicopterTakeoffPose(pad,{x:300+frame.travel*415,y:198-frame.travel*160,spool:(p-.55)/.19,now,scale:1.54,quiet})):null;
+      const view=backdrop(c,{width:w,height:h,type,now,rotorWash:flight?.rotorWash});
+      let x=-95+p*790,y=185,angle=0;
       const boarding=rescue?.transportDepartureFrame;
       if(type==='boat'&&rescue){
-        const zone=maps.forMission(1).waterZones[0],travel=Math.max(0,(p-.7)/.3),start=295;
-        x=start+travel*410;
-        const wx=view.x+x*2,bank=water.banks(zone,wx);
-        const shoreY=bank.top+bank.half*(.65+travel*.24);
-        y=(shoreY-view.y)/2;
-        angle=Math.atan2(water.banks(zone,wx+8).top-water.banks(zone,wx-8).top,16);
-        const dockX=start-84;
-        const dock={x:dockX,y:(water.banks(zone,view.x+dockX*2).top-view.y)/2-7};
+        const zone=maps.forMission(1).waterZones[0],start=295,boardingScale=2;
+        const startX=view.x+start*boardingScale,bank=water.banks(zone,startX);
+        const travel=Math.max(0,(p-.7)/.3);
+        const pose=R.rescueBoatDeparturePose({x:startX,y:bank.top+bank.half*.65,endX:startX+680},zone,travel);
+        const dockX=view.x+(start-84)*boardingScale,dock={x:dockX,y:water.banks(zone,dockX).top-14};
         const passengers=[{look:'field',injured:true,secured:true},{look:'medic',secured:true}].map((person,slot)=>({
           person,slot,progress:rescue.boardingProgress((p-.08)*6000,3720,slot,2)
         }));
-        R.drawRescueBoatScene(c,{x,y,angle},{now,scale:1.65,livery:'extraction',dock,passengers,deckhand:true,
-          moving:travel>0,wakeStrength:Math.min(1,travel*5),reducedMotion:options.reducedMotion});
+        c.save();c.scale(.5,.5);c.translate(-view.x,-view.y);
+        R.drawRescueBoatScene(c,pose,{now,scale:3.3,livery:'extraction',dock,river:zone,passengers,deckhand:true,
+          moving:travel>0,reducedMotion:options.reducedMotion});
+        c.restore();
+        x=(pose.x-view.x)/2;y=(pose.y-view.y)/2;
         c.restore();return {type,x,y};
       }
       if(type!=='boat'&&boarding&&R.drawBoardingTransport){
-        const frame=boarding(p,0,2),helicopter=type==='helicopter';
-        const size=helicopter?1.54:1.30;
-        x=300+frame.travel*415;
-        const ground=helicopter?198:(routeAt(view.x+x*2).y-view.y)/2-30*size;
-        y=ground-(helicopter?frame.travel*160:0);
-        const pad={x:300,y:ground,r:65},quiet=!!options.reducedMotion;
-        const flight=helicopter?(p<.55?
-          R.helicopterLandingPose(pad,p*18000,{now,scale:size,quiet,distance:36,height:90}):
-          R.helicopterTakeoffPose(pad,{x,y,spool:(p-.55)/.19,now,scale:size,quiet})):null;
+        const helicopter=type==='helicopter',size=helicopter?1.54:1.30;
+        const roadPoint=x=>{
+          const road=routeAt(view.x+x*2);
+          return {x,y:(road.y-view.y)/2-30*size,angle:road.angle};
+        };
+        const roadPose=helicopter?null:R.roadVehiclePose(roadPoint(300),roadPoint(715),
+          Math.max(0,(p-.65)/.35),{now,duration:2100});
+        const ground=helicopter?pad.y:roadPose.y;
+        ({x,y}=flight?.vehicle||roadPose);
         if(flight){R.drawHelicopterPad(c,pad);({x,y}=flight.vehicle);}
         const passengers=[{look:'field',injured:true,secured:true},{look:'medic',secured:true}]
           .map((person,index)=>({person,progress:boarding(p,index,2).boarding}));
-        R.drawBoardingTransport(c,{type,x,y,angle},{...flight,now,scale:size,groundY:ground,open:frame.open,
+        R.drawBoardingTransport(c,{type,x,y,angle:roadPose?.angle??angle},{...flight,roadPose:frame.travel>0?roadPose:null,now,scale:size,groundY:ground,open:frame.open,
           moving:frame.travel>0,livery:'extraction',passengers,reducedMotion:quiet});
         c.restore();return {type,x,y};
       }
@@ -151,8 +156,13 @@
     for(let i=0;i<9;i++)R.drawMapTree(c,30+i*113,80+(i%2)*16,.92);R.drawMapHouse(c,710,54,100,70,{roofRise:36});
     c.fillStyle='#243c43';c.fillRect(0,172,960,128);c.fillStyle='#44555c';c.fillRect(0,180,960,120);c.strokeStyle='#c6cdb6';c.lineWidth=2;c.beginPath();c.moveTo(0,185);c.lineTo(960,185);c.stroke();
     c.strokeStyle='#d2bc72';c.lineWidth=4;c.setLineDash([32,26]);c.beginPath();c.moveTo(0,263);c.lineTo(960,263);c.stroke();c.setLineDash([]);
-    const arrive=Math.min(1,p/.24),depart=Math.max(0,(p-.68)/.32),tx=p<.68?-330+arrive*510:180+depart*900;
-    R.drawVehicle(c,{type:'transport',x:tx+190,y:194},{now,scale:1.5,moving:p<.24||p>.68,color:'#416c58'});
+    const moving=p<.24||p>.68;
+    const start=p<.68?{x:-140,y:194}:{x:370,y:194};
+    const end=p<.68?{x:370,y:194}:{x:1270,y:194};
+    const roadPose=R.roadVehiclePose(start,end,p<.68?Math.min(1,p/.24):(p-.68)/.32,
+      {now,duration:p<.68?1680:2240});
+    const tx=roadPose.x-190;
+    R.drawVehicle(c,{type:'transport',...roadPose},{now,scale:1.5,moving,roadPose:moving?roadPose:null,color:'#416c58'});
     for(let i=0;i<count;i++){const loaded=Math.max(0,Math.min(1,(p-(.24+i*(.4/count)))/.12)),gx=600+i*48,cx=gx+(tx+28+i*43-gx)*loaded,cy=208+(185-208)*loaded;R.drawCaptureCage(c,cx+16,cy,.44,{now,livery:options.cages?.[i]?.livery});}
     R.drawMapLighting(c,{x:0,y:0,w:960,h:300});c.fillStyle='rgba(8,25,32,.9)';c.beginPath();c.roundRect(12,10,470,49,8);c.fill();c.fillStyle='#e6f0dc';c.font='bold 15px system-ui';c.textAlign='left';c.fillText(p<.24?'Wildlife recovery truck arriving':p<.68?'Loading secured live tiger cages':'Cages secured • wildlife transport departing',24,30);c.fillStyle='#b9dbc0';c.font='12px system-ui';c.fillText(`${Number(options.count)||0} live tigers • no blood scent`,24,48);c.restore();
   }

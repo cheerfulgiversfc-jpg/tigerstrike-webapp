@@ -37,7 +37,7 @@ test("all three field modes share the premium world scale and phone collision la
 });
 
 test("V11.4 is cache-busted for Telegram clients", () => {
-  assert(game.includes('const TS_BUILD = "5349"'));
+  assert(game.includes('const TS_BUILD = "5350"'));
   assert(html.includes("V13.0"));
-  assert(html.includes("game.js?v=5349-wet-crossings-all-modes"));
+  assert(html.includes("game.js?v=5350-vehicle-motion-all-modes"));
 });

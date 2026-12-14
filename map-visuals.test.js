@@ -1344,6 +1344,62 @@ test('wildlife truck keeps its two cage mounts aligned to the deck and dust on d
   assert(!wet.calls.some(row=>row[0]==='fillStyle'&&String(row[1]).startsWith('rgba(204,176,126,')));
 });
 
+test('road extraction accelerates, settles on its lane and sprays only on wet ground',()=>{
+  const start={x:160,y:278,angle:0},end={x:820,y:326},now=2400;
+  const pose=t=>art.roadVehiclePose(start,end,t,{now,duration:3000});
+  assert.equal(pose(0).x,start.x);
+  assert.equal(pose(0).speed,0);
+  assert.equal(pose(1).x,end.x);
+  assert.equal(pose(1).speed,0);
+  assert(pose(.2).x<start.x+(end.x-start.x)*.2);
+  assert(pose(.17).steer>0);
+  assert(pose(.65).brake>0);
+  const motion=pose(.6);
+  assert(motion.marks.every(mark=>mark.distance<=motion.distance));
+  const spray=(width,weather)=>{
+    const {ctx,calls}=canvas(true,width),view={x:0,y:0,w:1060,h:640};
+    art.beginTerrainReactions(ctx,{id:'extract',view,now});
+    art.drawTerrainPath(ctx,[[0,270],[1060,351]],140,{surface:'paved'});
+    art.drawRainPuddles(ctx,view,{weather,roadKeepout:()=>true});
+    calls.length=0;
+    art.drawBoardingTransport(ctx,{type:'truck',...motion},{now,roadPose:motion,open:1,moving:true,livery:'extraction'});
+    assert.equal(calls.filter(row=>row[0]==='save').length,calls.filter(row=>row[0]==='restore').length);
+    art.endTerrainReactions(ctx);
+    return calls.filter(([op,value])=>op==='strokeStyle'&&String(value).startsWith('rgba(164,208,220,')).length;
+  };
+  assert.equal(spray(960,'clear'),0);
+  assert(spray(960,'storm')>spray(360,'storm')&&spray(360,'storm')>0);
+});
+
+test('Storm Extraction uses the marked rescue helicopter and Convoy Rescue plays a road departure',()=>{
+  const {createHarness,crowdedSnapshot}=require('./qa/coop-harness');
+  const {missionDefinition}=require('./api/_lib/squad-session');
+  for(const launchType of ['storm-extraction','convoy-rescue']){
+    const model=missionDefinition({launchType}),snapshot=crowdedSnapshot();
+    const ex=model.extraction,world=model.world;
+    Object.assign(snapshot,{launchType,storyMissionLevel:0,extraction:ex,world,waterZones:[waterTerrain.river(world.width,world.height)],status:'active'});
+    snapshot.mission={...snapshot.mission,extractionType:model.extractionType};
+    snapshot.players.forEach(p=>Object.assign(p,{x:ex.x,y:ex.y}));
+    const h=createHarness({snapshot}),artwork=h.ctx.TigerStrikeBattlefieldRenderer,calls=[];
+    const draw=artwork.drawBoardingTransport;
+    artwork.drawBoardingTransport=(ctx,vehicle,options)=>{calls.push({vehicle,options});return draw(ctx,vehicle,options);};
+    h.qa.drawArena();
+    if(launchType==='storm-extraction'){
+      assert(calls.some(({vehicle,options})=>vehicle.type==='helicopter'&&vehicle.y<ex.y&&options.approaching));
+      h.setClock(h.clock()+2700);
+      h.qa.drawArena();
+      const landed=calls.at(-1);
+      assert.equal(landed.vehicle.y,ex.y);
+      assert(landed.options.landingGear>0&&landed.options.rotorWash.strength>0);
+    }
+    snapshot.status='complete';
+    h.qa.drawExpeditionDeparture(.83);
+    const {vehicle,options}=calls.at(-1);
+    if(launchType==='storm-extraction')assert(vehicle.y<ex.y&&options.rotorWash);
+    else assert(vehicle.type==='truck'&&options.roadPose.speed>0&&options.open===0);
+  }
+});
+
 test('River Gate boat accelerates within the channel and keeps its wake on the water plane',()=>{
   const river=waterTerrain.river(4800,2800,[2400,4100]),start=3510;
   const boat=Object.freeze({x:start,y:waterTerrain.banks(river,start).center,endX:4520});
