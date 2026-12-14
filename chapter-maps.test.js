@@ -89,15 +89,18 @@ test('jungle canopy placement is stable per chapter and stays off riverbeds and 
   }
 });
 
-test('Solo and Co-op opt into wet river crossings throughout Story and river rescues',()=>{
+test('Solo and Co-op enable directional characters throughout Story and wet crossings on river rescues',()=>{
   // Execute the options from each client without running its game loop.
   const config=source=>{
     const match=source.match(/(const activeCampaign=[^;]+;)\s*battlefield\?\.beginTerrainReactions\?\.\(ctx,(\{[^;]+riverCrossing:[^;]+\})\);/);
     assert(match,'client passes river crossing options to the shared painter');
+    const active=source.match(/^([ ]*)function active(?:Solo|Shared)StoryBattlefield\([^)]*\)\{[\s\S]*?\n\1\}/m);
+    assert(active,'client identifies an active Story battlefield');
     return vm.runInNewContext(`input=>{const {S,snap,waterZones:__mapWaterZones,tutorial,hq}=input,chapterLevel=Number(snap?.storyMissionLevel);
       const performance={now:()=>1000},window={__TUTORIAL_MODE__:tutorial},STORY_VARIANTS={CAMPAIGN:'campaign'};
       const baseHqActive=()=>hq,frameIsSlow=()=>false,view={},camX=0,camY=0,viewW=360,viewH=580;
       const rescueEventActive=()=>['monsoon-solo','monsoon-rescue'].includes(snap?.launchType);
+      ${active[0]}
       ${match[1]}return (${match[2]});}`);
   };
   const solo=config(game),squad=config(coop);
@@ -108,12 +111,12 @@ test('Solo and Co-op opt into wet river crossings throughout Story and river res
     const soloOptions=solo({S:{...S,storyLevel:level},waterZones});
     assert.equal(soloOptions.riverCrossing,true);
     assert.equal(soloOptions.footingLevel,level);
-    assert.equal(soloOptions.directionalActors,level===1);
+    assert.equal(soloOptions.directionalActors,true);
     const options=squad({snap:{...snap,storyMissionLevel:level,waterZones}});
     assert.equal(options.riverCrossing,true);
     assert.equal(options.waterZones,waterZones);
     assert.equal(options.footingLevel,level);
-    assert.equal(options.directionalActors,level===1);
+    assert.equal(options.directionalActors,true);
   }
   for(const input of [{tutorial:true},{hq:true},{S:{...S,mode:'Arcade'}},{S:{...S,storyVariant:'gauntlet'}},{S:{...S,missionEnded:true}}]){
     const options=solo({...input,S:{...S,...input.S,storyLevel:1}});
@@ -135,5 +138,6 @@ test('Solo and Co-op opt into wet river crossings throughout Story and river res
     const options=squad({snap:{...snap,storyMissionLevel:0,...mission}});
     assert.equal(options.riverCrossing,true);
     assert.equal(options.footingLevel,0);
+    assert.equal(options.directionalActors,false);
   }
 });

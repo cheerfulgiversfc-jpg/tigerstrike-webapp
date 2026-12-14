@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5346";
+const TS_BUILD = "5347";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -49831,14 +49831,24 @@ function renderPlayerExperience(){
   const rescueCounts=window.TigerEscortTeamwork?.counts(S.civilians||[],0,now);
   document.getElementById('soloRadioEscort').textContent=rescueCounts?`Following rescue team: ${followers} • Entering safety: ${rescueCounts.entering} • Safely rescued: ${rescueCounts.safe}`:`Following rescue team: ${followers} • Safely rescued: ${safe}`;
 }
+function activeSoloStoryBattlefield(){
+  return S.mode==="Story"&&!window.__TUTORIAL_MODE__&&!baseHqActive()&&!S.missionEnded&&!!S._missionStartAt&&
+    (S.storyVariant||STORY_VARIANTS.CAMPAIGN)===STORY_VARIANTS.CAMPAIGN;
+}
 function drawObjectiveHighlight(now=Date.now()){
   for(const tiger of (S.tigers||[])){
     if(!tiger?.alive||dist(tiger.x,tiger.y,S.me.x,S.me.y)>500)continue;
     const until=Number(tiger._fieldPounceResolveAt||0);
     if(until>now){
       const target=fieldPounceTarget(tiger);
-      if(target&&tiger._fieldPounceTargetKind!=='player')window.TigerEncounters?.drawWarning(ctx,tiger,{x:target.x,y:target.y,startedAt:tiger.attackTelegraphStart,resolveAt:until},now,{uiScale:cv.width/Math.max(1,cv.getBoundingClientRect().width),view:{...cameraOffsetSnapshot(S),w:cv.width,h:cv.height}});
-      if(target&&tiger._fieldPounceTargetKind==='player')window.TigerCombatReactions?.drawWarning(ctx,tiger,{kind:'pounce',x:target.x,y:target.y,startedAt:tiger.attackTelegraphStart,resolveAt:until},now,combatComfortSettings(),{canRoll:true,countdown:true,uiScale:cv.width/Math.max(1,cv.getBoundingClientRect().width),view:{...cameraOffsetSnapshot(S),w:cv.width,h:cv.height}});
+      if(target){
+        const cssWidth=cv.getBoundingClientRect().width;
+        const options={uiScale:cv.width/Math.max(1,cssWidth),view:{...cameraOffsetSnapshot(S),w:cv.width,h:cv.height},
+          labelAboveTiger:activeSoloStoryBattlefield()&&cssWidth<=500};
+        const warning={kind:'pounce',x:target.x,y:target.y,startedAt:tiger.attackTelegraphStart,resolveAt:until};
+        if(tiger._fieldPounceTargetKind==='player')window.TigerCombatReactions?.drawWarning(ctx,tiger,warning,now,combatComfortSettings(),{...options,canRoll:true,countdown:true});
+        else window.TigerEncounters?.drawWarning(ctx,tiger,warning,now,options);
+      }
     }
     if(now<Number(tiger.rubberSlowUntil||0)){
       ctx.save();ctx.fillStyle='#bae6fd';ctx.font='900 11px system-ui';ctx.textAlign='center';ctx.fillText('RUBBER • SLOWED',tiger.x,tiger.y-75);ctx.restore();
@@ -59605,13 +59615,15 @@ function drawCivilian(c,escortPose,reduced=false){
       accent:c.following ? "rgba(110,231,183,.98)" : "rgba(186,230,253,.82)", roleGlow:c.evac ? "rgba(74,222,128,.98)" : "rgba(125,211,252,.78)", scale:0.92
     });
   }
-  const assist=c.escortOwner==='player'?window.TigerCivilianRescue?.assistPose?.(c,S.me,nowMs):null;
+  const playerEscort=c.escortOwner==='player';
+  const assist=playerEscort?window.TigerCivilianRescue?.assistPose?.(c,S.me,nowMs):null;
+  const glance=playerEscort&&c.following&&moveBlend<.10&&activeSoloStoryBattlefield()&&Math.hypot(S.me.x-bx,S.me.y-by)>5;
   const expression=window.TigerCivilianRescue?.reactionPose?.(c,S.tigers,[S.me],nowMs,{reduced});
   const drawn=drawRealisticCivilianModel(c, bx, by, {
     blend:moveBlend,
     topSpeed:c.following ? 2.1 : 1.4,
     face:assist?.reach>.08?Math.atan2(-assist.dy,-assist.dx):
-      S.mode==='Story'&&Number(S.storyLevel)===1&&c.escortOwner==='player'&&c.following&&moveBlend<.10&&Math.hypot(S.me.x-bx,S.me.y-by)>5?Math.atan2(S.me.y-by,S.me.x-bx):face,
+      glance?Math.atan2(S.me.y-by,S.me.x-bx):face,
     assist,escort:escortPose,expression,now:nowMs,
     phase:(c.id || 0) * 0.31,
     scale:1
@@ -61888,11 +61900,13 @@ function drawSharedMissionTiger(t,x,y,scale,colors,behavior={},now=Date.now()){
     x,y,facing,heading:t.heading,enabled:speed>.15&&!focused&&!swimming&&!behavior.pounce&&!behavior.roaring&&
       !t._battleAttack&&now>=Number(t._lastBattleAttack?.resolveAt||0)+420&&now>=Number(t._fieldPounceResolveAt||0)
   },frameAt);
+  const fieldTarget=now<Number(t._fieldPounceResolveAt||0)?fieldPounceTarget(t):null;
+  const opponent=fieldTarget||(focused?S.me:null);
   return globalThis.TigerStrikeBattlefieldRenderer.drawTiger(ctx,{...t,x,y,boss:isBossTiger(t)},{
     facing,scale,palette:colors,now,blend:gait?.blend,moveX:gait?.moveX,moveY:gait?.moveY,walking:gait?gait.blend>.04:speed>.15,swimming,turn,
     running:speed>2.1,gait:t.gaitState,phase:gait?.phase??(Number(t.step)||0)*2.18,
     pouncing:!!behavior.pounce,crouching:!!behavior.crouch,roaring:!!behavior.roaring,
-    attack:t._battleAttack||t._lastBattleAttack,aimHeading:focused?Math.atan2(S.me.y-y,S.me.x-x):null,
+    attack:t._battleAttack||t._lastBattleAttack,aimHeading:opponent?Math.atan2(opponent.y-y,opponent.x-x):null,
     reaction:typeof soloCombatReactions==='function'?soloCombatReactions()?.pose('tiger',String(t.id),now,combatComfortSettings())||0:0
   });
 }
@@ -63131,8 +63145,7 @@ function drawEntities(){
   drawSafe("drawFieldObjectiveBeacons",drawFieldObjectiveBeacons);
   drawSafe('drawSharedWeaponImpacts',()=>soloCombatPresentation()?.draw(ctx,Date.now(),combatComfortSettings()));
   drawSafe('drawWildlifeTranqEffects',()=>{if(S.mode!=='Survival'&&window.TigerEliteArmory?.appearance().weapon==='wildlife_tranq'){wildlifeTranqPresentation()?.draw(ctx,Date.now(),combatComfortSettings());const target=S.inBattle?activeTiger():null;if(target?.alive)window.TigerWildlifeTranq.drawFeedback(ctx,target,fieldCaptureStatus(target));}});
-  const compactDirectionalFight=S.mode==='Story'&&Number(S.storyLevel)===1&&!window.__TUTORIAL_MODE__&&
-    (S.storyVariant||STORY_VARIANTS.CAMPAIGN)===STORY_VARIANTS.CAMPAIGN&&cv.getBoundingClientRect().width<=500;
+  const compactDirectionalFight=activeSoloStoryBattlefield()&&cv.getBoundingClientRect().width<=500;
   drawSafe('drawCombatTarget',()=>{
     const target=S.inBattle?activeTiger():tigerById(S.lockedTigerId);
     if(target?.alive&&!S.paused&&!baseHqActive())window.TigerCombatInterface?.drawAim(ctx,S.me,target,{range:equippedWeaponRange(),mode:selectedAmmoModeForWeapon(getWeapon(preferredAttackWeaponId())||equippedWeapon())});
@@ -65130,12 +65143,11 @@ function draw(){
         if(shake.active){
           ctx.translate(shake.x, shake.y);
         }
-        const activeCampaign=S.mode==="Story"&&!window.__TUTORIAL_MODE__&&!baseHqActive()&&!S.missionEnded&&!!S._missionStartAt&&
-          (S.storyVariant||STORY_VARIANTS.CAMPAIGN)===STORY_VARIANTS.CAMPAIGN;
+        const activeCampaign=activeSoloStoryBattlefield();
         battlefield?.beginTerrainReactions?.(ctx,{id:S._missionRunId||S,now:performance.now(),
           view:{x:camX,y:camY,w:viewW,h:viewH},waterZones:__mapWaterZones,heavy:frameIsSlow(),
           riverCrossing:activeCampaign,footingLevel:activeCampaign?Number(S.storyLevel):0,
-          directionalActors:activeCampaign&&Number(S.storyLevel)===1});
+          directionalActors:activeCampaign});
         let mapDrawOk = safeTick("drawSceneMap", drawMapScene);
         if(!mapDrawOk){
           mapDrawOk = safeTick("drawSceneMapFallback", ()=>{

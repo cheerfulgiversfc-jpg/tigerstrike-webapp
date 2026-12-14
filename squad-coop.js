@@ -2511,6 +2511,9 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     ctx.fillStyle="rgba(69,10,10,.90)";roundRect(ctx,-66,-58,132,34,10);ctx.fill();ctx.strokeStyle="#fb7185";ctx.lineWidth=2;ctx.stroke();ctx.fillStyle="#ffe4e6";ctx.font="950 12px system-ui";ctx.textAlign="center";ctx.fillText(label,0,-36);ctx.restore();
   }
 
+  function activeSharedStoryBattlefield(snap){
+    return snap?.launchType==="shared-story"&&snap.status==="active"&&!snap.expedition;
+  }
   function drawStoryCivilian(ctx,civ,rescued,arrivalHint,escort,uiScale=1,reduced=false,landingLabels=null){
     const renderNow=Number(state.snapshot?.serverNow||Date.now())+Math.min(1000,Math.max(0,performance.now()-Number(state.snapshotReceivedAt||performance.now())));
     const arrival=arrivalHint===undefined?window.TigerCivilianRescue?.arrivalFrame(civ.rescueArrival,renderNow):arrivalHint;
@@ -2547,7 +2550,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       const leader=owner?.userId===viewerId()?state.local||owner:owner;
       const assist=leader&&window.TigerCivilianRescue?.assistPose?.(civ,leader,renderNow);
       const face=assist?.reach>.08?Math.atan2(-assist.dy,-assist.dx):
-        Number(state.snapshot?.storyMissionLevel)===1&&!walking&&leader&&distance(civ,leader)>5?
+        !walking&&leader&&activeSharedStoryBattlefield(state.snapshot)&&distance(civ,leader)>5?
         Math.atan2(leader.y-civ.y,leader.x-civ.x):prior.face;
       const expression=arrival?{relief:Math.max(0,Math.min(1,((arrival.progress||0)-.72)/.28))}:
         window.TigerCivilianRescue?.reactionPose?.(original,state.snapshot?.tigers,state.snapshot?.players,renderNow,{reduced});
@@ -3770,10 +3773,10 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     const view={x:state.camera.x,y:state.camera.y,w,h};ctx.clearRect(0,0,w,h);ctx.save();const impactShake=combatPresentation?.shake(Date.now())||{x:0,y:0};ctx.translate(-view.x+impactShake.x,-view.y+impactShake.y);
     const battlefield=window.TigerStrikeBattlefieldRenderer;
     const chapterLevel=Number(snap.storyMissionLevel);
-    const activeCampaign=snap.launchType==="shared-story"&&snap.status==="active"&&!snap.expedition;
+    const activeCampaign=activeSharedStoryBattlefield(snap);
     battlefield?.beginTerrainReactions?.(ctx,{id:`${snap.code}:${snap.startedAt}`,now:performance.now(),view,waterZones:snap.waterZones,
       riverCrossing:activeCampaign||snap.status==='active'&&(!!snap.expedition||rescueEventActive(snap)),
-      footingLevel:activeCampaign?chapterLevel:0,directionalActors:activeCampaign&&chapterLevel===1});
+      footingLevel:activeCampaign?chapterLevel:0,directionalActors:activeCampaign});
     drawExpandedDistrict(ctx,snap,view);
     const mountainSnow=activeCampaign&&chapterLevel>=52&&chapterLevel<=60&&Number(snap.mission?.snowstormIntensity)>0;
     if(mountainSnow)drawSnowstormOverlay(ctx,snap,view,now,canvas.getBoundingClientRect().width<=500||window.TigerSmoothPlay?.policy()?.battery);
@@ -3857,7 +3860,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     const clearerWarning=stormExtraction||snap.launchType==="live-squad"||Number(snap.mission?.nightVisibilityIntensity)>0;
     const arenaCssWidth=canvas.getBoundingClientRect().width;
     const warningScale=Math.max(1,canvas.width/Math.max(1,arenaCssWidth)*1.12);
-    const compactDirectionalFight=activeCampaign&&chapterLevel===1&&arenaCssWidth<=500;
+    const compactDirectionalFight=activeCampaign&&arenaCssWidth<=500;
     if(snap.status==='active'&&!snap.paused&&!state.local?.downed&&combatTarget){
       const status=window.TigerPlayerExperience?.captureStatus(combatTarget,{survival:!!snap.mission?.survival,threshold:.30,tranqReady:Number(state.profile?.ammo?.tranq||0)>0});
       if(localSnapshotPlayer()?.eliteAppearance?.weapon==='wildlife_tranq'&&!snap.mission?.survival)window.TigerWildlifeTranq?.drawFeedback(ctx,combatTarget,status);

@@ -766,7 +766,7 @@ test('one low branch follows a brush and springs back without shifting its attac
   assert(soft[1]>-39&&soft[1]<-29);
 });
 
-test('Mission 1 soldier keeps the weapon pointed at the tiger while backstepping or turning',()=>{
+test('Directional Story soldier keeps the weapon pointed at the tiger while backstepping or turning',()=>{
   const {ctx,calls}=canvas(true,360);
   const player=Object.freeze({id:'soldier',x:420,y:620,face:-Math.PI/2});
   function frame(now,face,run='combat'){
@@ -789,7 +789,7 @@ test('Mission 1 soldier keeps the weapon pointed at the tiger while backstepping
   assert(!frame(1210,Math.PI/2,'restart'));
 });
 
-test('Mission 1 civilian turns to the rescuer, then turns toward the escort route',()=>{
+test('Directional Story civilian turns to the rescuer, then turns toward the escort route',()=>{
   const {ctx,calls}=canvas(true,360),civilian={id:'civilian',x:250,y:440,look:'field',injured:true,following:true};
   function pose(now,face,assist){
     art.beginTerrainReactions(ctx,{id:'escort',now,directionalActors:true});
@@ -804,14 +804,15 @@ test('Mission 1 civilian turns to the rescuer, then turns toward the escort rout
   assert(!pose(1170,Math.PI/2));
 });
 
-test('Mission 1 tiger shows the face, rear, and real attack wind-up on the same anchor',()=>{
-  const tiger=Object.freeze({id:'tiger',x:440,y:640,hp:100,hpMax:100});
+test('Directional Story tiger shows the face, rear, and real attack wind-up on the same anchor',()=>{
+  const tiger=Object.freeze({id:'tiger',type:'Armored',x:440,y:640,hp:100,hpMax:100});
   for(const [yaw,head] of [[Math.PI/2,-3],[-Math.PI/2,-24]]){
     const {ctx,calls}=canvas(true,360);
     art.beginTerrainReactions(ctx,{id:'turn',now:1000,directionalActors:true});
     const marker=art.drawTiger(ctx,tiger,{heading:yaw,walking:true,blend:.75,phase:.3,now:1000});
     assert.equal(marker.y,tiger.y);
     assert(calls.some(([op,x,y])=>op==='translate'&&Math.abs(x)<.001&&y===head));
+    assert(calls.some(([op,value])=>op==='fillStyle'&&value==='#425360'),'armor is visible from both ends');
     art.endTerrainReactions(ctx);
   }
   const {ctx,calls}=canvas(true,360),attack={kind:'bite',x:tiger.x,y:tiger.y+70,startedAt:1000,resolveAt:1800};
@@ -831,7 +832,7 @@ test('all Story chapters use depth-based poses, wet colors, and dry bridges with
       let now=1000;
       const wet=()=>calls.some(([op,offset,color])=>op==='colorStop'&&String(color).startsWith('rgb('));
       function pose(y,id='crossing'){
-        art.beginTerrainReactions(ctx,{id,now,waterZones:map.waterZones,riverCrossing:true});
+        art.beginTerrainReactions(ctx,{id,now,waterZones:map.waterZones,riverCrossing:true,directionalActors:true});
         const entity=Object.freeze({id:'actor',x,y,hp:100});
         calls.length=0;
         const result=render(ctx,entity,options);
@@ -858,7 +859,7 @@ test('all Story chapters use depth-based poses, wet colors, and dry bridges with
       assert.equal(nextMission.body[2],bank.bottom+18);
       assert.equal(nextMission.wet,false);
       const bridge=river.bridges[0],bridgeX=bridge.x+bridge.w/2,bridgeY=bridge.y+bridge.h/2;
-      art.beginTerrainReactions(ctx,{id:'bridge',now,waterZones:map.waterZones,riverCrossing:true});
+      art.beginTerrainReactions(ctx,{id:'bridge',now,waterZones:map.waterZones,riverCrossing:true,directionalActors:true});
       calls.length=0;
       render(ctx,{id:'actor',x:bridgeX,y:bridgeY,hp:100},options);
       assert(!calls.some(row=>row[0]==='rect'&&row[3]===200),'standing on a bridge never clips the actor');
