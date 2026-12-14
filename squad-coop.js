@@ -3764,11 +3764,11 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     else{const cameraBlend=1-Math.pow(1-.16,clamp(dt,0,.1)*60);state.camera.x+=(targetX-state.camera.x)*cameraBlend;state.camera.y+=(targetY-state.camera.y)*cameraBlend;}
     const view={x:state.camera.x,y:state.camera.y,w,h};ctx.clearRect(0,0,w,h);ctx.save();const impactShake=combatPresentation?.shake(Date.now())||{x:0,y:0};ctx.translate(-view.x+impactShake.x,-view.y+impactShake.y);
     const battlefield=window.TigerStrikeBattlefieldRenderer;
+    const chapterLevel=Number(snap.storyMissionLevel);
     const activeCampaign=snap.launchType==="shared-story"&&snap.status==="active"&&!snap.expedition;
     battlefield?.beginTerrainReactions?.(ctx,{id:`${snap.code}:${snap.startedAt}`,now:performance.now(),view,waterZones:snap.waterZones,
-      riverCrossing:activeCampaign,footingLevel:activeCampaign?Number(snap.storyMissionLevel):0});
+      riverCrossing:activeCampaign,wetCrossing:activeCampaign&&chapterLevel===44,footingLevel:activeCampaign?chapterLevel:0});
     drawExpandedDistrict(ctx,snap,view);
-    const chapterLevel=Number(snap.storyMissionLevel);
     const mountainSnow=activeCampaign&&chapterLevel>=52&&chapterLevel<=60&&Number(snap.mission?.snowstormIntensity)>0;
     if(mountainSnow)drawSnowstormOverlay(ctx,snap,view,now,canvas.getBoundingClientRect().width<=500||window.TigerSmoothPlay?.policy()?.battery);
     if(snap.rescueHouse && (snap.securedCivilianIds||[]).length){

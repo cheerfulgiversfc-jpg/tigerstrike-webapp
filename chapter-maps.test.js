@@ -94,7 +94,7 @@ test('Solo and Co-op opt into river animation for active Story in all 100 levels
   const config=source=>{
     const match=source.match(/(const activeCampaign=[^;]+;)\s*battlefield\?\.beginTerrainReactions\?\.\(ctx,(\{[^;]+riverCrossing:[^;]+\})\);/);
     assert(match,'client passes river crossing options to the shared painter');
-    return vm.runInNewContext(`input=>{const {S,snap,waterZones:__mapWaterZones,tutorial,hq}=input;
+    return vm.runInNewContext(`input=>{const {S,snap,waterZones:__mapWaterZones,tutorial,hq}=input,chapterLevel=Number(snap?.storyMissionLevel);
       const performance={now:()=>1000},window={__TUTORIAL_MODE__:tutorial},STORY_VARIANTS={CAMPAIGN:'campaign'};
       const baseHqActive=()=>hq,frameIsSlow=()=>false,view={},camX=0,camY=0,viewW=360,viewH=580;
       ${match[1]}return (${match[2]});}`);
@@ -107,15 +107,21 @@ test('Solo and Co-op opt into river animation for active Story in all 100 levels
     const soloOptions=solo({S:{...S,storyLevel:level},waterZones});
     assert.equal(soloOptions.riverCrossing,true);
     assert.equal(soloOptions.footingLevel,level);
+    assert.equal(soloOptions.wetCrossing,level===44);
     const options=squad({snap:{...snap,storyMissionLevel:level,waterZones}});
     assert.equal(options.riverCrossing,true);
     assert.equal(options.waterZones,waterZones);
     assert.equal(options.footingLevel,level);
+    assert.equal(options.wetCrossing,level===44);
   }
   for(const input of [{tutorial:true},{hq:true},{S:{...S,mode:'Arcade'}},{S:{...S,storyVariant:'gauntlet'}},{S:{...S,missionEnded:true}}]){
-    assert.equal(solo({S,...input}).riverCrossing,false);
+    const options=solo({...input,S:{...S,...input.S,storyLevel:44}});
+    assert.equal(options.riverCrossing,false);
+    assert.equal(options.wetCrossing,false);
   }
   for(const change of [{launchType:'storm-extraction'},{status:'complete'},{expedition:{}}]){
-    assert.equal(squad({snap:{...snap,...change}}).riverCrossing,false);
+    const options=squad({snap:{...snap,storyMissionLevel:44,...change}});
+    assert.equal(options.riverCrossing,false);
+    assert.equal(options.wetCrossing,false);
   }
 });

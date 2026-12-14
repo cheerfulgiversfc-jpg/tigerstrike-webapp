@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5343";
+const TS_BUILD = "5344";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -65129,7 +65129,8 @@ function draw(){
           (S.storyVariant||STORY_VARIANTS.CAMPAIGN)===STORY_VARIANTS.CAMPAIGN;
         battlefield?.beginTerrainReactions?.(ctx,{id:S._missionRunId||S,now:performance.now(),
           view:{x:camX,y:camY,w:viewW,h:viewH},waterZones:__mapWaterZones,heavy:frameIsSlow(),
-          riverCrossing:activeCampaign,footingLevel:activeCampaign?Number(S.storyLevel):0});
+          riverCrossing:activeCampaign,wetCrossing:activeCampaign&&Number(S.storyLevel)===44,
+          footingLevel:activeCampaign?Number(S.storyLevel):0});
         let mapDrawOk = safeTick("drawSceneMap", drawMapScene);
         if(!mapDrawOk){
           mapDrawOk = safeTick("drawSceneMapFallback", ()=>{

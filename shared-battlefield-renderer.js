@@ -5,7 +5,7 @@
 })(typeof globalThis!=="undefined"?globalThis:this,function(waterTerrain,chapterMaps,encounters,routes,fields,vehicleArt,missionTruth){
   "use strict";
 
-  const VERSION="18.34";
+  const VERSION="18.35";
   const TAU=Math.PI*2;
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,Number(value)||0));
   // World-space projection from light above and to the left.
@@ -71,7 +71,7 @@
   // and a new mission cannot inherit an old field of bent grass.
   const terrainFrames=new WeakMap();
   const GRASS_CELL=58,GRASS_RECOVERY_MS=430;
-  function beginTerrainReactions(ctx,{id,now=Date.now(),view,waterZones=[],heavy=false,riverCrossing=false,footingLevel=0}={}){
+  function beginTerrainReactions(ctx,{id,now=Date.now(),view,waterZones=[],heavy=false,riverCrossing=false,wetCrossing=false,footingLevel=0}={}){
     const previous=terrainFrames.get(ctx);
     const bends=previous&&previous.id===id?previous.bends:new Map();
     for(const [key,bend] of bends)if(now-bend.at>=GRASS_RECOVERY_MS||now<bend.at)bends.delete(key);
@@ -80,7 +80,8 @@
     const cssWidth=river?ctx.canvas?.clientWidth:0;
     const compactRiver=cssWidth>0&&cssWidth<=500;
     const riverActors=river?(previous?.id===id&&previous.riverActors?previous.riverActors:new Map()):null;
-    terrainFrames.set(ctx,{active:true,id,now,inView,waterZones,river,riverActors,compactRiver,footing:mountainFootingFor(footingLevel),heavy:terrainDetailReduced({heavy}),
+    const riverTracks=river&&wetCrossing?(previous?.id===id&&previous.riverTracks||[]):null;
+    terrainFrames.set(ctx,{active:true,id,now,inView,waterZones,river,riverActors,riverTracks,compactRiver,footing:mountainFootingFor(footingLevel),heavy:terrainDetailReduced({heavy}),
       soft:!!globalThis.TigerCombatFeel?.settings().reducedFlashes,bends,
       canopyBends:previous&&previous.id===id?previous.canopyBends:new Map(),
       canopyBranches:previous&&previous.id===id?previous.canopyBranches:new Map(),
@@ -229,17 +230,37 @@
     return t*t*(3-2*t);
   };
 
+  const RIVER_DRY_MS=5800;
+  const wetAmount=(trace,now)=>trace?trace.soak*clamp(1-(now-trace.wetAt)/RIVER_DRY_MS,0,1):0;
+  function wetColor(color,amount){
+    if(amount<=0)return color;
+    let r,g,b,alpha=1;
+    if(/^#[0-9a-f]{6}$/i.test(color)){
+      const rgb=parseInt(color.slice(1),16);
+      r=(rgb>>16)&255;g=(rgb>>8)&255;b=rgb&255;
+    }else{
+      const rgb=/^rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)$/i.exec(color);
+      if(!rgb)return color;
+      [,r,g,b,alpha=1]=rgb;
+    }
+    const shade=`${Math.round(r*(1-amount*.29))},${Math.round(g*(1-amount*.23))},${Math.round(b*(1-amount*.17)+amount*8)}`;
+    return Number(alpha)===1?`rgb(${shade})`:`rgba(${shade},${alpha})`;
+  }
+
   function sampleRiverActor(frame,entity,options,kind){
-    const {x,y}=entity,{river,riverActors,now}=frame;
+    const {x,y}=entity,{river,riverActors,riverTracks,now}=frame;
     const id=entity.userId??entity.id??(options.mine?'local':null),key=id==null?null:`${kind}:${id}`;
-    if(waterTerrain.onBridge(river,x,y)){if(key!==null)riverActors.delete(key);return null;}
-    const depth=waterTerrain.depth(river,x,y);
+    const onBridge=waterTerrain.onBridge(river,x,y);
+    if(onBridge&&!riverTracks){if(key!==null)riverActors.delete(key);return null;}
+    const depth=onBridge?0:waterTerrain.depth(river,x,y);
     const last=key===null?null:riverActors.get(key);
     const travel=last?Math.hypot(x-last.x,y-last.y):0;
     const previous=last&&now>=last.at&&now-last.at<=320&&travel<=88?last:null;
-    if(!depth&&!previous?.depth&&!previous?.exit){
+    const wetHistory=riverTracks&&last&&now>=last.at&&travel<=88?last:null;
+    let wet=wetAmount(wetHistory,now);
+    if(!depth&&!wet&&!previous?.depth&&!previous?.exit){
       const bank=waterTerrain.banks(river,x);
-      if(x<river.x-river.rx||x>river.x+river.rx||y<bank.top-74||y>bank.bottom+74)return null;
+      if(onBridge||x<river.x-river.rx||x>river.x+river.rx||y<bank.top-74||y>bank.bottom+74)return null;
     }
     const pace=clamp(options.blend??(options.walking ? .66 : 0),0,1);
     const facing=Number(options.face??entity.face??entity.heading??(options.facing===-1?Math.PI:0))||0;
@@ -252,23 +273,70 @@
       entry={x,y:previous.y<bank.center?bank.top+2:bank.bottom-2,at:now};
       exit=null;
     }
-    if(!depth&&previous?.depth){exit={at:now};}
-    if(entry&&now-entry.at>=750)entry=null;
-    if(exit&&now-exit.at>=800)exit=null;
+    if(!onBridge&&!depth&&previous?.depth)exit={at:now};
+    if(entry&&(onBridge||now-entry.at>=750))entry=null;
+    if(exit&&(onBridge||now-exit.at>=(riverTracks?2700:800)))exit=null;
     const swim=riverEase(.12,.42,depth),wade=riverEase(0,.19,depth);
     const climb=exit&&!depth?1-riverEase(0,320,now-exit.at):0;
     const defaultScale=kind==='tiger'?(entity.boss?1.28:entity.type==='Armored'?1.08:.98):1;
-    const trail={x,y,depth,swim,wade,climb,kind,pace,angle,at:now,entry,exit,
+    let soak=wetHistory?.soak||0,wetAt=wetHistory?.wetAt||0;
+    if(riverTracks&&depth>.035){
+      soak=wet=Math.max(wet,.49*wade+.51*swim);wetAt=now;
+    }
+    const trail={x,y,depth,swim,wade,climb,kind,pace,angle,at:now,entry,exit,wet,wetAt,soak,
+      footfalls:wetHistory?.footfalls||(riverTracks?[]:null),
       phase:Number(options.phase)||0,scale:clamp(options.scale??defaultScale,.2,4)};
     if(key!==null)riverActors.set(key,trail);
     return trail;
   }
 
+  function stampRiverTrack(ctx,trace,foot,step,x,y,scale){
+    if(!trace||trace.depth||trace.wet<.11||trace.pace<.12||!step.contact||step.settle<=0)return;
+    const frame=activeTerrain(ctx);
+    if(!frame?.riverTracks||!frame.inView(x,y)||underObjective(frame,x,y,12)||waterTerrain.onBridge(frame.river,x,y))return;
+    const surface=terrainAt(frame,x,y);
+    if(surface==='water'||surface==='shallows'||surface==='puddle')return;
+    const prior=trace.footfalls[foot];
+    if(prior&&(frame.now-prior.at<135||Math.hypot(x-prior.x,y-prior.y)<12*scale))return;
+    trace.footfalls[foot]={x,y,at:frame.now};
+    const duration=frame.heavy?1650:frame.compactRiver?2550:3700;
+    const prints=frame.riverTracks,limit=frame.heavy?16:frame.compactRiver?27:56;
+    if(prints.length>=limit)prints.shift();
+    prints.push({x,y,at:frame.now,duration,scale,angle:trace.angle,wet:trace.wet,
+      paw:trace.kind==='tiger',mud:surface!=='paved'});
+  }
+
+  function drawRiverTracks(ctx,frame){
+    const prints=frame.riverTracks;
+    if(!prints)return;
+    for(let i=prints.length-1;i>=0;i--){
+      const print=prints[i],age=(frame.now-print.at)/print.duration;
+      if(age<0||age>=1){prints.splice(i,1);continue;}
+      const {x,y,paw,mud,scale,angle,wet}=print;
+      if(!frame.inView(x,y)||underObjective(frame,x,y,12))continue;
+      const alpha=(1-age)*(1-age*.38)*wet*(frame.soft?.60:1);
+      const tone=mud?`rgba(57,40,27,${alpha*.74})`:`rgba(30,52,60,${alpha*.62})`;
+      ctx.save();ctx.translate(x,y);ctx.rotate(angle);
+      ctx.scale(scale,scale*(.76+.24*Math.abs(Math.cos(angle))));
+      if(paw){
+        ellipse(ctx,-2.1,0,4.1,3.8,tone);
+        for(const [px,py] of [[3.5,-4.2],[5.1,-1.5],[5.1,1.5],[3.5,4.2]])ellipse(ctx,px,py,1.65,1.35,tone);
+      }else{
+        ctx.fillStyle=tone;
+        rounded(ctx,-6,-2.6,5.2,5.2,1.3);ctx.fill();
+        rounded(ctx,.5,-2.9,7.1,5.8,1.7);ctx.fill();
+        const edge=mud?`rgba(169,129,84,${alpha*.37})`:`rgba(171,216,217,${alpha*.41})`;
+        line(ctx,edge,1.0,[[4.7,-2.3],[6.4,-1.2],[6.4,1.1]]);
+      }
+      ctx.restore();
+    }
+  }
+
   function drawRiverActor(ctx,entity,options,paint,kind){
     const frame=activeTerrain(ctx);
-    if(!frame?.river||options.noGround||!Number.isFinite(entity.x)||!Number.isFinite(entity.y))return null;
+    if(!frame?.river||options.noGround||options.wetPose||!Number.isFinite(entity.x)||!Number.isFinite(entity.y))return null;
     const trace=sampleRiverActor(frame,entity,options,kind);
-    if(!trace?.depth&&!trace?.climb)return null;
+    if(!trace?.depth&&!trace?.climb)return trace?.wet>.015?paint(ctx,entity,{...options,wetPose:trace}):null;
     const {x,y,swim,wade,climb,scale}=trace,animal=kind==='tiger';
     // The clipped pose skips ground contact, so reserve its silhouette before the canopy pass.
     canopyActor(ctx,x,y,scale,trace.pace*(1-swim),animal?79:48,{tiger:animal,protect:true});
@@ -282,7 +350,7 @@
       ctx.beginPath();ctx.rect(x-100*scale,y-130*scale,200*scale,cut-y+130*scale);ctx.clip();
     }
     const drawn=paint(ctx,{...entity,y:poseY},{
-      ...options,swimming:false,noGround:true,
+      ...options,swimming:false,noGround:true,wetPose:trace.wet>.015?trace:null,
       riverPose:{stride:1-wade*.40-swim*.34,climb,swim,paddle:swim*trace.pace*Math.sin(frame.now/140)},
       running:swim<.14&&options.running,gait:swim>.14?'walk':options.gait,turn:swim>.28?null:options.turn,
       blend:trace.pace*(1-swim*.92),
@@ -306,15 +374,22 @@
     }
     if(!frame.inView(x,y))return;
     if(!trace.depth){
-      const age=trace.exit?(now-trace.exit.at)/800:1;
+      const duration=frame.riverTracks?2300:800;
+      const age=trace.exit?(now-trace.exit.at)/duration:1;
       if(age>=1)return;
-      const count=heavy?2:4;
+      const count=frame.riverTracks?(heavy||soft?2:compactRiver?3:5):(heavy?2:4);
       for(let i=0;i<count;i++){
         const dropAge=(age+i*.21)%1,back=(i+1)*6*pace*scale;
         const dx=x-Math.cos(angle)*back+Math.sin(angle)*(i%2?4:-4)*scale;
         const dy=y+(23+dropAge*6)*scale-Math.sin(angle)*back;
         if(waterTerrain.contains(river,dx,dy)||waterTerrain.onBridge(river,dx,dy))continue;
         ellipse(ctx,dx,dy,(1.4+dropAge)*scale,.85*scale,`rgba(168,222,218,${(1-age)*(1-dropAge)*.63*calm})`);
+        if(frame.riverTracks&&!underObjective(frame,dx,dy,22)){
+          const drift=(trace.shake||0)*11*((i%2)*2-1);
+          const height=(animal?19:25)*(1-dropAge);
+          line(ctx,`rgba(181,225,227,${trace.wet*(1-age)*(1-dropAge)*.51*calm})`,1.15*scale,
+            [[dx+drift,dy-height*scale],[dx+drift+1.4*scale,dy-(height-5)*scale]]);
+        }
       }
       return;
     }
@@ -359,9 +434,11 @@
   function drawRiverCrossingGround(ctx){
     const frame=activeTerrain(ctx);
     if(!frame?.river)return;
+    drawRiverTracks(ctx,frame);
     for(const [key,trace] of frame.riverActors){
-      if(frame.now<trace.at||frame.now-trace.at>360){frame.riverActors.delete(key);continue;}
-      drawRiverRipples(ctx,trace,frame);
+      const age=frame.now-trace.at;
+      if(age<0||age>360&&(!frame.riverTracks||wetAmount(trace,frame.now)<.015))frame.riverActors.delete(key);
+      else if(age<=360)drawRiverRipples(ctx,trace,frame);
     }
   }
 
@@ -417,9 +494,10 @@
     const mine=!!options.mine,accent=downed?"#fb7185":(mine?"#67e8f9":"#c4b5fd");
     const elite=entity.eliteAppearance||options.eliteAppearance||{};
     const role=String(entity.role||"support"),cloth=elite.expeditionUniform?.palette||globalThis.TigerEliteCatalog?.palettes[elite.soldier]||options.uniformPalette||NPC_UNIFORMS[role]||{};
-    const body=cloth.body||"#456b48",light=cloth.light||"#83a66b",dark=cloth.dark||"#263d32";
-    const vest=cloth.vest||"#293e3a",helmet=cloth.helmet||"#567b49",trim=cloth.trim||"#c6d49b";
-    const tailoring=elite.expeditionUniform?.palette?.tailoring||(elite.soldier==='crimson_commander'?'commander':elite.soldier==='midnight'?'night':elite.soldier==='recruit_uniform'?'rescue':SOLDIER_TAILORING[body]||"ranger");
+    const wet=options.wetPose?.wet||0,uniformBody=cloth.body||"#456b48";
+    const body=wetColor(uniformBody,wet),light=wetColor(cloth.light||"#83a66b",wet*.62),dark=wetColor(cloth.dark||"#263d32",wet);
+    const vest=wetColor(cloth.vest||"#293e3a",wet*.62),helmet=wetColor(cloth.helmet||"#567b49",wet*.45),trim=cloth.trim||"#c6d49b";
+    const tailoring=elite.expeditionUniform?.palette?.tailoring||(elite.soldier==='crimson_commander'?'commander':elite.soldier==='midnight'?'night':elite.soldier==='recruit_uniform'?'rescue':SOLDIER_TAILORING[uniformBody]||"ranger");
     const bob=(1-Math.cos(phase*2))*.28*blend,scale=clamp(options.scale??1,.25,4);
     const footing=!downed&&reach<.08?groundFooting(ctx,x,y,options,blend,face,facing):null;
     const uphill=footing?.rise||0,downhill=footing?.brace||0;
@@ -450,6 +528,10 @@
       box(knee-3,kneeY-5,6,5,vest,1.5);line(ctx,light,.6,[[knee-2,kneeY-4],[knee+2,kneeY-4]]);
       if(detail){line(ctx,light,.6,[[hip-1,8],[knee-1,13]]);line(ctx,dark,.7,[[hip-3,10],[hip+2,12]]);}
       box(foot-4,footY-1,10,4,"#111a20");
+      if(wet>.06){
+        box(foot-3,footY+.5,7,2,`rgba(134,108,74,${wet*.63})`,.8);
+        stampRiverTrack(ctx,options.wetPose,side>0?1:0,step,x+foot*facing*scale,y+(footY+2-bob+kneel+hipDrop)*scale,scale);
+      }
       line(ctx,"#67716c",.8,[[foot-2,footY+2],[foot+4,footY+2]]);
       if(detail){line(ctx,"#a79a7e",.6,[[foot-2,footY],[foot+1,footY-1],[foot+3,footY]]);line(ctx,"#354239",.6,[[knee-2,18],[foot-1,footY-3]]);}
     }
@@ -607,6 +689,12 @@
       line(ctx,`rgba(255,222,151,${sun*.67})`,1.55,[[-10,-29],[-5,-33],[1,-34],[6,-32]]);
       line(ctx,`rgba(255,230,165,${sun*.57})`,1.45,[[-13,-12],[-8,-15],[-4,-15]]);
     }
+    if(wet>.05){
+      const sheen=`rgba(170,211,216,${wet*.55})`;
+      line(ctx,sheen,1.45,[[-13,-12],[-11,-14],[-7,-14]]);
+      line(ctx,sheen,1,[[-13,-5],[-14,.5],[-13,4]]);
+      if(detail)line(ctx,sheen,.9,[[8,2],[7,5],[8,8]]);
+    }
     if(options.showMarker!==false){line(ctx,accent,2.2,[[-13,15],[-7,17],[7,17],[13,15]]);}
     ctx.restore();
     return {x,y,labelY:y-43,barY:y+34,accent};
@@ -627,7 +715,8 @@
     const child=entity.child===true||entity.look==="child",scale=clamp(options.scale??1,.25,4)*(child?.76:1);
     const look=String(entity.look||"field"),palette={field:["#bd913f","#384c50"],medic:["#ebeee0","#53646b"],doctor:["#ebeee0","#53646b"],scout:["#508b91","#3a4d57"],driver:["#c38343","#38464d"],soldier:["#627d48","#38483a"],child:["#b987a6","#3e4d59"]};
     const roadCrew=look==="evac_crew",flightCrew=look==="flight_crew";
-    const colors=palette[look]||palette.field,shirt=entity.shirt||colors[0],pants=entity.pants||colors[1],skin=entity.skin||"#d8a47d";
+    const wet=options.wetPose?.wet||0,colors=palette[look]||palette.field;
+    const shirt=wetColor(entity.shirt||colors[0],wet),pants=wetColor(entity.pants||colors[1],wet),skin=entity.skin||"#d8a47d";
     const injured=!!entity.injured||entity.aiState==="injured";
     const relief=clamp(options.relief??expression?.relief,0,1);
     const alert=clamp(expression?.alert,0,1)*(1-relief);
@@ -641,7 +730,7 @@
       groundFooting(ctx,x,y,options,blend,face,facing):null;
     const uphill=footing?.rise||0,downhill=footing?.brace||0;
     const crouch=11*seated+injuryBend*(1-seated)+(uphill*2+downhill*3)*blend;
-    const stepLength=1-(uphill*.14+downhill*.21)*(injured?1.4:1);
+    const stepLength=(1-(uphill*.14+downhill*.21)*(injured?1.4:1))*(1-.16*(options.wetPose?.climb||0));
     const stride=Math.sin(phase)*5*blend*stepLength,bob=Math.abs(Math.cos(phase))*.8*blend;
     const supportSide=support&&options.escort.dx*facing<0?-1:1;
     const lookX=clamp(expression?.lookX,-1,1)*facing,lookY=clamp(expression?.lookY,-1,1);
@@ -671,6 +760,10 @@
       line(ctx,"#23343a",6,[[side*5,8],[knee,kneeY],[foot,footY]]);
       line(ctx,pants,4.5,[[side*5,8],[knee,kneeY],[foot,footY-1]]);
       box(foot-3,footY-1,8,3.8,"#1b282d");
+      if(wet>.06){
+        box(foot-2,footY+.6,5,1.9,`rgba(134,108,74,${wet*.56})`,.7);
+        if(!entity.secured&&!seated)stampRiverTrack(ctx,options.wetPose,side>0?1:0,step,x+foot*facing*scale,y+(footY+2+crouch-bob)*scale,scale*.82);
+      }
       line(ctx,"#7c8781",.7,[[foot-1,footY+2],[foot+4,footY+2]]);
     }
     ctx.translate(lean,0);
@@ -692,13 +785,15 @@
       const brace=alert*(1-wave)*(1-support)*(1-helping);
       const elbow=side*(caring?17:12+Math.abs(stride)*.12+wave*7)+helping*6+side*reachSide*5;
       const paddle=side*(options.riverPose?.paddle||0);
-      const restX=(caring?24:side*(12-seated*6+wave*11+relief*1.6))+helping*13+paddle*11+clamp(expression?.wrist,-1,1)*wave*7;
-      const restY=(caring?-6+Math.sin(now/350)*2:5+side*stride*.35-victory*35-wave*47-brace*9)+shoulders-helping*15+seated*5-Math.max(0,paddle)*9;
+      const brush=side>0&&options.brushSleeve&&wet>.1?Math.sin(Math.PI*clamp((relief-.23)/.66,0,1)):0;
+      const restX=(caring?24:side*(12-seated*6+wave*11+relief*1.6))+helping*13+paddle*11+clamp(expression?.wrist,-1,1)*wave*7-brush*20;
+      const restY=(caring?-6+Math.sin(now/350)*2:5+side*stride*.35-victory*35-wave*47-brace*9)+shoulders-helping*15+seated*5-Math.max(0,paddle)*9-brush*13;
       const handX=reachSide?restX+(clamp(options.escort.dx*facing/scale*.46-lean,-31,31)-restX)*reachSide:restX;
       const handY=reachSide?restY+(-10+clamp(options.escort.dy/scale*.5,-21,21)-crouch-restY-uphill*3+downhill*2)*reachSide:restY;
       const arm=[[side*9,-10+shoulders],[elbow,-2-victory*16-wave*17-brace*3-reachSide*4+shoulders],[handX,handY]];
       line(ctx,"rgba(27,40,44,.55)",5.8,arm);
       line(ctx,shirt,4.5,arm);
+      if(wet>.05)line(ctx,`rgba(180,214,216,${wet*.43})`,1.1,[[side*9,-11+shoulders],[side*10,-7+shoulders]]);
       line(ctx,pants,1.6,[[handX-1.5,handY-1],[handX+1.5,handY-1]]);
       ellipse(ctx,handX,handY+1,2.2+wave*.9,2.8+wave*1.1,skin);
       if(wave>.6&&detail){
@@ -784,9 +879,12 @@
       line(ctx,"#e0ba83",1,[[-14,16],[14,16]]);
       ctx.restore();
     }
+    const terrain=activeTerrain(ctx);
+    const trace=terrain?.riverTracks&&terrain.riverActors.get(`civilian:${civilian.id}`);
+    const wet=wetAmount(trace,terrain?.now);
     const drawn=drawCivilian(ctx,{...civilian,x:frame.x,y:frame.y,evac:false,secured:false,following:frame.blend>.05,
       injured:frame.injured},{face:frame.face,blend:frame.blend,phase:frame.phase,now:frame.now,
-      seatBlend:frame.seatBlend,relief:frame.relief,noGround:true});
+      seatBlend:frame.seatBlend,relief:frame.relief,noGround:true,wetPose:wet?{wet}:null,brushSleeve:!terrain?.soft});
     if(frame.relief>.15){
       const y=drawn.labelY;
       ellipse(ctx,drawn.x,y,7,7,"#183e35");
@@ -888,9 +986,14 @@
     const reaction=rest?0:Math.max(clamp(options.reaction,0,1),hitReaction);
     const identity=String(entity.id||"")+" "+String(entity.name||entity.alias||"");
     const ghost=/ghost|shade|phantom/i.test(identity),blood=/blood/i.test(identity),ancient=/ancient/i.test(identity);
-    const colors=options.palette||{};
-    const coat=colors.body||(blood?"#b9432f":ghost?"#dbe6ed":ancient?"#eabd48":"#e89432");
-    const dark=blood?"#682c26":ghost?"#91a6b3":ancient?"#9d7024":"#a85520";
+    const colors=options.palette||{},wetPose=options.wetPose,wet=wetPose?.wet||0;
+    const coat=wetColor(colors.body||(blood?"#b9432f":ghost?"#dbe6ed":ancient?"#eabd48":"#e89432"),wet);
+    const dark=wetColor(blood?"#682c26":ghost?"#91a6b3":ancient?"#9d7024":"#a85520",wet);
+    const sinceExit=wetPose?.exit&&!wetPose.depth?wetPose.at-wetPose.exit.at:0;
+    const shakePhase=clamp((sinceExit-410)/465,0,1);
+    const shake=wet>.40&&!rest&&!moving&&!state.warning&&!state.pouncing&&!state.striking&&!options.roaring?
+      Math.sin(shakePhase*TAU*2.5)*Math.sin(shakePhase*Math.PI)*motion:0;
+    if(wetPose)wetPose.shake=Math.abs(shake);
     const stripe=colors.stripe||"#242b2b",cream=colors.belly||(ghost?"#f4f8fa":"#ffedc9");
     const hit=!globalThis.TigerCombatFeel?.settings().reducedFlashes&&now<Number(entity.hitFlashUntil||entity.hitUntil||0);
     const detail=scale>=.8&&!globalThis.TigerSmoothPlay?.policy().battery;
@@ -905,10 +1008,11 @@
     ctx.save();ctx.translate(x,y);ctx.scale(facing*scale*bodyWidth,scale);
     ctx.translate(-state.coil*4,crouch-bob-leap*14*motion+(rest?13:0));
     if(reaction>0||leap>0){ctx.rotate(-reaction*.10-leap*.12*motion);ctx.translate(-reaction*2,reaction*2);}
+    if(shake)ctx.rotate(shake*.045);
     if(pitch)ctx.rotate(pitch);
     else if(!rest&&!state.warning&&!state.striking&&options.riverPose?.paddle)ctx.rotate(options.riverPose.paddle*.035);
     // Tail, body and chest silhouette: a flexible spine, not a sliding oval.
-    const tailWave=(moving?Math.sin(phase-.7)*(running?7:3):0)+(rest?0:posture.tail)-weight*headDepth*2;
+    const tailWave=(moving?Math.sin(phase-.7)*(running?7:3):0)+(rest?0:posture.tail)-weight*headDepth*2-shake*6;
     line(ctx,dark,6,[[-29,-3],[-45,-8+tailWave],[-57,-17+tailWave*.5],[-62,-15+tailWave*.4]]);
     line(ctx,coat,4.5,[[-29,-4],[-45,-9+tailWave],[-57,-18+tailWave*.5],[-62,-16+tailWave*.4]]);
     for(let i=0;i<4;i++)line(ctx,stripe,2,[[-42-i*5,-7-i*2+tailWave*.7],[-44-i*5,-11-i*2+tailWave*.7]]);
@@ -934,6 +1038,10 @@
       if(front)ellipse(ctx,upper[0]-1,upper[1]+1,4.5,lx<0?8:6,coat,lx<0?-.25:.1);
       line(ctx,stripe,2,[[joint[0]-2,joint[1]-2],[joint[0]+2,joint[1]+1]]);
       ellipse(ctx,foot+2,fy+1,5.5,2.8,cream);
+      if(wet>.06&&!rest){
+        ellipse(ctx,foot+2,fy+2.1,4.5,1.4,`rgba(136,104,72,${wet*.66})`);
+        if(!state.pouncing&&!state.striking)stampRiverTrack(ctx,wetPose,index,step,x+foot*facing*scale*bodyWidth,y+(fy+crouch-bob+2)*scale,scale);
+      }
       for(let n=0;n<2;n++)line(ctx,"#bda98d",.6,[[foot+n*2,fy],[foot+1+n*2,fy+2]]);
     }
     // Four articulated legs are distance-driven; idle tigers do not tread in place.
@@ -957,6 +1065,14 @@
       const fx=-29+(i%8)*7.5,fy=-12+Math.floor(i/8)*17;
       line(ctx,i%3===0?"rgba(255,237,201,.38)":"rgba(107,65,27,.3)",.45,[[fx,fy],[fx+3,fy+1.2]]);
     }
+    if(wet>.06){
+      const glint=`rgba(224,217,173,${wet*.57})`,clumps=`rgba(73,49,31,${wet*.64})`;
+      for(let i=0;i<(detail?8:4);i++){
+        const px=-28+i*(detail?7:15),py=i%2?-12:2;
+        line(ctx,glint,1.1,[[px-1,py-2],[px+2,py],[px+4,py+3]]);
+        line(ctx,clumps,.85,[[px+1,py+1],[px+4,py+5],[px+5,py+5]]);
+      }
+    }
     ctx.restore();
     if(sun>.025){
       ctx.strokeStyle=`rgba(255,218,147,${sun*.71})`;ctx.lineWidth=1.7;ctx.beginPath();
@@ -976,7 +1092,9 @@
     // Head, muzzle, ears, eyes and whiskers.
     const headY=-11+(rest?7:state.injured?Math.max(3,posture.head):posture.head)+weight+headDepth*4;
     const headX=30+(state.pouncing?4:0)-weight*2-(1-Math.abs(headProfile))*8;
-    ctx.save();ctx.translate(headX,headY);ctx.scale(.86*(.69+.31*Math.abs(headProfile))*(headProfile<0?-1:1),1);
+    ctx.save();ctx.translate(headX,headY+shake*2.4);
+    if(shake)ctx.rotate(shake*.15);
+    ctx.scale(.86*(.69+.31*Math.abs(headProfile))*(headProfile<0?-1:1),1);
     const earTilt=rest?0:posture.ears;
     ellipse(ctx,-7,-11,4.6,5.3,stripe,earTilt);ellipse(ctx,5,-12,4.3,5,stripe,-earTilt);
     ellipse(ctx,-7,-11,2.8,3.4,coat,earTilt);ellipse(ctx,5,-12,2.5,3.2,coat,-earTilt);

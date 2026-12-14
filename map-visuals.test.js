@@ -839,6 +839,83 @@ test('the river entry and wake draw on the map layer, with fewer moving strokes 
   assert(firstWakeAlpha(phone)<firstWakeAlpha(detailed));
 });
 
+test('Mission 44 keeps wet colors through the exit and stamps fading ground tracks for all three actors',()=>{
+  const {world,waterZones}=require('./chapter-maps').forMission(44),river=waterZones[0];
+  const x=1810,bank=waterTerrain.banks(river,x),view={x:x-208,y:bank.bottom-206,w:530,h:550};
+  const mud=calls=>calls.filter(([op,value])=>op==='fillStyle'&&String(value).startsWith('rgba(57,40,27,'));
+  for(const render of [art.drawSoldier,art.drawCivilian,art.drawTiger]){
+    const {ctx,calls}=canvas(true,360);
+    const movement={scale:1,walking:true,blend:.9,moveX:0,moveY:1,phase:.2};
+    if(render===art.drawSoldier)movement.uniformPalette={body:'rgba(48,58,72,.96)',light:'rgba(142,160,172,.96)',dark:'rgba(37,48,61,.96)'};
+    function frame(now,y,{id='wet-test',wetCrossing=true,clearZones=[]}={}){
+      art.beginTerrainReactions(ctx,{id,now,view,waterZones,riverCrossing:true,wetCrossing});
+      calls.length=0;
+      art.drawStoryMapFoundation(ctx,{level:44,worldW:world.width,worldH:world.height,view,waterZones,clearZones,now,routesEnabled:false,fieldsEnabled:false});
+      const ground=calls.slice();
+      calls.length=0;
+      if(y!==null){
+        const actor=Object.freeze({id:'wet-actor',x,y,hp:100,alive:true});
+        const anchor=render(ctx,actor,movement);
+        assert.equal(anchor.y,y,'wet art keeps the actor and warning anchors aligned');
+      }
+      const model=calls.slice();
+      art.endTerrainReactions(ctx);
+      return {ground,model};
+    }
+    const shaded=calls=>calls.some(([op,...values])=>['colorStop','strokeStyle'].includes(op)&&values.some(value=>typeof value==='string'&&value.startsWith('rgb(')));
+    const north=bank.bottom;
+    const wet=frame(1000,north-bank.half*.55);
+    if(render===art.drawSoldier){
+      assert(wet.model.some(([op,offset,tone])=>op==='colorStop'&&offset===.45&&tone==='rgba(34,45,68,.96)'));
+    }else assert(shaded(wet.model),'soaked fur or cloth uses the same model with wet colors');
+    assert.equal(mud(wet.ground).length,0);
+    frame(1100,north-12);
+    const exit=frame(1220,north+10);
+    if(render===art.drawSoldier)assert(exit.model.some(([op,v])=>op==='strokeStyle'&&String(v).startsWith('rgba(170,211,216,')));
+    else assert(shaded(exit.model));
+    frame(1430,north+33);
+    const coast=frame(1640,north+58);
+    assert(mud(coast.ground).length>0,'planted feet leave dry-bank tracks beneath actors');
+    assert(coast.ground.some(([op,value])=>op==='strokeStyle'&&String(value).startsWith('rgba(181,225,227,')));
+    const protectedGround=frame(1700,null,{clearZones:[{x,y:north+35,r:95,objective:true}]});
+    assert.equal(mud(protectedGround.ground).length,0,'tracks stay clear of objective beacons');
+    assert.equal(mud(frame(5450,null).ground).length,0,'old prints fade out');
+    const dry=frame(7060,north+58);
+    assert(!shaded(dry.model),'fur and clothing dry in place');
+    const fresh=frame(7100,north+58,{id:'restarted'});
+    assert(!shaded(fresh.model));
+    assert.equal(mud(fresh.ground).length,0);
+    const otherMission=frame(7200,north-65,{id:'other',wetCrossing:false});
+    assert(!shaded(otherMission.model),'ordinary river poses remain dry-colored beyond the pilot');
+  }
+});
+
+test('Mission 44 shortens tiger tracks and droplets in Battery Saver',()=>{
+  const {world,waterZones}=require('./chapter-maps').forMission(44),river=waterZones[0];
+  const x=1810,y=waterTerrain.banks(river,x).bottom,view={x:x-250,y:y-215,w:520,h:550};
+  function run(heavy){
+    const {ctx,calls}=canvas(true,360);
+    const stage=(now,place)=>{
+      art.beginTerrainReactions(ctx,{id:'44',now,view,waterZones,riverCrossing:true,wetCrossing:true,heavy});
+      calls.length=0;
+      art.drawStoryMapFoundation(ctx,{level:44,worldW:world.width,worldH:world.height,view,waterZones,heavy,now,routesEnabled:false,fieldsEnabled:false});
+      const result=calls.slice();
+      art.drawTiger(ctx,{id:'wet-tiger',x,y:place,hp:100},{walking:true,blend:.9,phase:.2,moveX:0,moveY:1});
+      art.endTerrainReactions(ctx);
+      return result;
+    };
+    stage(1000,y-85);stage(1110,y-22);stage(1220,y+9);
+    const first=stage(1380,y+38);
+    stage(1550,y+64);
+    const later=stage(3300,y+85);
+    return {drops:first.filter(([op,v])=>op==='strokeStyle'&&String(v).startsWith('rgba(181,225,227,')).length,
+      prints:later.filter(([op,v])=>op==='fillStyle'&&String(v).startsWith('rgba(57,40,27,')).length};
+  }
+  const full=run(false),saver=run(true);
+  assert(full.drops>saver.drops&&saver.drops>0);
+  assert(full.prints>0&&saver.prints===0);
+});
+
 test('jungle foliage clears above swimming soldiers, civilians and tigers at phone width',()=>{
   const level=24,{waterZones,world}=require('./chapter-maps').forMission(level);
   const x=2028.69,y=waterTerrain.banks(waterZones[0],x).bottom-20;
