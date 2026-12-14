@@ -89,18 +89,18 @@ test('jungle canopy placement is stable per chapter and stays off riverbeds and 
   }
 });
 
-test('Solo and Co-op enable directional characters throughout Story and wet crossings on river rescues',()=>{
+test('all playable battlefields enable directional characters while each mode keeps its terrain',()=>{
   // Execute the options from each client without running its game loop.
   const config=source=>{
     const match=source.match(/(const activeCampaign=[^;]+;)\s*battlefield\?\.beginTerrainReactions\?\.\(ctx,(\{[^;]+riverCrossing:[^;]+\})\);/);
     assert(match,'client passes river crossing options to the shared painter');
-    const active=source.match(/^([ ]*)function active(?:Solo|Shared)StoryBattlefield\([^)]*\)\{[\s\S]*?\n\1\}/m);
-    assert(active,'client identifies an active Story battlefield');
+    const active=Array.from(source.matchAll(/^([ ]*)function active(?:Solo(?:Story)?|SharedStory)Battlefield\([^)]*\)\{[\s\S]*?\n\1\}/gm),match=>match[0]);
+    assert(active.length,'client identifies the active battlefield');
     return vm.runInNewContext(`input=>{const {S,snap,waterZones:__mapWaterZones,tutorial,hq}=input,chapterLevel=Number(snap?.storyMissionLevel);
       const performance={now:()=>1000},window={__TUTORIAL_MODE__:tutorial},STORY_VARIANTS={CAMPAIGN:'campaign'};
       const baseHqActive=()=>hq,frameIsSlow=()=>false,view={},camX=0,camY=0,viewW=360,viewH=580;
       const rescueEventActive=()=>['monsoon-solo','monsoon-rescue'].includes(snap?.launchType);
-      ${active[0]}
+      ${active.join('\n')}
       ${match[1]}return (${match[2]});}`);
   };
   const solo=config(game),squad=config(coop);
@@ -118,26 +118,43 @@ test('Solo and Co-op enable directional characters throughout Story and wet cros
     assert.equal(options.footingLevel,level);
     assert.equal(options.directionalActors,true);
   }
-  for(const input of [{tutorial:true},{hq:true},{S:{...S,mode:'Arcade'}},{S:{...S,storyVariant:'gauntlet'}},{S:{...S,missionEnded:true}}]){
+  for(const input of [
+    {tutorial:true,S:{_missionStartAt:0}}, {S:{mode:'Arcade'}}, {S:{mode:'Survival'}}, {S:{storyVariant:'gauntlet'}}
+  ]){
     const options=solo({...input,S:{...S,...input.S,storyLevel:1}});
+    assert.equal(options.riverCrossing,false);
+    assert.equal(options.footingLevel,0);
+    assert.equal(options.directionalActors,true);
+  }
+  for(const input of [{hq:true},{S:{missionEnded:true}},{S:{_missionStartAt:0}}]){
+    const options=solo({...input,S:{...S,...input.S}});
     assert.equal(options.riverCrossing,false);
     assert.equal(options.directionalActors,false);
   }
-  for(const change of [{launchType:'storm-extraction'},{status:'complete'},{
-    launchType:'monsoon-rescue',status:'waiting'
-  },{expedition:{id:'river-gate'},status:'complete'}]){
-    const options=squad({snap:{...snap,storyMissionLevel:1,...change}});
+  for(const launchType of [
+    'live-squad','tiger-den','village-siege','convoy-rescue','alpha-hunt','storm-extraction','endless-survival',
+    'crisis-settlement-siege','crisis-escaped-alpha','crisis-government-raid'
+  ]){
+    const options=squad({snap:{launchType,status:'active'}});
+    assert.equal(options.riverCrossing,false,launchType);
+    assert.equal(options.footingLevel,0,launchType);
+    assert.equal(options.directionalActors,true,launchType);
+  }
+  for(const change of [{status:'complete'},{launchType:'monsoon-rescue',status:'waiting'},
+    {launchType:'expedition-solo',expedition:{id:'river-gate'},status:'failed'}]){
+    const options=squad({snap:{...snap,...change}});
     assert.equal(options.riverCrossing,false);
     assert.equal(options.directionalActors,false);
   }
   const riverMissions=[
     ...['monsoon-solo','monsoon-rescue'].map(launchType=>({launchType})),
-    ...['river-gate','flooded-village','mountain-sos','wildlife-corridor'].map(id=>({launchType:'expedition-solo',expedition:{id}})),
+    ...['expedition-solo','expedition-squad'].flatMap(launchType=>
+      ['river-gate','flooded-village','mountain-sos','wildlife-corridor'].map(id=>({launchType,expedition:{id}}))),
   ];
   for(const mission of riverMissions){
     const options=squad({snap:{...snap,storyMissionLevel:0,...mission}});
     assert.equal(options.riverCrossing,true);
     assert.equal(options.footingLevel,0);
-    assert.equal(options.directionalActors,false);
+    assert.equal(options.directionalActors,true);
   }
 });

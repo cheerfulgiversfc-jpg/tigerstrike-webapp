@@ -2550,7 +2550,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       const leader=owner?.userId===viewerId()?state.local||owner:owner;
       const assist=leader&&window.TigerCivilianRescue?.assistPose?.(civ,leader,renderNow);
       const face=assist?.reach>.08?Math.atan2(-assist.dy,-assist.dx):
-        !walking&&leader&&activeSharedStoryBattlefield(state.snapshot)&&distance(civ,leader)>5?
+        !walking&&leader&&state.snapshot?.status==='active'&&distance(civ,leader)>5?
         Math.atan2(leader.y-civ.y,leader.x-civ.x):prior.face;
       const expression=arrival?{relief:Math.max(0,Math.min(1,((arrival.progress||0)-.72)/.28))}:
         window.TigerCivilianRescue?.reactionPose?.(original,state.snapshot?.tigers,state.snapshot?.players,renderNow,{reduced});
@@ -3776,7 +3776,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     const activeCampaign=activeSharedStoryBattlefield(snap);
     battlefield?.beginTerrainReactions?.(ctx,{id:`${snap.code}:${snap.startedAt}`,now:performance.now(),view,waterZones:snap.waterZones,
       riverCrossing:activeCampaign||snap.status==='active'&&(!!snap.expedition||rescueEventActive(snap)),
-      footingLevel:activeCampaign?chapterLevel:0,directionalActors:activeCampaign});
+      footingLevel:activeCampaign?chapterLevel:0,directionalActors:snap.status==='active'});
     drawExpandedDistrict(ctx,snap,view);
     const mountainSnow=activeCampaign&&chapterLevel>=52&&chapterLevel<=60&&Number(snap.mission?.snowstormIntensity)>0;
     if(mountainSnow)drawSnowstormOverlay(ctx,snap,view,now,canvas.getBoundingClientRect().width<=500||window.TigerSmoothPlay?.policy()?.battery);
@@ -3860,7 +3860,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     const clearerWarning=stormExtraction||snap.launchType==="live-squad"||Number(snap.mission?.nightVisibilityIntensity)>0;
     const arenaCssWidth=canvas.getBoundingClientRect().width;
     const warningScale=Math.max(1,canvas.width/Math.max(1,arenaCssWidth)*1.12);
-    const compactDirectionalFight=activeCampaign&&arenaCssWidth<=500;
+    const compactDirectionalFight=arenaCssWidth<=500;
     if(snap.status==='active'&&!snap.paused&&!state.local?.downed&&combatTarget){
       const status=window.TigerPlayerExperience?.captureStatus(combatTarget,{survival:!!snap.mission?.survival,threshold:.30,tranqReady:Number(state.profile?.ammo?.tranq||0)>0});
       if(localSnapshotPlayer()?.eliteAppearance?.weapon==='wildlife_tranq'&&!snap.mission?.survival)window.TigerWildlifeTranq?.drawFeedback(ctx,combatTarget,status);

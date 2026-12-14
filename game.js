@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5347";
+const TS_BUILD = "5348";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -49831,25 +49831,35 @@ function renderPlayerExperience(){
   const rescueCounts=window.TigerEscortTeamwork?.counts(S.civilians||[],0,now);
   document.getElementById('soloRadioEscort').textContent=rescueCounts?`Following rescue team: ${followers} • Entering safety: ${rescueCounts.entering} • Safely rescued: ${rescueCounts.safe}`:`Following rescue team: ${followers} • Safely rescued: ${safe}`;
 }
+function activeSoloBattlefield(){
+  return !baseHqActive()&&!S.missionEnded&&(!!S._missionStartAt||!!window.__TUTORIAL_MODE__);
+}
 function activeSoloStoryBattlefield(){
-  return S.mode==="Story"&&!window.__TUTORIAL_MODE__&&!baseHqActive()&&!S.missionEnded&&!!S._missionStartAt&&
+  return activeSoloBattlefield()&&S.mode==="Story"&&!window.__TUTORIAL_MODE__&&
     (S.storyVariant||STORY_VARIANTS.CAMPAIGN)===STORY_VARIANTS.CAMPAIGN;
+}
+function drawSoloTigerAttackWarnings(now=Date.now()){
+  const cssWidth=cv.getBoundingClientRect().width;
+  const comfort=combatComfortSettings();
+  const options={countdown:true,uiScale:cv.width/Math.max(1,cssWidth),
+    view:{...cameraOffsetSnapshot(S),w:cv.width,h:cv.height},labelAboveTiger:activeSoloBattlefield()&&cssWidth<=500};
+  const strikeOptions={...comfort,...options};
+  for(const tiger of (S.tigers||[])){
+    if(!tiger?.alive)continue;
+    const attack=tiger._battleAttack||tiger._lastBattleAttack;
+    if(attack)window.TigerCombatReactions?.drawStrike(ctx,attack,now,strikeOptions);
+    const until=Number(tiger._fieldPounceResolveAt||0);
+    if(until<=now||dist(tiger.x,tiger.y,S.me.x,S.me.y)>500)continue;
+    const target=fieldPounceTarget(tiger);
+    if(!target)continue;
+    const warning={kind:'pounce',x:target.x,y:target.y,startedAt:tiger.attackTelegraphStart,resolveAt:until};
+    if(tiger._fieldPounceTargetKind==='player')window.TigerCombatReactions?.drawWarning(ctx,tiger,warning,now,comfort,{...options,canRoll:true});
+    else window.TigerEncounters?.drawWarning(ctx,tiger,warning,now,options);
+  }
 }
 function drawObjectiveHighlight(now=Date.now()){
   for(const tiger of (S.tigers||[])){
     if(!tiger?.alive||dist(tiger.x,tiger.y,S.me.x,S.me.y)>500)continue;
-    const until=Number(tiger._fieldPounceResolveAt||0);
-    if(until>now){
-      const target=fieldPounceTarget(tiger);
-      if(target){
-        const cssWidth=cv.getBoundingClientRect().width;
-        const options={uiScale:cv.width/Math.max(1,cssWidth),view:{...cameraOffsetSnapshot(S),w:cv.width,h:cv.height},
-          labelAboveTiger:activeSoloStoryBattlefield()&&cssWidth<=500};
-        const warning={kind:'pounce',x:target.x,y:target.y,startedAt:tiger.attackTelegraphStart,resolveAt:until};
-        if(tiger._fieldPounceTargetKind==='player')window.TigerCombatReactions?.drawWarning(ctx,tiger,warning,now,combatComfortSettings(),{...options,canRoll:true,countdown:true});
-        else window.TigerEncounters?.drawWarning(ctx,tiger,warning,now,options);
-      }
-    }
     if(now<Number(tiger.rubberSlowUntil||0)){
       ctx.save();ctx.fillStyle='#bae6fd';ctx.font='900 11px system-ui';ctx.textAlign='center';ctx.fillText('RUBBER • SLOWED',tiger.x,tiger.y-75);ctx.restore();
     }
@@ -59617,7 +59627,7 @@ function drawCivilian(c,escortPose,reduced=false){
   }
   const playerEscort=c.escortOwner==='player';
   const assist=playerEscort?window.TigerCivilianRescue?.assistPose?.(c,S.me,nowMs):null;
-  const glance=playerEscort&&c.following&&moveBlend<.10&&activeSoloStoryBattlefield()&&Math.hypot(S.me.x-bx,S.me.y-by)>5;
+  const glance=playerEscort&&c.following&&moveBlend<.10&&activeSoloBattlefield()&&Math.hypot(S.me.x-bx,S.me.y-by)>5;
   const expression=window.TigerCivilianRescue?.reactionPose?.(c,S.tigers,[S.me],nowMs,{reduced});
   const drawn=drawRealisticCivilianModel(c, bx, by, {
     blend:moveBlend,
@@ -63145,7 +63155,7 @@ function drawEntities(){
   drawSafe("drawFieldObjectiveBeacons",drawFieldObjectiveBeacons);
   drawSafe('drawSharedWeaponImpacts',()=>soloCombatPresentation()?.draw(ctx,Date.now(),combatComfortSettings()));
   drawSafe('drawWildlifeTranqEffects',()=>{if(S.mode!=='Survival'&&window.TigerEliteArmory?.appearance().weapon==='wildlife_tranq'){wildlifeTranqPresentation()?.draw(ctx,Date.now(),combatComfortSettings());const target=S.inBattle?activeTiger():null;if(target?.alive)window.TigerWildlifeTranq.drawFeedback(ctx,target,fieldCaptureStatus(target));}});
-  const compactDirectionalFight=activeSoloStoryBattlefield()&&cv.getBoundingClientRect().width<=500;
+  const compactDirectionalFight=activeSoloBattlefield()&&cv.getBoundingClientRect().width<=500;
   drawSafe('drawCombatTarget',()=>{
     const target=S.inBattle?activeTiger():tigerById(S.lockedTigerId);
     if(target?.alive&&!S.paused&&!baseHqActive())window.TigerCombatInterface?.drawAim(ctx,S.me,target,{range:equippedWeaponRange(),mode:selectedAmmoModeForWeapon(getWeapon(preferredAttackWeaponId())||equippedWeapon())});
@@ -63157,10 +63167,6 @@ function drawEntities(){
   });
   drawSafe('drawSharedActionMoments',()=>soloCombatReactions()?.draw(ctx,Date.now(),combatComfortSettings(),{...cameraOffsetSnapshot(S),w:cv.width,h:cv.height}));
   drawSafe("drawOnMapBattleHud", drawOnMapBattleHud);
-  drawSafe('drawTigerStrike',()=>{
-    const comfort={...combatComfortSettings(),countdown:true,uiScale:cv.width/Math.max(1,cv.getBoundingClientRect().width),view:{...cameraOffsetSnapshot(S),w:cv.width,h:cv.height},labelAboveTiger:compactDirectionalFight};
-    for(const t of S.tigers||[]){if(!t.alive)continue;window.TigerCombatReactions?.drawStrike(ctx,t._battleAttack||t._lastBattleAttack,Date.now(),comfort);}
-  });
   const iphoneStability = iphoneStabilityModeActive();
   const iphoneLiteFeedback = iphoneLiteCombatFeedbackEnabled();
   const entityLoad =
@@ -65147,7 +65153,7 @@ function draw(){
         battlefield?.beginTerrainReactions?.(ctx,{id:S._missionRunId||S,now:performance.now(),
           view:{x:camX,y:camY,w:viewW,h:viewH},waterZones:__mapWaterZones,heavy:frameIsSlow(),
           riverCrossing:activeCampaign,footingLevel:activeCampaign?Number(S.storyLevel):0,
-          directionalActors:activeCampaign});
+          directionalActors:activeSoloBattlefield()});
         let mapDrawOk = safeTick("drawSceneMap", drawMapScene);
         if(!mapDrawOk){
           mapDrawOk = safeTick("drawSceneMapFallback", ()=>{
@@ -65203,6 +65209,7 @@ function draw(){
         if(entityDrawOk && !brightSharedStoryMap && !frameBudgetExceeded(0.78)){
           safeTick("drawSceneGradeOverlay", ()=>drawSceneCinematicGrade(Date.now(), "overlay"));
         }
+        if(entityDrawOk)safeTick('drawSoloTigerAttackWarnings',drawSoloTigerAttackWarnings);
         if(mapDrawOk && richEntityDrawOk){
           noteStartupMapFrameReady();
           noteRenderSuccess();

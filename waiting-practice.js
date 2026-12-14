@@ -8,7 +8,7 @@
  function open(options={}){
   if(typeof document==='undefined'||current)return false;
   const initial=options.status();if(initial?.status!=='waiting')return false;
-  const player=create(),gear=JSON.parse(JSON.stringify(options.loadout||{})),keys=new Set(),move={x:0,y:0};let firing=false,frame=0,last=0,lastDraw=0,busy=false,practiceError='';
+  const player=create(),gear=JSON.parse(JSON.stringify(options.loadout||{})),keys=new Set(),move={x:0,y:0};let firing=false,frame=0,last=0,lastDraw=0,busy=false,practiceError='',gait=null;
   const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
   const dialog=el('dialog');dialog.id='waitingPracticeDialog';dialog.setAttribute('aria-labelledby','waitingPracticeTitle');
   const header=el('header'),title=el('h2','Practice while waiting'),exit=el('button','Return to squad');title.id='waitingPracticeTitle';header.append(title,exit);dialog.append(header);
@@ -33,7 +33,16 @@
   dialog.addEventListener('keydown',e=>{e.stopPropagation();const k=e.key.toLowerCase();if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){e.preventDefault();keys.add(k);}if(k===' '&&e.target.tagName!=='BUTTON'){e.preventDefault();fire(player,performance.now());}});dialog.addEventListener('keyup',e=>{e.stopPropagation();keys.delete(e.key.toLowerCase());});
   function draw(now){if(!dialog.open)return;frame=requestAnimationFrame(draw);const dt=last?(now-last)/1000:0;last=now;if(document.hidden)return;step(player,{x:move.x+Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft')),y:move.y+Number(keys.has('s')||keys.has('arrowdown'))-Number(keys.has('w')||keys.has('arrowup'))},dt);if(firing)fire(player,now);if(now-lastDraw<32)return;lastDraw=now;
     const c=canvas.getContext('2d'),R=window.TigerStrikeBattlefieldRenderer;c.save();c.clearRect(0,0,1200,720);c.scale(2,2);window.TigerShowcaseScene.backdrop(c,{width:600,height:360,now,clear:[{x:player.x,y:player.y,r:65},{x:470,y:205,r:70}]});
-    const face=Math.atan2(player.aimY-player.y,player.aimX-player.x);R.drawTiger(c,{x:470,y:205,face:Math.PI,hp:100,hpMax:100},{now,scale:1.35,facing:player.x<470?-1:1});R.drawSoldier(c,{x:player.x,y:player.y,face,eliteAppearance:gear.eliteAppearance||{}},{now,scale:1.6,walking:Math.abs(move.x)+Math.abs(move.y)+keys.size>0,phase:now/130,shotKick:now<player.flashUntil?1:0,showMarker:false,uniformPalette:gear.uniformPalette});
+    const face=Math.atan2(player.aimY-player.y,player.aimX-player.x);
+    gait=window.TigerSoldierMotion?.sample(gait,{x:player.x,y:player.y,face,strideDistance:70},now);
+    R.beginTerrainReactions(c,{id:dialog,now,view:{x:0,y:0,w:600,h:360},directionalActors:true});
+    try{
+      const heading=Math.atan2(player.y-205,player.x-470);
+      R.drawTiger(c,{id:'practice-tiger',x:470,y:205,hp:100,hpMax:100},{now,scale:1.35,heading,facing:player.x<470?-1:1});
+      R.drawSoldier(c,{x:player.x,y:player.y,face,eliteAppearance:gear.eliteAppearance||{}},
+        {now,scale:1.6,mine:true,aiming:true,blend:gait?.blend,moveX:gait?.moveX,moveY:gait?.moveY,phase:gait?.phase,
+          shotKick:now<player.flashUntil?1:0,showMarker:false,uniformPalette:gear.uniformPalette});
+    }finally{R.endTerrainReactions(c);}
     if(now<player.flashUntil){c.strokeStyle=gear.ammoMode==='real'?'#ffab8e':gear.ammoMode==='tranq'?'#8ff0ea':'#ffe17d';c.lineWidth=3;c.beginPath();c.moveTo(player.x+Math.cos(face)*32,player.y-16);c.lineTo(player.aimX,player.aimY);c.stroke();}
     c.fillStyle='#081c2be8';c.fillRect(12,12,576,40);c.fillStyle='#eef8ef';c.font='bold 15px system-ui';c.fillText(`PRACTICE ONLY • ${player.shots} shots • ${player.hits} target hits`,24,37);c.font='13px system-ui';c.fillStyle='#fff2c4';c.fillText('Training tiger • unlimited practice',365,270);c.restore();}
   current={dialog,observe:update};dialog.addEventListener('close',()=>{cancelAnimationFrame(frame);reset();window.removeEventListener('blur',reset);document.removeEventListener('visibilitychange',reset);current=null;dialog.remove();options.onClose?.();},{once:true});document.body.append(dialog);dialog.showModal();update(initial);canvas.focus();frame=requestAnimationFrame(draw);return true;
