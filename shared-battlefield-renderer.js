@@ -5,7 +5,7 @@
 })(typeof globalThis!=="undefined"?globalThis:this,function(waterTerrain,chapterMaps,encounters,routes,fields,vehicleArt,missionTruth){
   "use strict";
 
-  const VERSION="18.41";
+  const VERSION="18.42";
   const TAU=Math.PI*2;
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,Number(value)||0));
   // World-space projection from light above and to the left.
@@ -71,7 +71,7 @@
   // and a new mission cannot inherit an old field of bent grass.
   const terrainFrames=new WeakMap();
   const GRASS_CELL=58,GRASS_RECOVERY_MS=430;
-  function beginTerrainReactions(ctx,{id,now=Date.now(),view,waterZones=[],heavy=false,riverCrossing=false,footingLevel=0,directionalActors=false}={}){
+  function beginTerrainReactions(ctx,{id,now=Date.now(),view,waterZones=[],heavy=false,riverCrossing=false,footingLevel=0,footingSite=null,directionalActors=false}={}){
     const previous=terrainFrames.get(ctx);
     const bends=previous&&previous.id===id?previous.bends:new Map();
     for(const [key,bend] of bends)if(now-bend.at>=GRASS_RECOVERY_MS||now<bend.at)bends.delete(key);
@@ -82,7 +82,7 @@
     const riverActors=crossingZones.length?(previous?.id===id&&previous.riverActors?previous.riverActors:new Map()):null;
     const directions=directionalActors?(previous?.id===id&&previous.directions||new Map()):null;
     const riverTracks=crossingZones.length?(previous?.id===id&&previous.riverTracks||[]):null;
-    terrainFrames.set(ctx,{active:true,id,now,inView,waterZones,crossingZones,riverActors,riverTracks,compactRiver,directions,footing:mountainFootingFor(footingLevel),heavy:terrainDetailReduced({heavy}),
+    terrainFrames.set(ctx,{active:true,id,now,inView,waterZones,crossingZones,riverActors,riverTracks,compactRiver,directions,footing:mountainFootingFor(footingLevel)||fieldFootingFor(footingSite,waterZones,previous?.footing),heavy:terrainDetailReduced({heavy}),
       soft:!!globalThis.TigerCombatFeel?.settings().reducedFlashes,bends,
       canopyBends:previous&&previous.id===id?previous.canopyBends:new Map(),
       canopyBranches:previous&&previous.id===id?previous.canopyBranches:new Map(),
@@ -1078,8 +1078,9 @@
         const reach=front?(leap*9+landing*3)+(side>0?swipe*12:0):0;
         const base=front?(rear?-2:13):(rear?13:1);
         const lift=step.lift*stride+step.settle*(climb*(front?5:2)+brake*(front?2:1));
-        const py=base+10+step.offset*stride*(rear?-1:1)-lift+reach;
+        const groundY=base+10+step.offset*stride*(rear?-1:1)-lift+reach;
         const px=side*(front?10.5:11.5)+slant*(front?7:-4)+side*Math.max(landing,swipe*.4,brake*.35)*4;
+        const py=groundY-stairFootHeight(footing,px,groundY,scale,1);
         line(ctx,dark,9,[[px,base-12],[px-side*1.9,py-8],[px,py]]);
         line(ctx,coat,6,[[px,base-12],[px-side*1.9,py-8],[px,py-1]]);
         line(ctx,stripe,1.8,[[px-3,py-8],[px+3,py-7]]);
@@ -2407,6 +2408,88 @@
     return plan;
   }
 
+  function fieldFootingFor(site,waterZones,previous){
+    if(!site)return null;
+    const {width,height,ridge,route=[],peaks=[],keepouts=[],grid}=site;
+    const bridges=waterZones.flatMap(zone=>zone.bridges||[]);
+    const key=JSON.stringify([width,height,ridge,route,peaks,bridges,keepouts,grid]);
+    if(previous?.key===key)return previous;
+    const paths=[],rocks=[];
+    const clear=(x,y,pad)=>x>pad&&x<width-pad&&y>pad&&y<height-pad&&
+      !keepouts.some(p=>Math.hypot(x-p.x,y-p.y)<Math.max(70,Number(p.r)||0)+pad)&&
+      !waterZones.some(zone=>waterTerrain.overlaps(zone,{x:x-pad,y:y-pad,w:pad*2,h:pad*2}));
+    const alongside=(start,end,span)=>{
+      const {x,y}=start;
+      const samples=Math.ceil(Math.hypot(end.x-x,end.y-y)/42);
+      return samples>0&&Array.from({length:samples+1},(_,i)=>i/samples)
+        .every(t=>clear(x+(end.x-x)*t,y+(end.y-y)*t,span));
+    };
+    const addRidge=(points,index)=>{
+      const heights=points.map((_,i)=>i===0||i===points.length-1?0:Math.min(110,46+i*16));
+      if(points.length===2)heights[1]=Math.min(88,Math.hypot(points[1].x-points[0].x,points[1].y-points[0].y)*.2);
+      const path=makeMountainPath(points,heights,112,'ridge');
+      let hasPath=false;
+      for(const segment of path.segments){
+        if(segment.len<190)continue;
+        // Retain the part of the authored trail between the water and the
+        // objective clearings. A long segment may have several dry stretches.
+        const count=Math.ceil(segment.len/35),dryRanges=[];
+        let startAt=null;
+        for(let i=0;i<=count;i++){
+          const at=segment.len*i/count,{x,y}=mountainPoint(segment,at);
+          if(clear(x,y,77)){
+            startAt??=at;
+          }else if(startAt!==null){
+            dryRanges.push([startAt,segment.len*(i-1)/count]);
+            startAt=null;
+          }
+        }
+        if(startAt!==null)dryRanges.push([startAt,segment.len]);
+        for(const [from,to] of dryRanges){
+          if(to-from<170)continue;
+          const heightAt=at=>segment.height+segment.rise*at/segment.len;
+          const dry=makeMountainPath([mountainPoint(segment,from),mountainPoint(segment,to)],
+            [heightAt(from),heightAt(to)],path.width,path.kind);
+          const ramp=dry.segments[0];
+          if(ramp.len>200&&Math.abs(ramp.rise)>20)addMountainSteps(ramp,ramp.len*.52);
+          paths.push(dry);hasPath=true;
+          const rock=mountainPoint(ramp,ramp.len*.57,(index%2?1:-1)*192);
+          if(clear(rock.x,rock.y,91))rocks.push([rock.x,rock.y,.82]);
+        }
+      }
+      return hasPath;
+    };
+    for(const [i,bridge] of bridges.entries()){
+      const x=bridge.x+bridge.w/2,top=bridge.y,bottom=top+bridge.h;
+      if(top>248)paths.push(makeMountainPath([{x,y:top-230},{x,y:top}],[0,29],94,'bridge'));
+      if(bottom<height-248)paths.push(makeMountainPath([{x,y:bottom},{x,y:bottom+230}],[29,0],94,'bridge'));
+      // The side stair is outside the roadway. The deck and the center approach remain ramped.
+      for(const side of [1,-1]){
+        const start={x:x+side*131,y:top-290},end={x:x+side*105,y:top-65};
+        if(!alongside(start,end,39))continue;
+        const stairs=makeMountainPath([start,end],[0,35],62,'footpath');
+        addMountainSteps(stairs.segments[0],stairs.segments[0].len*.54);
+        paths.push(stairs);
+        const rock={x:x+side*233,y:top-156};
+        if(clear(rock.x,rock.y,74))rocks.push([rock.x,rock.y,.56]);
+        break;
+      }
+    }
+    const routed=route.length>1&&addRidge(route,0);
+    if(ridge&&!routed){
+      const vertical=grid==='trail'?[]:grid==='district'?Array.from({length:Math.ceil(width/1200)},(_,i)=>606+i*1200):[.28,.54,.81].map(x=>x*width);
+      const horizontal=grid==='trail'?[]:grid==='district'?Array.from({length:Math.ceil(height/1100)},(_,i)=>536+i*1100):[.24,.50,.76].map(y=>y*height);
+      for(const [i,[x,y]] of [[.23,.37],[.37,.30],[.69,.36],[.68,.63],[.24,.63],[.46,.66]].entries()){
+        const start={x:x*width-140,y:y*height+100},end={x:x*width+140,y:y*height-120};
+        if(vertical.some(road=>road>start.x-120&&road<end.x+120)||
+          horizontal.some(road=>road>end.y-119&&road<start.y+119))continue;
+        if(addRidge([start,end],i))break;
+      }
+    }
+    for(const p of peaks)if(clear(p.x,p.y,105))rocks.push([p.x,p.y,1.12]);
+    return {key,paths,rocks};
+  }
+
   function groundFooting(ctx,x,y,options,blend,heading,facing){
     const paths=activeTerrain(ctx)?.footing?.paths;
     if(!paths||options.noGround||blend<=.03)return null;
@@ -2511,7 +2594,8 @@
   function prepareMountainForeground(ctx,view,clearZones,onRoad,waterZones){
     const frame=activeTerrain(ctx);
     if(!frame?.footing)return;
-    const rocks=mountainOutcrops.flatMap(([x,y,size])=>{
+    const outcrops=frame.footing.rocks||mountainOutcrops;
+    const rocks=outcrops.flatMap(([x,y,size])=>{
       const left=x-109*size,top=y-139*size,w=218*size,h=178*size;
       if(left+w<view.x||left>view.x+view.w||top+h<view.y||top>view.y+view.h||
         onRoad(x,y+27*size,12*size)||nearMountainPath(frame.footing.paths,x,y+27*size,12*size)||
@@ -2654,12 +2738,24 @@
     ctx.restore();
   }
 
+  function nearFieldFooting(ctx,x,y,pad){
+    const footing=activeTerrain(ctx)?.footing;
+    return !!footing?.key&&nearMountainPath(footing.paths,x,y,pad);
+  }
+  function drawFieldFooting(ctx,view,{clearZones=[],onRoad=()=>false,heavy=false}={}){
+    const frame=activeTerrain(ctx);
+    if(!frame?.footing?.key)return;
+    drawMountainFootingGround(ctx,frame.footing.paths,view,terrainDetailReduced({heavy}),onRoad);
+    prepareMountainForeground(ctx,view,clearZones,onRoad,frame.waterZones);
+  }
+
   function drawStoryMapFoundation(ctx,options={}){
     options={...options,clearZones:[...(options.clearZones||[]),...(routes?.shelters(options.routesEnabled===false?0:options.level,{width:options.worldW,height:options.worldH})||[]).map(s=>({...s,r:120,objective:true})),...(fields?.fixtures(options.fieldsEnabled===false?0:options.level,{width:options.worldW,height:options.worldH})||[]).map(s=>({...s,r:100,objective:true}))]};
     const chapterMap=Number(options.level)>0?chapterMaps?.forMission(options.level):null;
     if(chapterMap)options={...options,family:chapterMap.family,waterZones:options.useMissionWater?options.waterZones:chapterMap.waterZones};
     const footing=activeTerrain(ctx)?.footing;
     const mountain=footing?.level===Number(options.level)?footing.paths:null;
+    const fieldPaths=footing?.key?footing.paths:null;
     const random=(i,salt)=>seeded(i+(chapterMap?.seed||0),salt);
     const worldW=Math.max(900,Number(options.worldW)||900),worldH=Math.max(760,Number(options.worldH)||760);
     const view=options.view||{x:0,y:0,w:worldW,h:worldH},family=String(options.family||storyFamilyForLevel(options.level));
@@ -2676,14 +2772,15 @@
       ctx.lineCap="round";ctx.lineJoin="round";
       ctx.strokeStyle=family==="forest"?"rgba(214,180,125,.36)":"rgba(250,204,21,.78)";ctx.lineWidth=Math.max(3,width*.055);ctx.setLineDash(dash?[22,24]:[36,30]);ctx.beginPath();ctx.moveTo(points[0][0],points[0][1]);for(const p of points.slice(1))ctx.lineTo(p[0],p[1]);ctx.stroke();ctx.setLineDash([]);ctx.restore();
     };
-    const tree=(x,y,s=1)=>{if(visible(x,y,58*s)&&!onRoad(x,y,20*s)&&!wet(x,y,16*s))drawMapTree(ctx,x,y,s,{heavy:options.heavy,clearZones:options.clearZones});};
+    const tree=(x,y,s=1)=>{if(visible(x,y,58*s)&&!onRoad(x,y,20*s)&&!wet(x,y,16*s)&&(!fieldPaths||!nearMountainPath(fieldPaths,x,y,20*s)))drawMapTree(ctx,x,y,s,{heavy:options.heavy,clearZones:options.clearZones});};
     const house=(x,y,s=1)=>{
-      if(!visible(x,y,options.canopy?420:85*s)||onRoad(x,y,43*s)||wet(x,y,40*s))return;
+      if(!visible(x,y,options.canopy?420:85*s)||onRoad(x,y,43*s)||wet(x,y,40*s)||fieldPaths&&nearMountainPath(fieldPaths,x,y,60*s))return;
       if(options.canopy)canopyStructures.push({x:x-46*s,y:y-49*s,w:92*s,h:87*s});
       if(visible(x,y,85*s))drawMapHouse(ctx,x-34*s,y-21*s,68*s,48*s,{roof:'#8f5437',roofRise:27*s,heavy:options.heavy,clearZones:options.clearZones});
     };
     const building=(x,y,w,h)=>{
       const inView=visible(x,y,Math.max(w,h));
+      if(fieldPaths&&nearMountainPath(fieldPaths,x,y,Math.max(w,h)*.57))return;
       if((!inView&&!options.night&&!(options.canopy&&visible(x,y,420)))||wet(x,y,Math.max(w,h)*.65))return;
       if(options.canopy)canopyStructures.push({x:x-w/2-14,y:y-h/2-15,w:w+28,h:h+30});
       if(options.night)nightBuildings.push({x,y,w,h});
@@ -2705,30 +2802,36 @@
     for(const zone of options.waterZones||[])drawMapWater(ctx,zone,{view,heavy:options.heavy,now:options.now});
     drawRainPuddles(ctx,view,{weather:options.weather,now:options.now,waterZones:options.waterZones,blockedRects:options.blockedRects,underRoads:true});
 
+    const finishFooting=()=>drawFieldFooting(ctx,view,{clearZones:options.clearZones,onRoad,heavy:options.heavy});
     if(options.trails?.length){
       path(options.trails.map(p=>[p.x,p.y]),options.trailWidth??66,'#8b7960','#4b5949',true);
+      finishFooting();
       for(let i=0;i<175;i++){const x=50+random(i,23)*(worldW-100),y=55+random(i,61)*(worldH-110);tree(x,y,.85+random(i,91)*.48);}
-      for(const peak of options.mountain?.peaks||[])if(visible(peak.x,peak.y,220)&&!wet(peak.x,peak.y,160)&&!onRoad(peak.x,peak.y,130))drawMountainRock(ctx,peak.x,peak.y,1.35,{clearZones:options.clearZones});
+      for(const peak of fieldPaths?[]:options.mountain?.peaks||[])if(visible(peak.x,peak.y,220)&&!wet(peak.x,peak.y,160)&&!onRoad(peak.x,peak.y,130))drawMountainRock(ctx,peak.x,peak.y,1.35,{clearZones:options.clearZones});
     }else if(family==="forest"){
       // A permanent north/south track connects the river bridge to both banks.
       path([[worldW*.5,0],[worldW*.5,worldH]],72,"#665038","rgba(31,41,30,.68)",true);
       path([[0,worldH*.18],[worldW*.25,worldH*.29],[worldW*.49,worldH*.23],[worldW*.75,worldH*.35],[worldW,worldH*.28]],72,"#665038","rgba(31,41,30,.68)",true);
       path([[0,worldH*.55],[worldW*.24,worldH*.48],[worldW*.47,worldH*.54],[worldW*.69,worldH*.42],[worldW,worldH*.49]],88,"#70583e","rgba(31,41,30,.68)",true);
       path([[0,worldH*.79],[worldW*.28,worldH*.72],[worldW*.51,worldH*.78],[worldW*.73,worldH*.66],[worldW,worldH*.72]],80,"#69533b","rgba(31,41,30,.68)",true);
+      finishFooting();
       for(let i=0;i<190;i++){const x=50+random(i,23)*(worldW-100),y=55+random(i,61)*(worldH-110);const band=[.18,.29,.23,.35,.28];if(Math.abs(y-worldH*(band[i%band.length]||.5))<75)continue;tree(x,y,.72+random(i,91)*.38);}
       // Permanent ranger hamlets belong to the chapter, not one mission.
       for(const [x,y] of [[.10,.39],[.14,.39],[.38,.37],[.42,.37],[.62,.60],[.66,.60],[.83,.56],[.87,.56]])house(worldW*x,worldH*y,1.3);
     }else if(family==="suburbs"){
       const roads=[worldH*.21,worldH*.52,worldH*.80];for(const y of roads)path([[0,y],[worldW*.25,y-worldH*.015],[worldW*.5,y+worldH*.018],[worldW*.75,y-worldH*.012],[worldW,y]],96,"#4b5563","#26303d");
       path([[worldW*.18,0],[worldW*.20,worldH*.3],[worldW*.18,worldH*.62],[worldW*.21,worldH]],78,"#4b5563","#26303d");path([[worldW*.70,0],[worldW*.72,worldH*.34],[worldW*.70,worldH*.65],[worldW*.73,worldH]],78,"#4b5563","#26303d");
+      finishFooting();
       for(let i=0;i<48;i++){const col=i%8,row=Math.floor(i/8),x=worldW*(.08+col*.12),y=worldH*(.10+row*.16);house(x,y,.82+((i%3)*.08));}
       for(let i=0;i<52;i++)tree(40+random(i,33)*(worldW-80),40+random(i,79)*(worldH-80),.65+random(i,17)*.28);
     }else if(family==="downtown"){
       const xs=[.12,.32,.52,.72,.90].map(v=>worldW*v),ys=[.15,.36,.58,.80].map(v=>worldH*v);for(const x of xs)path([[x,0],[x,worldH]],92,"#475569","#172033");for(const y of ys)path([[0,y],[worldW,y]],96,"#475569","#172033");
+      finishFooting();
       for(let i=0;i<38;i++){const x=worldW*(.05+(i%6)*.17),y=worldH*(.08+Math.floor(i/6)*.15);building(x,y,105+(i%3)*22,76+(i%4)*14);}
     }else{
       ctx.fillStyle="rgba(245,158,11,.08)";for(let i=0;i<7;i++){const x=worldW*(.08+i*.14);ctx.save();ctx.translate(x,worldH*.18);ctx.rotate(-.42);ctx.fillRect(-8,-160,16,320);ctx.restore();}
       path([[0,worldH*.48],[worldW,worldH*.48]],108,"#44464b","#202226");path([[worldW*.52,0],[worldW*.52,worldH]],96,"#44464b","#202226");
+      finishFooting();
       if(mountain)drawMountainFootingGround(ctx,mountain,view,terrainDetailReduced(options),onRoad);
       for(let i=0;i<24;i++){
         const x=worldW*(.08+(i%6)*.17),y=worldH*(.16+Math.floor(i/6)*.22);
@@ -3444,5 +3547,5 @@
     ctx.restore();
   }
 
-  return Object.freeze({VERSION,beginTerrainReactions,endTerrainReactions,drawRiverCrossingGround,drawCanopyForeground,drawMountainForeground,reserveCanopyLabel,contactStep,drawGroundShadow,drawMountainRock,drawRescueDevice,drawCaptureCageFinish,drawCommanderBanner,drawWildlifeRifle,drawMedDrone,drawSoldierPortrait,drawVehicle,drawVehicleShadow,drawHelicopterPad,helicopterLandingPose,helicopterTakeoffPose,drawCorridorTruck,roadVehiclePose,truckExitLane,drawBoardingTransport,rescueBoatDeparturePose,rescueFerryPose,drawRescueBoatScene,drawCaptureCage,sceneryOpacity,routeBlockers,drawCollisionBoundary,drawObjectiveBeacon,storyFamilyForLevel,drawGroundTexture,drawTerrainPath,drawMapTree,drawMapHouse,drawMapWaterSurface,drawMapWater,drawWaterBridges,drawRainPuddles,drawMapLighting,stormWeather,drawStormRain,drawNightRescueGround,nightRoadsideTruck,drawRoadsideLights,territorySites,drawTerritoryClues,drawStoryMapFoundation,drawSoldier,drawCivilian,drawShelterArrival,noteTigerSteering,sampleTigerTurn,trackTigerTurn,tigerVisualState,drawTiger,drawBattlefieldFinish});
+  return Object.freeze({VERSION,beginTerrainReactions,endTerrainReactions,drawRiverCrossingGround,drawCanopyForeground,drawMountainForeground,drawFieldFooting,nearFieldFooting,reserveCanopyLabel,contactStep,drawGroundShadow,drawMountainRock,drawRescueDevice,drawCaptureCageFinish,drawCommanderBanner,drawWildlifeRifle,drawMedDrone,drawSoldierPortrait,drawVehicle,drawVehicleShadow,drawHelicopterPad,helicopterLandingPose,helicopterTakeoffPose,drawCorridorTruck,roadVehiclePose,truckExitLane,drawBoardingTransport,rescueBoatDeparturePose,rescueFerryPose,drawRescueBoatScene,drawCaptureCage,sceneryOpacity,routeBlockers,drawCollisionBoundary,drawObjectiveBeacon,storyFamilyForLevel,drawGroundTexture,drawTerrainPath,drawMapTree,drawMapHouse,drawMapWaterSurface,drawMapWater,drawWaterBridges,drawRainPuddles,drawMapLighting,stormWeather,drawStormRain,drawNightRescueGround,nightRoadsideTruck,drawRoadsideLights,territorySites,drawTerritoryClues,drawStoryMapFoundation,drawSoldier,drawCivilian,drawShelterArrival,noteTigerSteering,sampleTigerTurn,trackTigerTurn,tigerVisualState,drawTiger,drawBattlefieldFinish});
 });

@@ -2516,6 +2516,14 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
   function activeSharedStoryBattlefield(snap){
     return snap?.launchType==="shared-story"&&snap.status==="active"&&!snap.expedition;
   }
+  function squadFootingSite(snap,width,height){
+    if(snap.status!=='active')return null;
+    const mountain=snap.expedition?.scene?.kind==='mountain'?snap.expedition.scene:null;
+    const keepouts=[snap.extraction,snap.rescueHouse,snap.expedition?.helicopter,...(snap.checkpoints||[])]
+      .filter(point=>Number.isFinite(point?.x)&&Number.isFinite(point?.y)).map(({x,y,r})=>({x,y,r}));
+    return {width,height,grid:mountain?'trail':'operation',ridge:!!mountain||['alpha-hunt','endless-survival'].includes(snap.launchType),
+      route:mountain?.path,peaks:mountain?.peaks,keepouts};
+  }
   function drawStoryCivilian(ctx,civ,rescued,arrivalHint,escort,uiScale=1,reduced=false,landingLabels=null){
     const renderNow=Number(state.snapshot?.serverNow||Date.now())+Math.min(1000,Math.max(0,performance.now()-Number(state.snapshotReceivedAt||performance.now())));
     const arrival=arrivalHint===undefined?window.TigerCivilianRescue?.arrivalFrame(civ.rescueArrival,renderNow):arrivalHint;
@@ -3179,13 +3187,14 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       const weather=stormExtraction?'storm':String(snap.mission?.weatherFx||'clear');
       battlefield?.drawRainPuddles?.(ctx,view,{weather,waterZones:snap.waterZones,now:Date.now(),storm,
         roadKeepout:storm?(x,y,r)=>nearRoad(x,y,roadW/2+r+6):null});
+      battlefield?.drawFieldFooting?.(ctx,view,{clearZones:sceneryClearZones,onRoad:nearRoad});
       battlefield?.drawRiverCrossingGround?.(ctx);
     }
 
     for(let i=0;i<(sharedStoryFoundation?0:(endlessSurvival?105:(denAssault?150:(villageSiege?185:(convoyRescue?210:(alphaHunt?175:(stormExtraction?125:(tigerKingChapter?315:(tigerTerritoryChapter?290:240)))))))));i++){
       const x=70+((i*337+53)%Math.max(100,Math.floor(worldW-140)));
       const y=80+((i*191+97)%Math.max(100,Math.floor(worldH-180)));
-      if(!visible(x,y,70)||nearRoad(x,y,88)||y>riverTop-55||inWaterZone(x,y,48)) continue;
+      if(!visible(x,y,70)||nearRoad(x,y,88)||y>riverTop-55||inWaterZone(x,y,48)||battlefield?.nearFieldFooting?.(ctx,x,y,36)) continue;
       if(denAssault && i%3===0){ctx.fillStyle=i%2?"#78716c":"#57534e";ctx.beginPath();ctx.ellipse(x,y,18+(i%5)*4,13+(i%4)*3,(i%7)*.22,0,Math.PI*2);ctx.fill();}
       else drawStoryTree(ctx,x,y,.68+(i%5)*.075);
     }
@@ -3193,7 +3202,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     for(let i=0;i<(sharedStoryFoundation?0:(endlessSurvival?6:(denAssault?12:(villageSiege?58:(convoyRescue?18:(alphaHunt?8:(stormExtraction?14:(tigerKingChapter?18:(tigerTerritoryChapter?12:34)))))))));i++){
       const x=100+((i*421+160)%Math.max(140,Math.floor(worldW-280)));
       const y=110+((i*263+120)%Math.max(140,Math.floor(riverTop-260)));
-      if(!visible(x,y,210)||nearRoad(x+80,y+52,125)||inWaterZone(x+80,y+52,110)) continue;
+      if(!visible(x,y,210)||nearRoad(x+80,y+52,125)||inWaterZone(x+80,y+52,110)||battlefield?.nearFieldFooting?.(ctx,x+80,y+52,104)) continue;
       drawStoryBuilding(ctx,x,y,142+(i%3)*14,88+(i%2)*12,roofColors[i%roofColors.length],true,(stormExtraction||denAssault)&&i%3===0);
     }
     const nightFang=snap.launchType==="live-squad"&&snap.mission?.title==="Operation Night Fang";
@@ -3794,7 +3803,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     const activeCampaign=activeSharedStoryBattlefield(snap);
     battlefield?.beginTerrainReactions?.(ctx,{id:`${snap.code}:${snap.startedAt}`,now:performance.now(),view,waterZones:snap.waterZones,
       riverCrossing:snap.status==='active',
-      footingLevel:activeCampaign?chapterLevel:0,directionalActors:snap.status==='active'});
+      footingLevel:activeCampaign?chapterLevel:0,footingSite:squadFootingSite(snap,worldW,worldH),directionalActors:snap.status==='active'});
     drawExpandedDistrict(ctx,snap,view);
     const mountainSnow=activeCampaign&&chapterLevel>=52&&chapterLevel<=60&&Number(snap.mission?.snowstormIntensity)>0;
     if(mountainSnow)drawSnowstormOverlay(ctx,snap,view,now,canvas.getBoundingClientRect().width<=500||window.TigerSmoothPlay?.policy()?.battery);

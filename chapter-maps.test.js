@@ -89,16 +89,17 @@ test('jungle canopy placement is stable per chapter and stays off riverbeds and 
   }
 });
 
-test('all playable battlefields enable wet crossings and directional characters while keeping mode terrain',()=>{
+test('all playable battlefields opt into wet crossings and terrain footing without replacing authored routes',()=>{
   // Execute the options from each client without running its game loop.
   const config=source=>{
-    const match=source.match(/(const activeCampaign=[^;]+;)\s*battlefield\?\.beginTerrainReactions\?\.\(ctx,(\{[^;]+riverCrossing:[^;]+\})\);/);
+    const match=source.match(/(const (?:activeCampaign|footingLevel)=[^;]+;)\s*battlefield\?\.beginTerrainReactions\?\.\(ctx,(\{[^;]+riverCrossing:[^;]+\})\);/);
     assert(match,'client passes river crossing options to the shared painter');
-    const active=Array.from(source.matchAll(/^([ ]*)function active(?:Solo(?:Story)?|SharedStory)Battlefield\([^)]*\)\{[\s\S]*?\n\1\}/gm),match=>match[0]);
+    const active=Array.from(source.matchAll(/^([ ]*)function (?:active(?:Solo|SharedStory)Battlefield|soloFootingSite|squadFootingSite)\([^)]*\)\{[\s\S]*?\n\1\}/gm),match=>match[0]);
     assert(active.length,'client identifies the active battlefield');
     return vm.runInNewContext(`input=>{const {S,snap,waterZones:__mapWaterZones,tutorial,hq}=input,chapterLevel=Number(snap?.storyMissionLevel);
       const performance={now:()=>1000},window={__TUTORIAL_MODE__:tutorial},STORY_VARIANTS={CAMPAIGN:'campaign'};
-      const baseHqActive=()=>hq,frameIsSlow=()=>false,view={},camX=0,camY=0,viewW=360,viewH=580;
+      const baseHqActive=()=>hq,frameIsSlow=()=>false,view={},camX=0,camY=0,viewW=360,viewH=580,worldW=4800,worldH=2800;
+      const missionProgressForWorld=()=>S.storyLevel;
       const rescueEventActive=()=>['monsoon-solo','monsoon-rescue'].includes(snap?.launchType);
       ${active.join('\n')}
       ${match[1]}return (${match[2]});}`);
@@ -112,6 +113,7 @@ test('all playable battlefields enable wet crossings and directional characters 
     assert.equal(soloOptions.riverCrossing,true);
     assert.equal(soloOptions.footingLevel,level);
     assert.equal(soloOptions.directionalActors,true);
+    assert.equal(soloOptions.footingSite.width,4800);
     const options=squad({snap:{...snap,storyMissionLevel:level,waterZones}});
     assert.equal(options.riverCrossing,true);
     assert.equal(options.waterZones,waterZones);
@@ -119,16 +121,19 @@ test('all playable battlefields enable wet crossings and directional characters 
     assert.equal(options.directionalActors,true);
   }
   for(const input of [
-    {tutorial:true,S:{_missionStartAt:0}}, {S:{mode:'Arcade'}}, {S:{mode:'Survival'}}, {S:{storyVariant:'gauntlet'}}
+    {tutorial:true,S:{_missionStartAt:0}}, {S:{mode:'Arcade',arcadeLevel:54}}, {S:{mode:'Survival'}}
   ]){
     const options=solo({...input,S:{...S,...input.S,storyLevel:1}});
     assert.equal(options.riverCrossing,true);
     assert.equal(options.footingLevel,0);
+    assert.equal(options.footingSite.width,4800);
     assert.equal(options.directionalActors,true);
   }
+  assert.equal(solo({S:{...S,storyLevel:54,storyVariant:'gauntlet'}}).footingLevel,54);
   for(const input of [{hq:true},{S:{missionEnded:true}},{S:{_missionStartAt:0}}]){
     const options=solo({...input,S:{...S,...input.S}});
     assert.equal(options.riverCrossing,false);
+    assert.equal(options.footingSite,null);
     assert.equal(options.directionalActors,false);
   }
   for(const launchType of [
@@ -138,12 +143,14 @@ test('all playable battlefields enable wet crossings and directional characters 
     const options=squad({snap:{launchType,status:'active'}});
     assert.equal(options.riverCrossing,true,launchType);
     assert.equal(options.footingLevel,0,launchType);
+    assert.equal(options.footingSite.ridge,['alpha-hunt','endless-survival'].includes(launchType),launchType);
     assert.equal(options.directionalActors,true,launchType);
   }
   for(const change of [{status:'complete'},{launchType:'monsoon-rescue',status:'waiting'},
     {launchType:'expedition-solo',expedition:{id:'river-gate'},status:'failed'}]){
     const options=squad({snap:{...snap,...change}});
     assert.equal(options.riverCrossing,false);
+    assert.equal(options.footingSite,null);
     assert.equal(options.directionalActors,false);
   }
   const riverMissions=[
@@ -155,6 +162,7 @@ test('all playable battlefields enable wet crossings and directional characters 
     const options=squad({snap:{...snap,storyMissionLevel:0,...mission}});
     assert.equal(options.riverCrossing,true);
     assert.equal(options.footingLevel,0);
+    assert.equal(options.footingSite.width,4800);
     assert.equal(options.directionalActors,true);
   }
 });

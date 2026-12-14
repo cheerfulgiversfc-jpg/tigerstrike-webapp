@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5350";
+const TS_BUILD = "5351";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -49834,9 +49834,13 @@ function renderPlayerExperience(){
 function activeSoloBattlefield(){
   return !baseHqActive()&&!S.missionEnded&&(!!S._missionStartAt||!!window.__TUTORIAL_MODE__);
 }
-function activeSoloStoryBattlefield(){
-  return activeSoloBattlefield()&&S.mode==="Story"&&!window.__TUTORIAL_MODE__&&
-    (S.storyVariant||STORY_VARIANTS.CAMPAIGN)===STORY_VARIANTS.CAMPAIGN;
+function soloFootingSite(width,height){
+  if(!activeSoloBattlefield())return null;
+  const tutorial=window.__TUTORIAL_MODE__;
+  const ridge=!tutorial&&(S.mode==='Survival'||S.mode==='Arcade'&&Number(S.arcadeLevel)>=51&&Number(S.arcadeLevel)<=60);
+  const keepouts=[S.evacZone,S.evacRoute?.active?S.evacRoute:null,S.extractionSequence?.active?S.extractionSequence:null]
+    .filter(point=>Number.isFinite(point?.x)&&Number.isFinite(point?.y)).map(({x,y,r})=>({x,y,r}));
+  return {width,height,ridge,grid:'district',keepouts};
 }
 function drawSoloTigerAttackWarnings(now=Date.now()){
   const cssWidth=cv.getBoundingClientRect().width;
@@ -54369,6 +54373,7 @@ function drawSharedStoryDistrictScenery(offsetX=0, offsetY=0, heavy=false, view=
   // These are the same fixed measurements used by Shared Story co-op. Story's
   // world can be larger than a co-op room, so repeat the district instead of
   // stretching houses and trees into oversized obstacles.
+  const nearFooting=(x,y,pad)=>globalThis.TigerStrikeBattlefieldRenderer?.nearFieldFooting?.(ctx,offsetX+x,offsetY+y,pad);
   const houses = [
     [68,86,150,94,"#9a5c38"], [930,82,165,100,"#7c4a32"],
     [82,650,154,102,"#72452f"], [735,700,142,94,"#9a5c38"],
@@ -54377,7 +54382,7 @@ function drawSharedStoryDistrictScenery(offsetX=0, offsetY=0, heavy=false, view=
   for(const [x,y,width,height,roof] of houses){
     if(view&&(offsetX+x+width+20<view.x||offsetX+x-20>view.x+view.w||offsetY+y+height+30<view.y||offsetY+y-60>view.y+view.h))continue;
     if(waterZones.some(z=>globalThis.TigerWaterTerrain?.overlaps(z,{x:offsetX+x-12,y:offsetY+y-30,w:width+26,h:height+45},12)))continue;
-    drawSharedStoryHouse(offsetX + x, offsetY + y, width, height, roof,clearZones);
+    if(!nearFooting(x+width/2,y+height/2,width*.56))drawSharedStoryHouse(offsetX+x,offsetY+y,width,height,roof,clearZones);
   }
   const treeCount = heavy ? 26 : 48;
   for(let i=0; i<treeCount; i++){
@@ -54386,7 +54391,7 @@ function drawSharedStoryDistrictScenery(offsetX=0, offsetY=0, heavy=false, view=
     if((x>515&&x<700)||(y>440&&y<630)||((x>40&&x<255)&&(y>45&&y<210))||((x>900&&x<1165)&&(y>45&&y<220))||((x>55&&x<265)&&(y>620&&y<790))||((x>700&&x<900)&&(y>670&&y<825))||((x>950&&y>820))) continue;
     if(waterZones.some(z=>globalThis.TigerWaterTerrain?.overlaps(z,{x:offsetX+x-35,y:offsetY+y-45,w:70,h:75},8)))continue;
     if(view&&(offsetX+x<view.x-75||offsetX+x>view.x+view.w+75||offsetY+y<view.y-75||offsetY+y>view.y+view.h+75))continue;
-    drawSharedStoryTree(offsetX + x, offsetY + y, .72 + (i % 4) * .1,clearZones);
+    if(!nearFooting(x,y,36))drawSharedStoryTree(offsetX+x,offsetY+y,.72+(i%4)*.1,clearZones);
   }
 }
 
@@ -54440,6 +54445,7 @@ function drawSharedStoryDistrictFoundation(w, h, heavy=false, view={x:0,y:0,w,h}
     for(const [x,y,ww,hh] of [[68,86,150,94],[930,82,165,100],[82,650,154,102],[735,700,142,94],[980,855,156,104],[335,730,138,90]])houseRects.push({x:ox+x-12,y:oy+y-30,w:ww+26,h:hh+45});
   }
   globalThis.TigerStrikeBattlefieldRenderer?.drawRainPuddles?.(ctx,view,{weather:terrainOptions.weather,now:terrainOptions.now,waterZones,blockedRects:houseRects});
+  renderer?.drawFieldFooting?.(ctx,view,{clearZones,heavy});
   renderer?.drawRiverCrossingGround?.(ctx);
   for(let oy=Math.max(0,Math.floor((view.y-160)/1100)*1100);oy<Math.min(h,view.y+view.h+160);oy+=1100)for(let ox=Math.max(0,Math.floor((view.x-180)/1200)*1200);ox<Math.min(w,view.x+view.w+180);ox+=1200)drawSharedStoryDistrictScenery(ox,oy,heavy,view,clearZones,waterZones);
   renderer?.drawMapLighting?.(ctx,view,{worldW:w,worldH:h,weather:terrainOptions.weather});
@@ -65187,10 +65193,10 @@ function draw(){
           ctx.translate(shake.x, shake.y);
         }
         ensureMapObstacleCache();
-        const activeCampaign=activeSoloStoryBattlefield();
+        const footingLevel=activeSoloBattlefield()&&S.mode==="Story"&&!window.__TUTORIAL_MODE__?missionProgressForWorld(S):0;
         battlefield?.beginTerrainReactions?.(ctx,{id:window.__TUTORIAL_MODE__?window.TigerTutorial:S._missionRunId||S,now:performance.now(),
           view:{x:camX,y:camY,w:viewW,h:viewH},waterZones:__mapWaterZones,heavy:frameIsSlow(),
-          riverCrossing:activeSoloBattlefield(),footingLevel:activeCampaign?Number(S.storyLevel):0,
+          riverCrossing:activeSoloBattlefield(),footingLevel,footingSite:soloFootingSite(worldW,worldH),
           directionalActors:activeSoloBattlefield()});
         let mapDrawOk = safeTick("drawSceneMap", drawMapScene);
         if(!mapDrawOk){

@@ -1101,6 +1101,43 @@ test('soldier, escort and tiger use different uphill and downhill poses while ke
   assert.deepEqual(frame(art.drawTiger,ridge,1,51,{now:5000,attack}),frame(art.drawTiger,ridge,1,0,{now:5000,attack}));
 });
 
+test('Arcade, Survival and mountain rescues draw usable terrain without adding blockers',()=>{
+  const {missionDefinition}=require('./api/_lib/squad-session');
+  const world={width:4800,height:2800};
+  const options=[
+    {kind:'Arcade',ridge:true,grid:'district',zones:[waterTerrain.river(4800,2800,[606,1806])]},
+    {kind:'Survival',ridge:true,grid:'operation',zones:[waterTerrain.river(4800,2800,[1344,2592])]},
+    ...['forest','ridge'].flatMap(route=>[1,2,3].map(stage=>{
+      const model=missionDefinition({launchType:'expedition-squad',expedition:{id:'mountain-sos',route,stage}});
+      return {kind:`Mountain SOS ${route} ${stage}`,ridge:true,grid:'trail',route:model.expeditionScene.path,peaks:model.expeditionScene.peaks,
+        keepouts:[model.extraction,model.rescueHouse,...model.checkpoints],zones:model.waterZones};
+    }))
+  ];
+  for(const {kind,zones,...site} of options){
+    const {ctx,calls}=canvas(true,360),view={x:0,y:0,w:4800,h:2800};
+    art.beginTerrainReactions(ctx,{id:kind,now:5000,footingSite:{...world,...site},waterZones:zones,view});
+    art.drawFieldFooting(ctx,view,{heavy:true});
+    const route=calls.findIndex(([op,ink])=>op==='strokeStyle'&&ink==='#98866b');
+    assert(route>=0,kind);
+    const stepEdges=calls.flatMap(([op,ink],i)=>op==='strokeStyle'&&ink==='#d0c5a9'?[calls.slice(i+5,i+10)]:[]);
+    for(const edge of stepEdges)for(const [,x,y] of edge)assert(zones.every(zone=>!waterTerrain.contains(zone,x,y)),kind);
+    if(!site.route)assert(stepEdges.length>=3,kind);
+    const start=calls[route+3],end=calls[route+4];
+    const pose={x:(start[1]+end[1])/2,y:(start[2]+end[2])/2,alive:true,hp:100,id:'terrain-hiker'};
+    assert(art.nearFieldFooting(ctx,pose.x,pose.y,8),kind);
+    const direction=Math.atan2(end[2]-start[2],end[1]-start[1]);
+    const movement={blend:.8,phase:.25,moveX:Math.cos(direction),moveY:Math.sin(direction)};
+    for(const draw of [art.drawSoldier,art.drawTiger,art.drawCivilian]){
+      calls.length=0;
+      const anchor=draw(ctx,pose,movement);
+      assert.deepEqual([anchor.x,anchor.y],[pose.x,pose.y]);
+    }
+    art.drawMountainForeground(ctx);
+    assert.deepEqual(art.routeBlockers({}),[]);
+    art.endTerrainReactions(ctx);
+  }
+});
+
 test('Mission 51 stone lips stay on the dry route and show at phone width in Battery Saver',()=>{
   const level=51,{waterZones,world}=require('./chapter-maps').forMission(level);
   function paint(footingLevel,heavy){
