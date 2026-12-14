@@ -766,12 +766,13 @@ test('one low branch follows a brush and springs back without shifting its attac
   assert(soft[1]>-39&&soft[1]<-29);
 });
 
-test('all Story chapters use the same depth-based river poses and keep actor anchors steady',()=>{
+test('all Story chapters use depth-based poses, wet colors, and dry bridges with steady actor anchors',()=>{
   for(const map of require('./chapter-maps').chapters){
     const [river]=map.waterZones,x=1745,bank=waterTerrain.banks(river,x);
     for(const render of [art.drawSoldier,art.drawCivilian,art.drawTiger]){
       const {ctx,calls}=canvas(true),options={scale:1,walking:true,blend:.7,phase:3,moveX:0,moveY:1};
       let now=1000;
+      const wet=()=>calls.some(([op,offset,color])=>op==='colorStop'&&String(color).startsWith('rgb('));
       function pose(y,id='crossing'){
         art.beginTerrainReactions(ctx,{id,now,waterZones:map.waterZones,riverCrossing:true});
         const entity=Object.freeze({id:'actor',x,y,hp:100});
@@ -783,12 +784,12 @@ test('all Story chapters use the same depth-based river poses and keep actor anc
         assert(Number.isFinite(result.labelY));
         art.endTerrainReactions(ctx);
         now+=100;
-        return {cut,body};
+        return {cut,body,wet:wet()};
       }
       const dry=pose(bank.top-8);
       const shallow=pose(bank.top+12);
       const deep=pose(bank.top+bank.half*.57);
-      assert(!dry.cut);
+      assert(!dry.cut&&!dry.wet);
       assert(shallow.cut&&deep.cut&&shallow.cut[4]>deep.cut[4]);
       assert(deep.body[2]>bank.top+bank.half*.57);
       pose(bank.center);
@@ -796,13 +797,15 @@ test('all Story chapters use the same depth-based river poses and keep actor anc
       pose(bank.bottom-10);
       const exit=pose(bank.bottom+18);
       const nextMission=pose(bank.bottom+18,'another-run');
-      assert(!exit.cut&&exit.body[2]<bank.bottom+18);
+      assert(!exit.cut&&exit.body[2]<bank.bottom+18&&exit.wet);
       assert.equal(nextMission.body[2],bank.bottom+18);
+      assert.equal(nextMission.wet,false);
       const bridge=river.bridges[0],bridgeX=bridge.x+bridge.w/2,bridgeY=bridge.y+bridge.h/2;
       art.beginTerrainReactions(ctx,{id:'bridge',now,waterZones:map.waterZones,riverCrossing:true});
       calls.length=0;
       render(ctx,{id:'actor',x:bridgeX,y:bridgeY,hp:100},options);
       assert(!calls.some(row=>row[0]==='rect'&&row[3]===200),'standing on a bridge never clips the actor');
+      assert.equal(wet(),false,'crossing a dry bridge should not soak an actor');
       art.endTerrainReactions(ctx);
     }
   }
@@ -847,8 +850,8 @@ test('Mission 44 keeps wet colors through the exit and stamps fading ground trac
     const {ctx,calls}=canvas(true,360);
     const movement={scale:1,walking:true,blend:.9,moveX:0,moveY:1,phase:.2};
     if(render===art.drawSoldier)movement.uniformPalette={body:'rgba(48,58,72,.96)',light:'rgba(142,160,172,.96)',dark:'rgba(37,48,61,.96)'};
-    function frame(now,y,{id='wet-test',wetCrossing=true,clearZones=[]}={}){
-      art.beginTerrainReactions(ctx,{id,now,view,waterZones,riverCrossing:true,wetCrossing});
+    function frame(now,y,{id='wet-test',riverCrossing=true,clearZones=[]}={}){
+      art.beginTerrainReactions(ctx,{id,now,view,waterZones,riverCrossing});
       calls.length=0;
       art.drawStoryMapFoundation(ctx,{level:44,worldW:world.width,worldH:world.height,view,waterZones,clearZones,now,routesEnabled:false,fieldsEnabled:false});
       const ground=calls.slice();
@@ -885,9 +888,27 @@ test('Mission 44 keeps wet colors through the exit and stamps fading ground trac
     const fresh=frame(7100,north+58,{id:'restarted'});
     assert(!shaded(fresh.model));
     assert.equal(mud(fresh.ground).length,0);
-    const otherMission=frame(7200,north-65,{id:'other',wetCrossing:false});
-    assert(!shaded(otherMission.model),'ordinary river poses remain dry-colored beyond the pilot');
+    const inactive=frame(7200,north-65,{id:'inactive',riverCrossing:false});
+    assert(!shaded(inactive.model),'inactive or preview scenes do not soak actors');
   }
+});
+
+test('shelter and boat boarding preserve a wet civilian while they leave the river',()=>{
+  const {waterZones}=require('./chapter-maps').forMission(48),river=waterZones[0];
+  const {ctx,calls}=canvas(true,360),x=1800,bank=waterTerrain.banks(river,x);
+  const civilian={id:'boat-passenger',look:'medic',x,y:bank.top+70,alive:true};
+  const view={x:x-240,y:bank.top-230,w:520,h:540};
+  art.beginTerrainReactions(ctx,{id:'board',now:1200,view,waterZones,riverCrossing:true});
+  art.drawCivilian(ctx,civilian);
+  const tinted=()=>calls.some(([op,,color])=>op==='colorStop'&&String(color).startsWith('rgb('));
+  const arrival={x,y:bank.top-50,alpha:1,blend:.48,phase:.2,relief:.51,now:1300};
+  calls.length=0;
+  art.drawShelterArrival(ctx,civilian,arrival);
+  assert(tinted(),'the walking shelter animation keeps the wet uniform');
+  calls.length=0;
+  art.drawRescueBoatScene(ctx,{x,y:bank.center,angle:0},{river,now:1300,passengers:[{person:civilian,progress:.7}],moving:false});
+  assert(tinted(),'boarding a dry boat deck does not instantly dry the passenger');
+  art.endTerrainReactions(ctx);
 });
 
 test('Mission 44 shortens tiger tracks and droplets in Battery Saver',()=>{
@@ -896,7 +917,7 @@ test('Mission 44 shortens tiger tracks and droplets in Battery Saver',()=>{
   function run(heavy){
     const {ctx,calls}=canvas(true,360);
     const stage=(now,place)=>{
-      art.beginTerrainReactions(ctx,{id:'44',now,view,waterZones,riverCrossing:true,wetCrossing:true,heavy});
+      art.beginTerrainReactions(ctx,{id:'44',now,view,waterZones,riverCrossing:true,heavy});
       calls.length=0;
       art.drawStoryMapFoundation(ctx,{level:44,worldW:world.width,worldH:world.height,view,waterZones,heavy,now,routesEnabled:false,fieldsEnabled:false});
       const result=calls.slice();

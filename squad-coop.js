@@ -258,7 +258,7 @@
   const profileScope=type=>expedition.isExpedition(type)?'_expedition':type==='monsoon-solo'?'_rescue_solo':type==='monsoon-rescue'?'_rescue_squad':'';
   const RESCUE_OPERATIONS=[{id:'monsoon-solo',icon:'🌧️',title:'Monsoon Rescue • Solo',mapLabel:'Monsoon River District'},{id:'monsoon-rescue',icon:'🌧️',title:'Monsoon Rescue • Squad',mapLabel:'Monsoon River District'},...expedition.types.map(id=>({id,icon:'🛟',title:expedition.title,mapLabel:'River Gate'}))];
   const soloRescueEvent=()=>String(state.snapshot?.launchType||state.launchType)==='monsoon-solo';
-  const rescueEventActive=()=>['monsoon-solo','monsoon-rescue'].includes(String(state.snapshot?.launchType||state.launchType));
+  const rescueEventActive=(snapshot=state.snapshot)=>['monsoon-solo','monsoon-rescue'].includes(String(snapshot?.launchType||state.launchType));
   const normalizeLaunchType = (value) => {
     const type = String(value || "").trim().toLowerCase();
     return type === "shared-story" || [...SPECIAL_OPERATIONS, ...POST_CAMPAIGN_OPERATIONS, ...RESCUE_OPERATIONS].some((operation)=>operation.id === type) ? type : "live-squad";
@@ -3068,7 +3068,8 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     const storm=stormExtraction?battlefield?.stormWeather?.(performance.now()):null;
     const stormShelters=storm?[[worldW*.17,worldH*.20,1.05],[worldW*.51,worldH*.31,.92],[worldW*.84,worldH*.61,1.12]]:[];
     const endlessSurvival = snap.launchType === "endless-survival";
-    const storyLevel = snap.expedition?(snap.expedition.id==='mountain-sos'?21:Number(snap.mission?.level||1)):["monsoon-solo","monsoon-rescue"].includes(snap.launchType)?24:snap.launchType === "shared-story" ? Math.max(1,Number(snap.storyMissionLevel||snap.mission?.level||1)) : 0;
+    const eventRescue=rescueEventActive(snap);
+    const storyLevel = snap.expedition?(snap.expedition.id==='mountain-sos'?21:Number(snap.mission?.level||1)):eventRescue?24:snap.launchType === "shared-story" ? Math.max(1,Number(snap.storyMissionLevel||snap.mission?.level||1)) : 0;
     const bloodChapter = storyLevel >= 11 && storyLevel <= 20;
     const deepJungleChapter = storyLevel >= 21 && storyLevel <= 30;
     const abandonedVillageChapter = storyLevel >= 31 && storyLevel <= 40;
@@ -3187,7 +3188,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       const family=window.TigerStrikeBattlefieldRenderer.storyFamilyForLevel(storyLevel);
       const canopy=snap.launchType==="shared-story"&&!!window.TigerChapterMaps?.forMission(storyLevel).canopySpacing&&snap.status==='active'&&!snap.expedition;
       const canopyClearZones=canopy?[{x:baseX,y:baseY-72,r:123,top:baseY-117,bottom:baseY-29,objective:true}]:[];
-      window.TigerStrikeBattlefieldRenderer.drawStoryMapFoundation(ctx,{level:storyLevel,family,worldW,worldH,view,waterZones:snap.waterZones,useMissionWater:!!snap.expedition,trails:['mountain','corridor'].includes(snap.expedition?.scene?.kind)?snap.expedition.scene.path:null,trailWidth:snap.expedition?.scene?.kind==='corridor'?94:undefined,mountain:snap.expedition?.scene?.kind==='mountain'?snap.expedition.scene:null,clearZones:sceneryClearZones,now:Date.now(),canopy,canopyClearZones,rotorWash:departureWash||landingFrame?.rotorWash||storyLanding?.rotorWash,weather:stormExtraction?'storm':String(snap.mission?.weatherFx||'clear'),tigers:snap.tigers,routesEnabled:snap.routeVersion===1,fieldsEnabled:snap.fieldVersion===1,night:intensity>0?{intensity,focus:state.local||localSnapshotPlayer(),anchor:(Number(snap.mission.rescueRequired)>0?snap.rescueHouse:null)||snap.extraction}:null});
+      window.TigerStrikeBattlefieldRenderer.drawStoryMapFoundation(ctx,{level:storyLevel,family,worldW,worldH,view,waterZones:snap.waterZones,useMissionWater:!!snap.expedition||eventRescue,trails:['mountain','corridor'].includes(snap.expedition?.scene?.kind)?snap.expedition.scene.path:null,trailWidth:snap.expedition?.scene?.kind==='corridor'?94:undefined,mountain:snap.expedition?.scene?.kind==='mountain'?snap.expedition.scene:null,clearZones:sceneryClearZones,now:Date.now(),canopy,canopyClearZones,rotorWash:departureWash||landingFrame?.rotorWash||storyLanding?.rotorWash,weather:stormExtraction?'storm':String(snap.mission?.weatherFx||'clear'),tigers:snap.tigers,routesEnabled:snap.routeVersion===1,fieldsEnabled:snap.fieldVersion===1,night:intensity>0?{intensity,focus:state.local||localSnapshotPlayer(),anchor:(Number(snap.mission.rescueRequired)>0?snap.rescueHouse:null)||snap.extraction}:null});
       // Chapter color is owned by the shared foundation in both play modes.
       // Shared foundation textures the ground before roads and buildings.
       // Water was drawn beneath the foundation's roads, bridges and scenery.
@@ -3767,7 +3768,8 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     const chapterLevel=Number(snap.storyMissionLevel);
     const activeCampaign=snap.launchType==="shared-story"&&snap.status==="active"&&!snap.expedition;
     battlefield?.beginTerrainReactions?.(ctx,{id:`${snap.code}:${snap.startedAt}`,now:performance.now(),view,waterZones:snap.waterZones,
-      riverCrossing:activeCampaign,wetCrossing:activeCampaign&&chapterLevel===44,footingLevel:activeCampaign?chapterLevel:0});
+      riverCrossing:activeCampaign||snap.status==='active'&&(!!snap.expedition||rescueEventActive(snap)),
+      footingLevel:activeCampaign?chapterLevel:0});
     drawExpandedDistrict(ctx,snap,view);
     const mountainSnow=activeCampaign&&chapterLevel>=52&&chapterLevel<=60&&Number(snap.mission?.snowstormIntensity)>0;
     if(mountainSnow)drawSnowstormOverlay(ctx,snap,view,now,canvas.getBoundingClientRect().width<=500||window.TigerSmoothPlay?.policy()?.battery);

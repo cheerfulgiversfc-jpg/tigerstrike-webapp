@@ -5,7 +5,7 @@
 })(typeof globalThis!=="undefined"?globalThis:this,function(waterTerrain,chapterMaps,encounters,routes,fields,vehicleArt,missionTruth){
   "use strict";
 
-  const VERSION="18.35";
+  const VERSION="18.36";
   const TAU=Math.PI*2;
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,Number(value)||0));
   // World-space projection from light above and to the left.
@@ -71,7 +71,7 @@
   // and a new mission cannot inherit an old field of bent grass.
   const terrainFrames=new WeakMap();
   const GRASS_CELL=58,GRASS_RECOVERY_MS=430;
-  function beginTerrainReactions(ctx,{id,now=Date.now(),view,waterZones=[],heavy=false,riverCrossing=false,wetCrossing=false,footingLevel=0}={}){
+  function beginTerrainReactions(ctx,{id,now=Date.now(),view,waterZones=[],heavy=false,riverCrossing=false,footingLevel=0}={}){
     const previous=terrainFrames.get(ctx);
     const bends=previous&&previous.id===id?previous.bends:new Map();
     for(const [key,bend] of bends)if(now-bend.at>=GRASS_RECOVERY_MS||now<bend.at)bends.delete(key);
@@ -80,7 +80,7 @@
     const cssWidth=river?ctx.canvas?.clientWidth:0;
     const compactRiver=cssWidth>0&&cssWidth<=500;
     const riverActors=river?(previous?.id===id&&previous.riverActors?previous.riverActors:new Map()):null;
-    const riverTracks=river&&wetCrossing?(previous?.id===id&&previous.riverTracks||[]):null;
+    const riverTracks=river?(previous?.id===id&&previous.riverTracks||[]):null;
     terrainFrames.set(ctx,{active:true,id,now,inView,waterZones,river,riverActors,riverTracks,compactRiver,footing:mountainFootingFor(footingLevel),heavy:terrainDetailReduced({heavy}),
       soft:!!globalThis.TigerCombatFeel?.settings().reducedFlashes,bends,
       canopyBends:previous&&previous.id===id?previous.canopyBends:new Map(),
@@ -248,15 +248,14 @@
   }
 
   function sampleRiverActor(frame,entity,options,kind){
-    const {x,y}=entity,{river,riverActors,riverTracks,now}=frame;
+    const {x,y}=entity,{river,riverActors,now}=frame;
     const id=entity.userId??entity.id??(options.mine?'local':null),key=id==null?null:`${kind}:${id}`;
     const onBridge=waterTerrain.onBridge(river,x,y);
-    if(onBridge&&!riverTracks){if(key!==null)riverActors.delete(key);return null;}
     const depth=onBridge?0:waterTerrain.depth(river,x,y);
     const last=key===null?null:riverActors.get(key);
     const travel=last?Math.hypot(x-last.x,y-last.y):0;
     const previous=last&&now>=last.at&&now-last.at<=320&&travel<=88?last:null;
-    const wetHistory=riverTracks&&last&&now>=last.at&&travel<=88?last:null;
+    const wetHistory=last&&now>=last.at&&travel<=88?last:null;
     let wet=wetAmount(wetHistory,now);
     if(!depth&&!wet&&!previous?.depth&&!previous?.exit){
       const bank=waterTerrain.banks(river,x);
@@ -275,23 +274,23 @@
     }
     if(!onBridge&&!depth&&previous?.depth)exit={at:now};
     if(entry&&(onBridge||now-entry.at>=750))entry=null;
-    if(exit&&(onBridge||now-exit.at>=(riverTracks?2700:800)))exit=null;
+    if(exit&&(onBridge||now-exit.at>=2700))exit=null;
     const swim=riverEase(.12,.42,depth),wade=riverEase(0,.19,depth);
     const climb=exit&&!depth?1-riverEase(0,320,now-exit.at):0;
     const defaultScale=kind==='tiger'?(entity.boss?1.28:entity.type==='Armored'?1.08:.98):1;
     let soak=wetHistory?.soak||0,wetAt=wetHistory?.wetAt||0;
-    if(riverTracks&&depth>.035){
+    if(depth>.035){
       soak=wet=Math.max(wet,.49*wade+.51*swim);wetAt=now;
     }
     const trail={x,y,depth,swim,wade,climb,kind,pace,angle,at:now,entry,exit,wet,wetAt,soak,
-      footfalls:wetHistory?.footfalls||(riverTracks?[]:null),
+      footfalls:wetHistory?.footfalls||[],
       phase:Number(options.phase)||0,scale:clamp(options.scale??defaultScale,.2,4)};
     if(key!==null)riverActors.set(key,trail);
     return trail;
   }
 
   function stampRiverTrack(ctx,trace,foot,step,x,y,scale){
-    if(!trace||trace.depth||trace.wet<.11||trace.pace<.12||!step.contact||step.settle<=0)return;
+    if(!trace?.footfalls||trace.depth||trace.wet<.11||trace.pace<.12||!step.contact||step.settle<=0)return;
     const frame=activeTerrain(ctx);
     if(!frame?.riverTracks||!frame.inView(x,y)||underObjective(frame,x,y,12)||waterTerrain.onBridge(frame.river,x,y))return;
     const surface=terrainAt(frame,x,y);
@@ -308,7 +307,6 @@
 
   function drawRiverTracks(ctx,frame){
     const prints=frame.riverTracks;
-    if(!prints)return;
     for(let i=prints.length-1;i>=0;i--){
       const print=prints[i],age=(frame.now-print.at)/print.duration;
       if(age<0||age>=1){prints.splice(i,1);continue;}
@@ -374,17 +372,16 @@
     }
     if(!frame.inView(x,y))return;
     if(!trace.depth){
-      const duration=frame.riverTracks?2300:800;
-      const age=trace.exit?(now-trace.exit.at)/duration:1;
+      const age=trace.exit?(now-trace.exit.at)/2300:1;
       if(age>=1)return;
-      const count=frame.riverTracks?(heavy||soft?2:compactRiver?3:5):(heavy?2:4);
+      const count=heavy||soft?2:compactRiver?3:5;
       for(let i=0;i<count;i++){
         const dropAge=(age+i*.21)%1,back=(i+1)*6*pace*scale;
         const dx=x-Math.cos(angle)*back+Math.sin(angle)*(i%2?4:-4)*scale;
         const dy=y+(23+dropAge*6)*scale-Math.sin(angle)*back;
         if(waterTerrain.contains(river,dx,dy)||waterTerrain.onBridge(river,dx,dy))continue;
         ellipse(ctx,dx,dy,(1.4+dropAge)*scale,.85*scale,`rgba(168,222,218,${(1-age)*(1-dropAge)*.63*calm})`);
-        if(frame.riverTracks&&!underObjective(frame,dx,dy,22)){
+        if(!underObjective(frame,dx,dy,22)){
           const drift=(trace.shake||0)*11*((i%2)*2-1);
           const height=(animal?19:25)*(1-dropAge);
           line(ctx,`rgba(181,225,227,${trace.wet*(1-age)*(1-dropAge)*.51*calm})`,1.15*scale,
@@ -437,7 +434,7 @@
     drawRiverTracks(ctx,frame);
     for(const [key,trace] of frame.riverActors){
       const age=frame.now-trace.at;
-      if(age<0||age>360&&(!frame.riverTracks||wetAmount(trace,frame.now)<.015))frame.riverActors.delete(key);
+      if(age<0||age>360&&wetAmount(trace,frame.now)<.015)frame.riverActors.delete(key);
       else if(age<=360)drawRiverRipples(ctx,trace,frame);
     }
   }
@@ -864,6 +861,13 @@
     return {x,y,labelY:y-(alert||(expression?.request&&blend<.18)?58:42)*scale,barY:y+33*scale};
   }
 
+  // A seated passenger keeps their damp clothes without sampling the river beneath the vehicle.
+  function passengerWetPose(ctx,person,kind){
+    const terrain=activeTerrain(ctx),id=person.userId??person.id;
+    const wet=wetAmount(terrain?.riverActors?.get(`${kind}:${id}`),terrain?.now);
+    return wet>.015?{wet}:null;
+  }
+
   function drawShelterArrival(ctx,civilian,frame){
     if(!frame||frame.done||frame.alpha<=0)return;
     ctx.save();
@@ -879,12 +883,10 @@
       line(ctx,"#e0ba83",1,[[-14,16],[14,16]]);
       ctx.restore();
     }
-    const terrain=activeTerrain(ctx);
-    const trace=terrain?.riverTracks&&terrain.riverActors.get(`civilian:${civilian.id}`);
-    const wet=wetAmount(trace,terrain?.now);
+    const wetPose=passengerWetPose(ctx,civilian,'civilian');
     const drawn=drawCivilian(ctx,{...civilian,x:frame.x,y:frame.y,evac:false,secured:false,following:frame.blend>.05,
       injured:frame.injured},{face:frame.face,blend:frame.blend,phase:frame.phase,now:frame.now,
-      seatBlend:frame.seatBlend,relief:frame.relief,noGround:true,wetPose:wet?{wet}:null,brushSleeve:!terrain?.soft});
+      seatBlend:frame.seatBlend,relief:frame.relief,noGround:true,wetPose,brushSleeve:!activeTerrain(ctx)?.soft});
     if(frame.relief>.15){
       const y=drawn.labelY;
       ellipse(ctx,drawn.x,y,7,7,"#183e35");
@@ -3149,12 +3151,14 @@
     for(const rider of boarding){
       const {person,progress,x,y,face,phase,walk,figureScale,seatBlend,escort}=rider;
       drawCivilian(ctx,{...person,x,y,secured:false,following:progress<1},
-        {now:actorNow,face,phase,blend:walk*(1-seatBlend),noGround:true,scale:figureScale,seatBlend,escort});
+        {now:actorNow,face,phase,blend:walk*(1-seatBlend),noGround:true,scale:figureScale,seatBlend,escort,
+          wetPose:passengerWetPose(ctx,person,'civilian')});
     }
     for(const [index,{person,uniformPalette}] of (options.crew||[]).slice(0,2).entries()){
       const feet=point(41+index*11,-12-index*4),figureScale=scale*.38;
       drawSoldier(ctx,{...person,x:feet.x,y:feet.y-31*figureScale,face:angle},
-        {now:actorNow,scale:figureScale,uniformPalette,lowerWeapon:true,showMarker:false,noGround:true});
+        {now:actorNow,scale:figureScale,uniformPalette,lowerWeapon:true,showMarker:false,noGround:true,
+          wetPose:passengerWetPose(ctx,person,'soldier')});
     }
   }
   function drawCaptureCage(ctx,x,y,scale=1,options={}){
