@@ -593,7 +593,7 @@ test("District consequences are integrated into solo, Shared Story, and the Tele
   assert(server.includes("6 - Number(livingWorldEffect.support?.bossRageReduction"));
   assert(server.includes("stealthBossReduction"));
   assert(html.includes("living-world.js?v=5288-rescue-partners"));
-  assert(html.includes("V18.44 (Night Lighting & Weather)"));
+  assert(html.includes("V18.45 (Trail Gate & Supply Crate)"));
 });
 
 test("a real Shared Story room keeps River Gate patrols and support through start and reconnect", async () => {

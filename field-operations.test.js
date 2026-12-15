@@ -56,3 +56,54 @@ for(const level of [1,11,20,21,30,31,40,41,50,51,60,61,70,71,80,81,90,91,100])te
   const h=createHarness({userId:host.id,snapshot:await server.buildSnapshot(room,host.id),transport:async request=>{room=await server.applyAction(await server.readSession(room.code),host,request.action,request);return {ok:true,snapshot:await server.buildSnapshot(room,host.id)};}});h.qa.state.local.hp=100;let opened;h.ctx.TigerFieldOperations={...h.ctx.TigerFieldOperations,open:o=>{opened=o;}};h.qa.render();assert(h.element('squadBody').innerHTML.includes('data-squad-command="field-actions"'));await h.qa.dispatchCommand('field-actions');assert.equal(opened.player.hp,50);await opened.action('tower');assert.equal(h.requests.at(-1).action,'field-use');assert(h.qa.state.snapshot.fieldTowerUntil>h.qa.state.snapshot.fieldNow);
   const html=fs.readFileSync('index.html','utf8');assert(html.indexOf('field-operations.js?')<html.indexOf('shared-battlefield-renderer.js?'));assert(fs.readFileSync('api/squad/session.js','utf8').includes('"field-use"'));
 });
+
+test('Mission 1 gate stays solid through the swing, opens for both players and resets on restart',async()=>{
+  const server=require('./api/_lib/squad-session'),store=require('./api/_lib/metrics-store');
+  const realNow=Date.now;let now=1800000265000;Date.now=()=>now;
+  try{
+    const host={id:980451},guest={id:980452};
+    let room=await server.createSession(host,{launchType:'shared-story',storyMissionLevel:1});
+    room=await server.joinSession(room.code,guest);
+    room=await server.applyAction(room,host,'start');
+    let snapshot=await server.buildSnapshot(room,host.id);
+    const gate=snapshot.trailGate;
+    const {x,y}=snapshot.mapTruthLandmarks.find(p=>p.id==='trail_gate');
+    assert.deepEqual([gate.x,gate.y],[x,y]);
+    const near=truth.trailGatePoint(gate,0,55),far=truth.trailGatePoint(gate,0,-55);
+    const key=user=>`live_squad_player_${room.code}_${user.id}`;
+    const approach=async user=>store.setState(key(user),{...await store.getState(key(user)),...near,lastMoveAt:now-1000});
+    await assert.rejects(()=>server.applyAction(room,host,'trail-gate-open'),/closer/);
+    await approach(host);await approach(guest);
+    const blocked=await server.updateOwnPresence(room,guest,far);
+    assert(Math.hypot(blocked.x-far.x,blocked.y-far.y)>45);
+    await Promise.all([server.applyAction(room,host,'trail-gate-open'),server.applyAction(room,guest,'trail-gate-open')]);
+    snapshot=await server.buildSnapshot(room,guest.id);
+    const record=snapshot.trailGate.record;
+    assert.equal(record.at,now);
+    assert([host.id,guest.id].includes(record.userId));
+    now+=truth.TRAIL_GATE_MS-1;
+    await approach(guest);
+    const opening=await server.updateOwnPresence(room,guest,far);
+    assert(Math.hypot(opening.x-far.x,opening.y-far.y)>45);
+    now++;
+    for(const user of [host,guest]){
+      await approach(user);
+      const through=await server.updateOwnPresence(room,user,far);
+      assert(Math.hypot(through.x-far.x,through.y-far.y)<.01);
+      assert.deepEqual((await server.buildSnapshot(await server.readSession(room.code),user.id)).trailGate.record,record);
+    }
+    const fresh=await store.getState(`live_squad_session_${room.code}`);
+    await store.setState(`live_squad_session_${room.code}`,{...fresh,status:'failed',failureReason:'squad_wipe'});
+    now+=500;
+    room=await server.applyAction(await server.readSession(room.code),host,'restart');
+    assert.equal((await server.buildSnapshot(room,guest.id)).trailGate.record,null);
+  }finally{Date.now=realNow;}
+});
+
+test('the pilot crate records opening time and keeps the field supplies personal',()=>{
+  const first=ops.act({},'cache',{level:1,world,player,wallNow:1200}).state;
+  assert.equal(first.cacheOpenedAt,1200);
+  assert.equal(ops.normalize(first).cacheOpenedAt,1200);
+  assert.equal(ops.act({},'cache',{level:2,world,player,wallNow:1200}).state.cacheOpenedAt,0);
+  assert.throws(()=>ops.act(first,'cache',{level:1,world,player,wallNow:1800}),/already/);
+});

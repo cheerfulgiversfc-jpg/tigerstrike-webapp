@@ -692,7 +692,15 @@
     }
     const remaining=state.snapshot.expedition?state.snapshot.checkpoints.filter(point=>point.manual&&!state.snapshot.checkpointCompletedIds.includes(point.id)):[];
     const site=remaining.find(point=>distance(state.local,point)<=point.r)||remaining[0];
-    if(rescue&&site&&(!site.requiresParty||state.snapshot.rescuedIds.length>=rescueRequired())){
+    const gate=state.snapshot.trailGate;
+    const crate=state.snapshot.fieldVersion===1&&gate&&!localSnapshotPlayer()?.fieldOps?.collected?pilotCrate(state.snapshot):null;
+    const openGate=gate&&!gate.record&&distance(state.local,gate)<=window.TigerStrikeMissionMapTruth.TRAIL_GATE_RANGE;
+    const openCrate=crate&&distance(state.local,crate)<=110;
+    if(rescue&&(openGate||openCrate)){
+      rescue.dataset.squadAction=openGate?'trail-gate-open':'field-crate';
+      rescue.innerHTML=unavailable?unavailableLabel:openGate?'◆ Open Gate<br><small>Unlatch the trail</small>':'📦 Open Crate<br><small>Mission supplies</small>';
+      rescue.disabled=unavailable;
+    }else if(rescue&&site&&(!site.requiresParty||state.snapshot.rescuedIds.length>=rescueRequired())){
       const meters=Math.round(distance(state.local,site));
       rescue.dataset.squadAction='expedition-interact';
       rescue.innerHTML=unavailable?unavailableLabel:`◆ ${esc(site.label)}<br><small>${meters<=site.r?'Tap to engage':meters+'m'}</small>`;
@@ -737,8 +745,9 @@
     if(!enabled){ui.mount(host,null);return;}
     const button=ui.buttonAction,action=ui.action;
     const rescueButton=$('squadRescueButton'),kind=rescueButton?.dataset.squadAction;
-    const objective=kind==='expedition-interact'?'Use':kind==='expedition-ferry'?'Board':kind==='deliver'?'Take to House':'Rescue';
-    const rescue=button('squadRescueButton',objective,'🛟');
+    const objective=kind==='trail-gate-open'?'Open Gate':kind==='field-crate'?'Open Crate':
+      kind==='expedition-interact'?'Use':kind==='expedition-ferry'?'Board':kind==='deliver'?'Take to House':'Rescue';
+    const rescue=button('squadRescueButton',objective,kind==='field-crate'?'📦':kind==='trail-gate-open'?'◆':'🛟');
     const capture=button('squadCaptureButton','Capture','💉',{key:'capture'});
     const teammate=remoteSnapshotPlayer();
     const revive=button('squadReviveButton','Revive','♥',{
@@ -2012,6 +2021,16 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       // a fast move-then-tap from being rejected using an older server position.
       if(state.local)await sync(true);
       if(!state.snapshot)return;
+      if(kind==='trail-gate-open'||kind==='field-crate'){
+        if(kind==='trail-gate-open'){
+          await api(kind);
+          setMessage('Trail gate opening. Walk through when it shows OPEN.');
+        }else{
+          await api('field-use',{kind:'cache'});
+          setMessage('Crate opened • 1 field medkit + 1 field armor plate.');
+        }
+        return;
+      }
       if(['expedition-interact','expedition-ferry'].includes(kind)){
         await api(kind);
         setMessage(kind==='expedition-ferry'?'Everyone aboard. Crossing to the far landing…':'Route objective complete.');
@@ -2297,6 +2316,25 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     return len > .05 ? { x:dx/len, y:dy/len, moving:true } : { x:0, y:0, moving:false };
   }
 
+  function pilotCrate(snap){
+    return window.TigerFieldOperations?.fixtures(1,snap.world).find(p=>p.kind==='cache');
+  }
+  function squadGateStep(snap,from,to,at){
+    if(!snap?.trailGate)return to;
+    const gate=snap.trailGate,map=window.TigerStrikeMissionMapTruth;
+    return map?.trailGateStep(gate,map.trailGatePhase(gate.record,at)===1,from,to)||to;
+  }
+  function pilotClock(snap){
+    return Number(snap.serverNow||Date.now())+Math.min(1000,Math.max(0,performance.now()-Number(state.snapshotReceivedAt||performance.now())));
+  }
+  function pilotSoldierInteraction(player,draw,at){
+    const snap=state.snapshot,gate=snap?.trailGate,renderer=window.TigerStrikeBattlefieldRenderer;
+    if(!gate)return null;
+    const pose=gate.record?.userId===player.userId?renderer.fieldInteractionPose?.(draw,gate,gate.record.at,at,'gate'):null;
+    if(pose)return pose;
+    const started=player.fieldOps?.cacheOpenedAt;
+    return started&&at-started<760?renderer.fieldInteractionPose?.(draw,pilotCrate(snap),started,at,'cache'):null;
+  }
   function updateMovement(dt){
     if(state.snapshot?.expedition?.ferry?.active){clearPresentationInput();return;}
     const input = movementInput();
@@ -2307,8 +2345,10 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     const routeMultiplier = clamp(Number(state.snapshot?.mission?.livingWorld?.support?.routeSpeedMul || 1), 1, 1.12);
     const speed = 185 * roleSpeed * waterMultiplier * routeMultiplier * Math.min(1,Math.hypot((state.joystick.active?state.joystick.x:0)+(state.controller?.x||0),(state.joystick.active?state.joystick.y:0)+(state.controller?.y||0))||1);
     const world = state.snapshot?.world || { width:1000, height:760 };
-    state.local.x = clamp(state.local.x + input.x*speed*dt, 24, Number(world.width || 1000) - 24);
-    state.local.y = clamp(state.local.y + input.y*speed*dt, 24, Number(world.height || 760) - 24);
+    const proposed={x:clamp(state.local.x+input.x*speed*dt,24,Number(world.width||1000)-24),
+      y:clamp(state.local.y+input.y*speed*dt,24,Number(world.height||760)-24)};
+    const landed=squadGateStep(state.snapshot,state.local,proposed,pilotClock(state.snapshot));
+    state.local.x=landed.x;state.local.y=landed.y;
     state.local.face = Math.hypot(state.controller?.aimX||0,state.controller?.aimY||0)>.3?Math.atan2(state.controller.aimY,state.controller.aimX):Math.atan2(input.y,input.x);
   }
 
@@ -3004,7 +3044,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       const shotAge=renderNow-Number(p.lastAttackAt||0);
       const shotKick=impactPose?.kick??(shotAge>=0&&shotAge<140?Math.sin(shotAge/140*Math.PI):0);
       const assist=!aimTarget&&prior.blend<.45?window.TigerCivilianRescue?.nearestAssist?.(state.snapshot?.civilians,{...p,...draw},renderNow,c=>c.followingUserId===p.userId):null;
-      const drawn=window.TigerStrikeBattlefieldRenderer.drawSoldier(ctx,{...p,eliteAppearance:window.TigerWildlifeTranq?.presentation(p.eliteAppearance||{},{survival:!!state.snapshot?.mission?.survival,tranq:p.lastHitKind==='tranq'&&shotAge>=0&&shotAge<900,ammoMode:p.ammoMode})||p.eliteAppearance,x:draw.x,y:draw.y,face,role:p.role},{walking,moveX:prior.moveX,moveY:prior.moveY,blend:p.downed?0:prior.blend,phase:prior.phase,facing:aimTarget||impactPose?.face!=null?undefined:prior.facing,mine,uniformPalette:cloth,shotKick,aiming:!!aimTarget,assist,escort,swimming:coopSwimmingAt(draw.x,draw.y),now:renderNow,reaction:reactionPresentation?.pose('soldier',String(p.userId),Date.now(),window.TigerCombatFeel?.settings())||0});
+      const drawn=window.TigerStrikeBattlefieldRenderer.drawSoldier(ctx,{...p,eliteAppearance:window.TigerWildlifeTranq?.presentation(p.eliteAppearance||{},{survival:!!state.snapshot?.mission?.survival,tranq:p.lastHitKind==='tranq'&&shotAge>=0&&shotAge<900,ammoMode:p.ammoMode})||p.eliteAppearance,x:draw.x,y:draw.y,face,role:p.role},{walking,moveX:prior.moveX,moveY:prior.moveY,blend:p.downed?0:prior.blend,phase:prior.phase,facing:aimTarget||impactPose?.face!=null?undefined:prior.facing,mine,uniformPalette:cloth,shotKick,aiming:!!aimTarget,assist,escort,swimming:coopSwimmingAt(draw.x,draw.y),now:renderNow,interaction:pilotSoldierInteraction(p,draw,renderNow),reaction:reactionPresentation?.pose('soldier',String(p.userId),Date.now(),window.TigerCombatFeel?.settings())||0});
       const recovery=respawnSeconds(p),downLabel=p.downed?(recovery>0?` • RESPAWN ${recovery}s`:" • DOWN"):"";ctx.fillStyle=drawn.accent;ctx.font="950 13px system-ui";ctx.textAlign="center";ctx.fillText(`${mine?"YOU":p.name}${downLabel}`,draw.x,drawn.labelY);
       drawMasteryIdentity(ctx,p,draw.x,drawn.labelY-16);
       ctx.fillStyle="rgba(2,6,23,.82)";roundRect(ctx,draw.x-28,drawn.barY,56,8,4);ctx.fill();ctx.fillStyle=p.downed?"#ef4444":"#22c55e";roundRect(ctx,draw.x-27,drawn.barY+1,54*clamp(Number(p.hp||0)/Math.max(1,Number(p.maxHp||1)),0,1),6,3);ctx.fill();ctx.fillStyle="#fef3c7";ctx.font="900 11px system-ui";ctx.fillText(`❤️ ${Math.round(p.livesRemaining||0)}`,draw.x,drawn.barY+22);
@@ -3779,7 +3819,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     ctx.fillStyle="rgba(15,23,42,.88)";roundRect(ctx,view.x+view.w*.5-118,view.y+22,236,38,10);ctx.fill();ctx.fillStyle="#f8fafc";ctx.font="950 13px system-ui";ctx.textAlign="center";ctx.fillText(`SNOWSTORM • VISIBILITY ${Math.round((1-intensity)*100)}%`,view.x+view.w*.5,view.y+47);ctx.restore();
   }
 
-  function drawSharedMissionTruth(ctx,snap){
+  function drawSharedMissionTruth(ctx,snap,view,now,uiScale){
     if(snap.launchType!=="shared-story"||!Array.isArray(snap.mapTruthLandmarks)||!snap.mapTruthLandmarks.length)return;
     const doneIds=new Set((snap.checkpointCompletedIds||[]).map(String));
     const checkpoints=snap.checkpoints||[];
@@ -3790,6 +3830,10 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     const landingId=storyHelicopterPadId(snap);
     for(const item of snap.mapTruthLandmarks){
       if(item.id===landingId)continue;
+      if(item.id==='trail_gate'&&snap.trailGate){
+        window.TigerStrikeBattlefieldRenderer?.drawTrailGate?.(ctx,snap.trailGate,snap.trailGate.record,now,view,uiScale);
+        continue;
+      }
       const checkpoint=checkpoints.find((row)=>String(row.id)===`truth_${item.id}`||String(row.label)===String(item.label));
       const done=checkpoint?doneIds.has(String(checkpoint.id)):false;
       const activeObjective=!!checkpoint;
@@ -3832,8 +3876,14 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       ctx.fillText(`${snap.securedCivilianIds.length} SAFE • INSIDE`,snap.rescueHouse.x,snap.rescueHouse.y-146);
     }
     window.TigerStrikeBattlefieldRenderer?.drawBattlefieldFinish?.(ctx,view,{now,mission:snap.mission,light:false});
-    drawSharedMissionTruth(ctx,snap);
-    if(snap.fieldVersion===1)window.TigerFieldOperations?.draw(ctx,{level:snap.storyMissionLevel,world:snap.world,view,state:{...localSnapshotPlayer()?.fieldOps,towerUntil:snap.fieldTowerUntil},lead:snap.fieldLead,tigers:snap.tigers,now:Number(snap.fieldNow||0)+(snap.paused?0:Math.min(1000,Math.max(0,performance.now()-Number(state.snapshotReceivedAt||performance.now()))))});
+    const uiScale=w/Math.max(1,canvas.getBoundingClientRect().width);
+    drawSharedMissionTruth(ctx,snap,view,now,uiScale);
+    if(snap.fieldVersion===1){
+      const uses=snap.trailGate?(snap.players||[]).map(p=>p.fieldOps?.cacheOpenedAt).filter(at=>at>0):[];
+      window.TigerFieldOperations?.draw(ctx,{level:snap.storyMissionLevel,world:snap.world,view,state:{...localSnapshotPlayer()?.fieldOps,towerUntil:snap.fieldTowerUntil},
+        lead:snap.fieldLead,tigers:snap.tigers,now:Number(snap.fieldNow||0)+(snap.paused?0:Math.max(0,now-Number(snap.serverNow||now))),
+        wallNow:now,sharedCrateAt:uses.length?Math.min(...uses):0,uiScale});
+    }
     const inView=(point,pad=220)=>window.TigerSmoothPlay?.visible?window.TigerSmoothPlay.visible(point,view,pad):true;
     const visibleTigers=(snap.tigers||[snap.boss]).filter(t=>t&&inView(t,t.carcass?480:220));
     const aboard=!!snap.expedition?.ferry?.active;
@@ -3852,6 +3902,10 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
         const routeMultiplier=clamp(Number(snap.mission?.livingWorld?.support?.routeSpeedMul||1),1,1.12);
         const speed=185*roleSpeed*(inWater?Math.min(.75,clamp(Number(snap.mission?.waterSlowMultiplier||.75),.35,1)):1)*routeMultiplier;
         const next=squadMotion.step(remote, frameAt, dt, speed, snap.world);
+        if(snap.trailGate){
+          const step=squadGateStep(snap,{x:remote.drawX,y:remote.drawY},{x:next.drawX,y:next.drawY},now);
+          next.drawX=step.x;next.drawY=step.y;
+        }
         state.remoteDraw.set(p.userId,next);
         draw.x=next.drawX;draw.y=next.drawY;
       }

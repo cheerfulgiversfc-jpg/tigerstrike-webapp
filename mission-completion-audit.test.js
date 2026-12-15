@@ -15,11 +15,11 @@ test('all 100 Solo missions can engage every real map objective, dispatch extrac
   c.startNextMission();assert.equal(S.storyLevel,Math.min(100,level+1));assert(h.calls.includes('deploy'));
  }
 });
-test('Mission 1 gate can be activated from its painted ring, has priority over overlapping scenery, and cannot be activated remotely',()=>{
+test('Mission 1 gate can be activated from the visible entrance, has priority over overlapping scenery, and cannot be activated remotely',()=>{
  const h=create(1),{c,S}=h,gate=c.ensureMissionMapTruthInteractables()[0];S.mapInteractables.unshift({kind:'cache',x:gate.x,y:gate.y,r:22,uses:1});
  assert.equal(c.findInteractableAt(gate.x+54,gate.y).missionTruthId,gate.missionTruthId);
  S.me={x:gate.x+105,y:gate.y};assert.equal(c.activateMissionMapTruthInteractable(gate),false);assert(!c.missionMapTruthReady());
- S.me={x:gate.x+54,y:gate.y};c.renderMissionInteractionButton();assert.equal(h.button.label.textContent,'Secure');c.useNearestCache();assert(c.missionMapTruthReady());assert.equal(S.mapInteractables[0].uses,1,'supplies are not consumed instead of the mission action');
+ S.me={x:gate.x+54,y:gate.y};c.renderMissionInteractionButton();assert.equal(h.button.label.textContent,'Open Gate');c.useNearestCache();assert(c.missionMapTruthReady());assert.equal(S.mapInteractables[0].uses,1,'supplies are not consumed instead of the mission action');
 });
 test('older saves recover missing required objects, preserve visited objectives, and never grant completion merely by visiting the marker',()=>{
  const h=create(31),{c,S}=h,points=c.ensureMissionMapTruthInteractables();assert.equal(points.length,4);S.me={...points[0]};assert(!c.missionMapTruthReady());c.useNearestCache();

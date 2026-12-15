@@ -191,8 +191,8 @@ assert(game.includes("activateMissionMapTruthInteractable"), "mission landmarks 
 assert(game.includes("cfg.number <= 100"), "Solo Story applies exact Mission Map Truth counts through Mission 100");
 assert(server.includes('require("../../mission-map-truth")'), "Live Squad uses the same mission truth manifest");
 assert(server.includes("mapTruthLandmarks:mission.mapTruthLandmarks || []"), "Live Squad sends authored landmarks to both phones");
-assert(coop.includes("drawSharedMissionTruth(ctx,snap)"), "Live Squad renders the shared mission landmarks");
+assert(coop.includes("drawSharedMissionTruth(ctx,snap,view,now,uiScale)"), "Live Squad renders the shared mission landmarks");
 assert(game.includes("missionMapTruthHazardTick"), "Solo Mission 37 fire is a real gameplay hazard");
-assert(html.includes("mission-map-truth.js?v=5343-helicopter-extraction"), "mission truth loads before gameplay");
+assert(html.includes("mission-map-truth.js?v=5354-trail-gate-crate"), "mission truth loads before gameplay");
 
 console.log("mission-map-truth tests passed");

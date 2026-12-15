@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5353";
+const TS_BUILD = "5354";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -65,9 +65,20 @@ function fieldContext(){
   const now=S._debriefClock?(window.TigerMissionDebrief?.clock(S._debriefClock,Date.now(),!S.paused&&!document.hidden)?.elapsedMs??Date.now()-S._missionStartAt):Date.now()-S._missionStartAt;
   S._fieldOps=api.normalize(S._fieldOps);let lead=api.lead(level,S.civilians||[],now,S._fieldLeadRescuedAt??null);
   if(lead&&S._fieldLeadRescuedAt==null&&(S.civilians||[]).some(c=>c.id===lead.id&&c.evac)){S._fieldLeadRescuedAt=now;lead=api.lead(level,S.civilians,now,now);}
-  return {level,world:{width:worldWidth(S),height:worldHeight(S)},player:{...S.me,hp:S.hp,maxHp:100,armor:S.armor,armorCap:S.armorCap||100},now,state:S._fieldOps,lead,tigers:S.tigers||[]};
+  return {level,world:{width:worldWidth(S),height:worldHeight(S)},player:{...S.me,hp:S.hp,maxHp:100,armor:S.armor,armorCap:S.armorCap||100},now,wallNow:Date.now(),state:S._fieldOps,lead,tigers:S.tigers||[]};
 }
-function openFieldActions(){const context=fieldContext();if(!context||S.missionEnded){toast('Choose an active Story mission from 1–100 first.');return;}window.TigerFieldOperations.open({...context,action:kind=>{const result=window.TigerFieldOperations.act(S._fieldOps,kind,fieldContext());S._fieldOps=result.state;S.hp=Math.min(100,S.hp+result.heal);S.armor=Math.min(S.armorCap||100,S.armor+result.armor);save();}});}
+function useSoloFieldAction(kind){
+  const result=window.TigerFieldOperations.act(S._fieldOps,kind,fieldContext());
+  S._fieldOps=result.state;
+  S.hp=Math.min(100,S.hp+result.heal);
+  S.armor=Math.min(S.armorCap||100,S.armor+result.armor);
+  save();
+}
+function openFieldActions(){
+  const context=fieldContext();
+  if(!context||S.missionEnded){toast('Choose an active Story mission from 1–100 first.');return;}
+  window.TigerFieldOperations.open({...context,action:useSoloFieldAction});
+}
 function missionShelterDamage(amount,point,tiger){
   if(S.mode!=='Story'||window.__TUTORIAL_MODE__)return amount;
   if(point===S.me&&(shieldActiveNow()||Date.now()<Number(S.rollInvulnUntil||0)||Date.now()<Number(S.respawnPendingUntil||0)))return amount;
@@ -26732,6 +26743,12 @@ function tryMoveEntity(ent, nx, ny, radius, opts={}){
       ent._nextKeepoutRecoverAt = now + (frameIsSlow() ? 220 : 140);
     }
   }
+  const gate=soloTrailGate();
+  if(gate){
+    const map=window.TigerStrikeMissionMapTruth;
+    const stopped=map.trailGateStep(gate,map.trailGatePhase(soloTrailGateRecord(),now)===1,{x:ox,y:oy},{x:ent.x,y:ent.y},radius);
+    ent.x=stopped.x;ent.y=stopped.y;
+  }
   return true;
 }
 
@@ -39529,7 +39546,32 @@ function ensureMissionMapTruthInteractables(){
     return item;
   });
 }
+function soloTrailGate(){
+  if(S.mode!=='Story'||window.__TUTORIAL_MODE__||!S._missionStartAt||S.missionEnded||S.worldMapCampaign?.postCampaignOperation?.active
+    ||Number(S._missionMapTruthProgress?.mission??storyMissionLevelForState(S))!==1)return null;
+  return window.TigerStrikeMissionMapTruth?.trailGate(1,{width:worldWidth(S),height:worldHeight(S)});
+}
+function soloTrailGateRecord(){
+  const progress=S._missionMapTruthProgress;
+  return progress?.mission===1&&progress.engagedIds?.includes('trail_gate')?{at:progress.gateOpenedAt||0}:null;
+}
+function nearbyPilotCrate(maxDist=110){
+  if(!soloTrailGate()||S._fieldOps?.collected)return null;
+  const crate=window.TigerFieldOperations?.fixtures(1,{width:worldWidth(S),height:worldHeight(S)}).find(p=>p.kind==='cache');
+  return crate&&dist(S.me.x,S.me.y,crate.x,crate.y)<=maxDist?crate:null;
+}
+function soloFieldInteraction(body,now){
+  const renderer=window.TigerStrikeBattlefieldRenderer;
+  const gate=soloTrailGate(),record=gate&&soloTrailGateRecord();
+  const pose=renderer?.fieldInteractionPose?.(body,gate,record?.at,now,'gate');
+  if(pose)return pose;
+  const at=S._fieldOps?.cacheOpenedAt;
+  if(!gate||!at||now-at>760)return null;
+  const crate=window.TigerFieldOperations?.fixtures(1,{width:worldWidth(S),height:worldHeight(S)}).find(p=>p.kind==='cache');
+  return renderer?.fieldInteractionPose?.(body,crate,at,now,'cache');
+}
 function missionMapTruthActionLabel(item){
+  if(item?.missionTruthId==='trail_gate')return 'Open Gate';
   return ({secure:'Secure',defend:'Secure',search:'Search',repair:'Repair',scan:'Scan',sample:'Collect',triage:'Treat',prepare:'Prepare',board:'Prepare'})[item?.missionTruthAction]||'Engage';
 }
 function nearestMissionMapTruthInteractable(maxDist=104){
@@ -39546,13 +39588,15 @@ function useMissionMapTruthObjective(){
 }
 function renderMissionInteractionButton(){
   const button=document.getElementById('touchCacheBtn');if(!button)return;
-  const item=baseHqActive()?null:nearestMissionMapTruthInteractable(),label=item?missionMapTruthActionLabel(item):'Cache';
-  const title=item?`${label} ${item.label}`:'Open nearby supply cache';
+  const item=baseHqActive()?null:nearestMissionMapTruthInteractable();
+  const crate=!item&&!baseHqActive()&&nearbyPilotCrate();
+  const label=item?missionMapTruthActionLabel(item):crate?'Open Crate':'Cache';
+  const title=item?item.label:crate?'Open mission supply crate':'Open nearby supply cache';
   const text=button.querySelector('.touchBtnLabel'),icon=button.querySelector('.touchBtnIcon');
   if(text&&text.textContent!==label)text.textContent=label;
   if(icon&&icon.textContent!==(item?'◆':'📦'))icon.textContent=item?'◆':'📦';
   button.setAttribute('aria-label',title);button.title=title;button.dataset.missionObjective=item?String(item.missionTruthId):'';
-  button.disabled=S.paused||S.inBattle||S.missionEnded||S.gameOver||baseHqActive()||missionTwistBlackoutActive(Date.now())||(!item&&!nearestCacheInteractable(132));
+  button.disabled=S.paused||S.inBattle||S.missionEnded||S.gameOver||baseHqActive()||missionTwistBlackoutActive(Date.now())||(!item&&!crate&&!nearestCacheInteractable(132));
 }
 
 function missionMapTruthHazardTick(now=Date.now()){
@@ -40940,6 +40984,14 @@ function useNearestCache(){
     return;
   }
   if(useMissionMapTruthObjective())return;
+  if(nearbyPilotCrate()){
+    try{
+      useSoloFieldAction('cache');
+      sfx('ui');hapticImpact('light');
+      interactionFeedback('Crate opened • 1 field medkit + 1 field armor plate',{success:true,seconds:3});
+    }catch(error){interactionFeedback(error.message,{warn:true});}
+    return;
+  }
   const cache = nearestCacheInteractable(132);
   if(!cache){
     interactionFeedback("Move closer to a cache to open it.", { warn:true });
@@ -40996,6 +41048,7 @@ function activateMissionMapTruthInteractable(it, now=Date.now()){
     return false;
   }
   progress.engagedIds.push(id);
+  if(id==='trail_gate')progress.gateOpenedAt=now;
   it.missionTruthEngaged = true;
   it.uses = 0;
   it.activeUntil = now + 30000;
@@ -41026,7 +41079,8 @@ function activateMissionMapTruthInteractable(it, now=Date.now()){
   const complete = Math.max(0, Number(spec?.requiredActionIds?.length || 0) - pending.length);
   const total = Math.max(0, Number(spec?.requiredActionIds?.length || 0));
   interactionFeedback(
-    `✅ ${it.label} ${String(it.missionTruthAction || "checked").toUpperCase()} • Map objectives ${complete}/${total}${rallied ? ` • ${rallied} civilian${rallied===1?"":"s"} rallied` : ""}`,
+    id==='trail_gate'?'Opening the Evacuation Trail Gate. Walk through when it shows OPEN.':
+      `✅ ${it.label} ${String(it.missionTruthAction || "checked").toUpperCase()} • Map objectives ${complete}/${total}${rallied ? ` • ${rallied} civilian${rallied===1?"":"s"} rallied` : ""}`,
     { success:true, seconds:4 }
   );
   setEventText(pending.length ? `Next map objective: ${spec.landmarks.find((row)=>String(row.id)===String(pending[0]))?.label || "follow the marked route"}.` : "All mission-map objectives complete. Finish the rescue and tiger objectives.", 4);
@@ -54321,6 +54375,7 @@ function drawFieldObjectiveBeacons(){
   const renderer=globalThis.TigerStrikeBattlefieldRenderer;if(!renderer?.drawObjectiveBeacon)return;
   const cam=cameraOffsetSnapshot(S),view={x:cam.x,y:cam.y,w:cv.width,h:cv.height};
   for(const it of S.mapInteractables||[]){
+    if(it.missionTruthId==='trail_gate'&&soloTrailGate())continue;
     if(it.missionTruth&&!it.missionTruthEngaged)renderer.drawObjectiveBeacon(ctx,{x:it.x,y:it.y,label:it.label||'MISSION OBJECTIVE'},view);
   }
   const landing=S.extractionSequence;
@@ -54475,7 +54530,9 @@ function drawMissionMapTruthOverlay(opts={}){
   ctx.save();
 
   const routeOptions=missionRouteOptions();
-  const field=fieldContext();if(field)window.TigerFieldOperations.draw(ctx,{...field,view:{...cameraOffsetSnapshot(S),w:cv.width,h:cv.height}});
+  const view={...cameraOffsetSnapshot(S),w:cv.width,h:cv.height};
+  const uiScale=cv.width/Math.max(1,cv.getBoundingClientRect().width);
+  const field=fieldContext();if(field)window.TigerFieldOperations.draw(ctx,{...field,view,uiScale});
   if(routeOptions)window.TigerMissionRoutes.draw(ctx,window.TigerMissionRoutes.cached(routeOptions,`${S._missionStartAt}:${routeOptions.level}:${routeOptions.to.id||routeOptions.to.action}`));
   if(!routeOptions&&truth.route.length > 1){
     ctx.strokeStyle = "rgba(125,211,252,.82)";
@@ -54497,7 +54554,12 @@ function drawMissionMapTruthOverlay(opts={}){
     boss:"#f87171", camp:"#cbd5e1", fire:"#fb923c"
   };
   const landingId=window.TigerStrikeMissionMapTruth.helicopterLandingId(truth.level);
+  const trailGate=soloTrailGate();
   for(const item of truth.landmarks){
+    if(item.id==='trail_gate'&&trailGate){
+      window.TigerStrikeBattlefieldRenderer?.drawTrailGate?.(ctx,trailGate,soloTrailGateRecord(),Date.now(),view,uiScale);
+      continue;
+    }
     if(item.id===landingId){
       window.TigerStrikeBattlefieldRenderer?.drawHelicopterPad(ctx,{x:item.x,y:item.y,r:74});
       continue;
@@ -57111,6 +57173,7 @@ function drawTigerDenRaidSite(){
 }
 
 function drawMapInteractable(it){
+  if(it.missionTruthId==='trail_gate'&&soloTrailGate())return;
   const now = Date.now();
   const active = now < (it.activeUntil || 0);
   const cooling = now < (it.cooldownUntil || 0);
@@ -59216,6 +59279,7 @@ function drawSoldierModelOnContext(ctx,entity,x,y,opts={}){
   return renderer.drawSoldier(ctx,{...entity,x,y,face:opts.face??entity.face,role:opts.role||entity.role},{
     moveX:opts.gait?.moveX,moveY:opts.gait?.moveY,blend,phase:opts.gait?.phase??((Number(entity.step)||0)*3.25+Number(opts.phase||0)),facing:opts.gait?.facing,
     scale:opts.scale||1,mine:true,showMarker:opts.role==="player",assist:opts.assist,escort:opts.escort,
+    interaction:opts.role==='player'&&!S.inBattle?soloFieldInteraction({x,y},Date.now()):null,
     eliteAppearance:opts.role==='player'?window.TigerWildlifeTranq.presentation(window.TigerEliteArmory?.appearance()||{},{survival:S.mode==='Survival',tranq:equippedWeapon().type==='tranq'||Date.now()<Number(S._wildlifeTranqPoseUntil||0),ammoMode:selectedAmmoModeForWeapon(equippedWeapon())}):undefined,uniformPalette:opts.uniformPalette,shotKick:opts.shotKick,aiming:opts.role==='player'&&S.inBattle,swimming:typeof fieldSwimmingAt==='function'&&fieldSwimmingAt(x,y),
     reaction:typeof soloCombatReactions==='function'?soloCombatReactions()?.pose('soldier',opts.role==='player'?'solo':`support:${entity.id}`,Date.now(),combatComfortSettings())||0:0
   });

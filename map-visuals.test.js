@@ -1813,3 +1813,48 @@ for(const [level,landmarkId,count] of [[29,'boarding_zone',7],[58,'rescue_helico
     assert.equal(h.stats().depth,0);
   });
 }
+
+test('the same trail gate draws a swinging leaf and says WALK THROUGH only when the passage clears',()=>{
+  const map=require('./mission-map-truth'),world={width:4800,height:2800},gate=map.trailGate(1,world);
+  const near=map.trailGatePoint(gate,0,70),far=map.trailGatePoint(gate,0,-70);
+  const by=map.trailGatePoint(gate,115,70),past=map.trailGatePoint(gate,115,-70);
+  function frame(now,record){
+    const {ctx,calls}=canvas();
+    art.drawTrailGate(ctx,gate,record,now,null,2);
+    const label=calls.find(([op])=>op==='fillText')?.[1];
+    assert.equal(calls.filter(([op])=>op==='save').length,calls.filter(([op])=>op==='restore').length);
+    return {label,art:calls.filter(([op])=>op==='lineTo')};
+  }
+  assert.equal(map.trailGate(2,world),null);
+  const record={at:1000},closed=frame(1000,null),moving=frame(1360,record),open=frame(1720,record);
+  assert.match(closed.label,/CLOSED/);
+  assert.match(moving.label,/OPENING/);
+  assert.match(open.label,/WALK THROUGH/);
+  assert.notDeepEqual(closed.art,moving.art);
+  assert.notDeepEqual(moving.art,open.art);
+  assert.equal(map.trailGateStep(gate,false,by,past),past);
+  assert.notDeepEqual(map.trailGateStep(gate,false,near,far),far);
+  assert.equal(map.trailGateStep(gate,true,near,far),far);
+  assert.equal(map.trailGatePhase({at:0},1720),1);
+});
+
+test('Mission 1 supply crate uses the shared lid geometry and calm soldier reach pose',()=>{
+  const crate={x:200,y:200};
+  function draw(open){
+    const {ctx,calls}=canvas();
+    art.drawFieldCrate(ctx,crate,open);
+    return calls.filter(([op])=>op==='lineTo');
+  }
+  assert.notDeepEqual(draw(0),draw(.5));
+  assert.notDeepEqual(draw(.5),draw(1));
+  const actor={x:175,y:220,face:0};
+  const pose=art.fieldInteractionPose(actor,crate,1000,1380,'cache');
+  assert(pose.strength>.9);
+  assert.equal(art.fieldInteractionPose(actor,crate,1000,2000,'cache'),null);
+  assert.equal(art.fieldInteractionPose({x:0,y:0},crate,1000,1380,'cache'),null);
+  const idle=canvas(),reaching=canvas();
+  art.drawSoldier(idle.ctx,actor);
+  const marker=art.drawSoldier(reaching.ctx,actor,{interaction:pose});
+  assert.deepEqual([marker.x,marker.y],[actor.x,actor.y]);
+  assert.notDeepEqual(idle.calls,reaching.calls);
+});

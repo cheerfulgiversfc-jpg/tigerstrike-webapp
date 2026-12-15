@@ -5,7 +5,7 @@
 })(typeof globalThis!=="undefined"?globalThis:this,function(waterTerrain,chapterMaps,encounters,routes,fields,vehicleArt,missionTruth){
   "use strict";
 
-  const VERSION="18.44";
+  const VERSION="18.45";
   const TAU=Math.PI*2;
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,Number(value)||0));
   // World-space projection from light above and to the left.
@@ -183,6 +183,90 @@
       ctx.fillStyle='#ffdfb1';ctx.font='900 10px system-ui';ctx.textAlign='center';ctx.fillText(label,left+w/2,top-11);
     }
     ctx.restore();
+  }
+
+  function drawTrailGate(ctx,gate,record,now,view,uiScale=1){
+    if(!gate||view&&(gate.x<view.x-180||gate.x>view.x+view.w+180||gate.y<view.y-180||gate.y>view.y+view.h+180))return;
+    const phase=missionTruth.trailGatePhase(record,now);
+    const open=phase===1,span=gate.halfWidth;
+    const quiet=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    const swing=(quiet?(open?1:0):phase*phase*(3-2*phase))*Math.PI/2;
+    const at=(x,y,z=0)=>{const p=missionTruth.trailGatePoint(gate,x,y);return [p.x,p.y-z];};
+    const hinge=at(-span,0),latch=at(-span+2*span*Math.cos(swing),-2*span*Math.sin(swing));
+    ctx.save();
+    if(open){
+      ctx.strokeStyle='rgba(145,224,155,.74)';ctx.lineWidth=4;
+      for(const y of [13,-10,-33]){
+        const [x,h]=at(0,y),a=at(-10,y+9),b=at(10,y+9);
+        ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(x,h);ctx.lineTo(...b);ctx.stroke();
+      }
+    }
+    const post=x=>{
+      const [px,py]=at(x,0);
+      drawContactShadow(ctx,px,py,15,7,{alpha:.82});
+      const bark=ctx.createLinearGradient(px-7,0,px+7,0);
+      bark.addColorStop(0,'#423126');bark.addColorStop(.4,'#947155');bark.addColorStop(1,'#574333');
+      ctx.fillStyle=bark;rounded(ctx,px-7,py-61,14,64,3);ctx.fill();
+      line(ctx,'#be9c70',1.1,[[px-3,py-57],[px-1,py-29],[px-3,py-5]]);
+      ctx.fillStyle='#687366';ctx.fillRect(px-8,py-52,16,7);ctx.fillRect(px-8,py-22,16,7);
+      ellipse(ctx,px,py-59,5,4,open?'#9dedaa':record?'#f6d58a':'#e8a35f');
+    };
+    const rail=(height,ink,highlight)=>{
+      const points=[[hinge[0],hinge[1]-height],[latch[0],latch[1]-height]];
+      line(ctx,'#392b23',13,points);line(ctx,ink,9,points);
+      line(ctx,highlight,1.2,points.map(([x,y])=>[x,y-3]));
+    };
+    post(span);rail(44,'#947353','#d7b07d');rail(24,'#886648','#c29c6c');
+    line(ctx,'#674f38',6,[[hinge[0],hinge[1]-22],[latch[0],latch[1]-45]]);
+    for(const [x,y] of [hinge,latch]){
+      line(ctx,'#4b382b',8,[[x,y-51],[x,y-17]]);
+      ellipse(ctx,x,y-43,3,2.4,'#a9aa93');
+    }
+    post(-span);
+    ellipse(ctx,latch[0],latch[1]-34,5,3.3,open?'#76978a':'#e4c083');
+    const status=open?'GATE OPEN • WALK THROUGH':record?'OPENING GATE':'GATE CLOSED • TAP OPEN';
+    const scale=clamp(uiScale,1,2.25),width=174*scale,top=gate.y-(82+24*scale);
+    reserveCanopyLabel(ctx,gate.x,top+21*scale,width,23*scale);
+    ctx.fillStyle='#111d22';rounded(ctx,gate.x-width/2,top,width,24*scale,7);ctx.fill();
+    ctx.strokeStyle=open?'#88dca1':'#e0b87e';ctx.lineWidth=1.4;ctx.stroke();
+    ctx.fillStyle=open?'#dcffe5':'#fff1db';ctx.font=`900 ${10*scale}px system-ui`;
+    ctx.textAlign='center';ctx.fillText(status,gate.x,top+16*scale,width-10);
+    ctx.restore();
+  }
+
+  function drawFieldCrate(ctx,{x,y},progress,{empty=false}={}){
+    const hinge=clamp(progress,0,1);
+    const lid=hinge*26;
+    ctx.save();ctx.translate(x,y);
+    drawContactShadow(ctx,0,14,29,12,{alpha:.82});
+    const wood=ctx.createLinearGradient(-24,-10,24,20);
+    wood.addColorStop(0,'#aa8b5a');wood.addColorStop(.5,'#8a6a42');wood.addColorStop(1,'#493927');
+    ctx.fillStyle=wood;rounded(ctx,-27,-11,54,30,4);ctx.fill();
+    for(const strap of [-18,14]){
+      ctx.fillStyle='#535c51';ctx.fillRect(strap,-10,5,29);
+      line(ctx,'#899785',.9,[[strap+2,-7],[strap+2,16]]);
+    }
+    ctx.fillStyle='#e9e7cb';ctx.fillRect(-8,1,16,10);
+    ctx.fillStyle='#6a775d';ctx.fillRect(-5,5,10,2);
+    ctx.fillStyle='#252823';traceTerrainPolygon(ctx,[[-27,-10],[-19,-20],[20,-20],[27,-10],[23,-4],[-23,-4]]);ctx.fill();
+    if(hinge>.26&&!empty){
+      ctx.fillStyle='#7e9b84';rounded(ctx,-17,-16,16,10,2);ctx.fill();
+      ctx.fillStyle='#ebeee1';ctx.fillRect(-12,-14,6,2);ctx.fillRect(-10,-16,2,6);
+      ctx.fillStyle='#798b91';rounded(ctx,3,-17,14,11,3);ctx.fill();
+      line(ctx,'#bac5be',1,[[5,-13],[10,-15],[15,-13]]);
+    }
+    const cover=ctx.createLinearGradient(0,-27-lid,0,-5-lid);
+    cover.addColorStop(0,'#c9ac73');cover.addColorStop(1,'#806039');
+    ctx.fillStyle=cover;traceTerrainPolygon(ctx,[[-19,-20],[20,-20],[27,-10-lid],[-27,-10-lid]]);ctx.fill();
+    line(ctx,'#4b4837',3,[[-27,-10-lid],[27,-10-lid]]);
+    for(const pin of [-16,17])ellipse(ctx,pin,-20,3,2,'#a8aa87');
+    if(hinge<.75)ellipse(ctx,0,-8-lid,4,3,'#d6bb80');
+    ctx.restore();
+  }
+  function fieldInteractionPose(body,target,at,now,kind){
+    if(!target||!(at>0)||now<at||now-at>=760||Math.hypot(target.x-body.x,target.y-body.y)>108)return null;
+    const progress=(now-at)/760;
+    return {dx:target.x-body.x,dy:target.y-body.y,kind,strength:Math.sin(Math.PI*progress)};
   }
 
   function drawObjectiveBeacon(ctx,point,view){
@@ -532,15 +616,18 @@
     const crossing=!entity.downed&&drawRiverActor(ctx,entity,options,drawSoldier,'soldier');
     if(crossing)return crossing;
     if(options.swimming&&!entity.downed)return drawSwimming(ctx,entity,options,drawSoldier);
-    const x=Number(entity.x)||0,y=Number(entity.y)||0,face=Number(entity.face)||0;
+    const x=Number(entity.x)||0,y=Number(entity.y)||0;
     const blend=clamp(options.blend??(options.walking?1:0),0,1),phase=Number(options.phase)||0;
     const downed=!!entity.downed;
+    const interaction=options.interaction;
+    const grip=downed||options.shotKick>.05||!interaction?0:interaction.strength*(1-clamp(blend/.66,0,1));
+    const face=grip>.08?Math.atan2(interaction.dy,interaction.dx):Number(entity.face)||0;
     const reach=downed||options.shotKick>.05?0:clamp(options.assist?.reach,0,1)*(1-clamp(blend/.42,0,1));
     const kneel=reach*12;
     const view=!downed&&actorDirection(ctx,entity,options,'soldier',reach>.08?Math.atan2(options.assist.dy,options.assist.dx):face);
     const facing=view?.mirror??(reach>.08&&Math.abs(options.assist.dx)>8?Math.sign(options.assist.dx):
       options.facing===-1?-1:options.facing===1?1:Math.cos(face)<0?-1:1);
-    const support=downed||reach>.08||options.shotKick>.05?0:clamp(options.escort?.weight,0,1);
+    const support=downed||reach>.08||grip>.08||options.shotKick>.05?0:clamp(options.escort?.weight,0,1);
     const supportSide=support&&options.escort.dx*facing<0?-1:1;
     const reaction=downed?0:clamp(options.reaction,0,1);
     const mine=!!options.mine,accent=downed?"#fb7185":(mine?"#67e8f9":"#c4b5fd");
@@ -588,6 +675,7 @@
       if(detail){line(ctx,"#a79a7e",.6,[[foot-2,footY],[foot+1,footY-1],[foot+3,footY]]);line(ctx,"#354239",.6,[[knee-2,18],[foot-1,footY-3]]);}
     }
     if(footing)ctx.translate(footing.lean*blend*5,0);
+    if(grip>.08)ctx.translate(3*grip,(interaction.kind==='cache'?5:1)*grip);
     if(elite.wildlifeCarried)drawWildlifeRifle(ctx,-18,8,{scale:.63,angle:-1.42});
     // Uniform, vest, belt, shoulder plates and backpack.
     box(-15,-12,7,22,dark,3);box(-16,-9,5,9,vest);
@@ -707,18 +795,18 @@
     // Mirroring handles left-facing aim; only the two-arm weapon rig pitches.
     const salute=elite.soldier==='crimson_commander'&&!downed?clamp(options.celebration,0,1):0;
     const aimed=Math.atan2(Math.sin(face),view?Math.cos(face)*facing:Math.abs(Math.cos(face)))*(1-reach)+.88*reach;
-    const aim=salute>0?.8:options.lowerWeapon?.7+(options.riverPose?.paddle||0)*.12:aimed+(.81-aimed)*support;
+    const aim=salute>0?.8:grip>.08?.99:options.lowerWeapon?.7+(options.riverPose?.paddle||0)*.12:aimed+(.81-aimed)*support;
     const recoil=clamp(options.shotKick,0,1)*2;
     ctx.save();ctx.translate((view?.rear||0)*6,-5);ctx.rotate(aim+reaction*.14);ctx.translate(-recoil,0);
     if(support<.25||supportSide>0){
       line(ctx,dark,6,[[-9,-4],[-11,3],[3,3]]);
       line(ctx,body,4,[[-9,-4],[-11,3],[3,3]]);
     }
-    if(salute<=0&&reach<=.08&&(support<.25||supportSide<0)){
+    if(salute<=0&&reach<=.08&&grip<=.08&&(support<.25||supportSide<0)){
       line(ctx,dark,6,[[9,-4],[14,2],[18,-1]]);
       line(ctx,body,4,[[9,-4],[14,2],[18,-1]]);
     }
-    box(-5,0,8,4,"#26353c");if(salute<=0&&reach<=.08)box(15,-3,5,4,"#26353c");
+    box(-5,0,8,4,"#26353c");if(salute<=0&&reach<=.08&&grip<=.08)box(15,-3,5,4,"#26353c");
     if(elite.weapon==='wildlife_tranq')drawWildlifeRifle(ctx,0,0);
     else{
     box(-3,-5,25,6,"#19272f");box(1,-5,17,2,"#63767d",1);
@@ -739,6 +827,12 @@
       line(ctx,dark,6,[[9,-9],[17,-4],[hx,hy]]);
       line(ctx,body,4,[[9,-9],[17,-4],[hx,hy]]);
       box(hx-2,hy-2,5,4,skin,1);
+    }
+    if(grip>.08){
+      const hx=13+15*grip,hy=(interaction.kind==='cache'?3:-12)+clamp(interaction.dy*.15,-5,5);
+      const arm=[[8,-10],[17,-6+3*grip],[hx,hy]];
+      line(ctx,dark,7,arm);line(ctx,body,4.7,arm);
+      box(hx-2.5,hy-2,5,4,'#26353c',1);
     }
     if(support>.04){
       const side=supportSide,hx=side*(11+(Math.min(34,Math.abs(options.escort.dx)/scale*.54)-11)*support);
@@ -3643,5 +3737,5 @@
     ctx.restore();
   }
 
-  return Object.freeze({VERSION,beginTerrainReactions,endTerrainReactions,drawRiverCrossingGround,drawCanopyForeground,drawFieldCanopy,nearFieldCanopy,drawMountainForeground,drawFieldFooting,nearFieldFooting,reserveCanopyLabel,contactStep,drawGroundShadow,drawMountainRock,drawRescueDevice,drawCaptureCageFinish,drawCommanderBanner,drawWildlifeRifle,drawMedDrone,drawSoldierPortrait,drawVehicle,drawVehicleShadow,drawHelicopterPad,helicopterLandingPose,helicopterTakeoffPose,drawCorridorTruck,roadVehiclePose,truckExitLane,drawBoardingTransport,rescueBoatDeparturePose,rescueFerryPose,drawRescueBoatScene,drawCaptureCage,sceneryOpacity,routeBlockers,drawCollisionBoundary,drawObjectiveBeacon,storyFamilyForLevel,drawGroundTexture,drawTerrainPath,drawMapTree,drawMapHouse,drawMapWaterSurface,drawMapWater,drawWaterBridges,drawRainPuddles,drawMapLighting,stormWeather,fieldWeather,drawWeatherLighting,drawShelterGlow,drawStormRain,drawNightRescueGround,nightRoadsideTruck,drawRoadsideLights,territorySites,drawTerritoryClues,drawStoryMapFoundation,drawSoldier,drawCivilian,drawShelterArrival,noteTigerSteering,sampleTigerTurn,trackTigerTurn,tigerVisualState,drawTiger,drawBattlefieldFinish});
+  return Object.freeze({VERSION,beginTerrainReactions,endTerrainReactions,drawRiverCrossingGround,drawCanopyForeground,drawFieldCanopy,nearFieldCanopy,drawMountainForeground,drawFieldFooting,nearFieldFooting,reserveCanopyLabel,drawTrailGate,drawFieldCrate,fieldInteractionPose,contactStep,drawGroundShadow,drawMountainRock,drawRescueDevice,drawCaptureCageFinish,drawCommanderBanner,drawWildlifeRifle,drawMedDrone,drawSoldierPortrait,drawVehicle,drawVehicleShadow,drawHelicopterPad,helicopterLandingPose,helicopterTakeoffPose,drawCorridorTruck,roadVehiclePose,truckExitLane,drawBoardingTransport,rescueBoatDeparturePose,rescueFerryPose,drawRescueBoatScene,drawCaptureCage,sceneryOpacity,routeBlockers,drawCollisionBoundary,drawObjectiveBeacon,storyFamilyForLevel,drawGroundTexture,drawTerrainPath,drawMapTree,drawMapHouse,drawMapWaterSurface,drawMapWater,drawWaterBridges,drawRainPuddles,drawMapLighting,stormWeather,fieldWeather,drawWeatherLighting,drawShelterGlow,drawStormRain,drawNightRescueGround,nightRoadsideTruck,drawRoadsideLights,territorySites,drawTerritoryClues,drawStoryMapFoundation,drawSoldier,drawCivilian,drawShelterArrival,noteTigerSteering,sampleTigerTurn,trackTigerTurn,tigerVisualState,drawTiger,drawBattlefieldFinish});
 });

@@ -2640,6 +2640,19 @@ function sessionClockNow(session, at=nowMs()){
   return sessionPaused(session) ? Number(session.pausedAt) : at;
 }
 
+function squadTrailGate(session,mission){
+  return session.launchType==='shared-story'?missionMapTruth.trailGate(session.storyMissionLevel,mission.world):null;
+}
+function trailGateKey(session){
+  return `live_squad_trail_gate_${session.code}_${session.encounterRunAt||session.createdAt}`;
+}
+async function squadTrailGateStep(session,mission,from,to,now){
+  const gate=squadTrailGate(session,mission);
+  if(!gate||Math.hypot(from.x-gate.x,from.y-gate.y)>Math.hypot(to.x-from.x,to.y-from.y)+200)return to;
+  const record=await getState(trailGateKey(session));
+  return missionMapTruth.trailGateStep(gate,missionMapTruth.trailGatePhase(record,now)===1,from,to);
+}
+
 function newPlayer(user, slot=0){
   const uid = userIdOf(user);
   const role = slot === 0 ? "tracker" : "medic";
@@ -3512,6 +3525,8 @@ async function buildSnapshot(session, viewerId){
   const mission = missionDefinition(session);
   const derived = sessionDerived(session, players, at,true);
   const convoy=await convoyState(session,players,derived,at);
+  const gate=squadTrailGate(session,mission);
+  const trailGate=gate?{...gate,record:await getState(trailGateKey(session))}:null;
   const profileIds=[...new Set([userIdOf(viewerId),session.hostId,...players.map(player=>player.userId)])];
   const profiles=new Map(await Promise.all(profileIds.map(async id=>[id,await readCoopProfile(id)])));
   const viewerProfile=profiles.get(userIdOf(viewerId)),leaderProfile=profiles.get(session.hostId);
@@ -3616,6 +3631,7 @@ async function buildSnapshot(session, viewerId){
     civilians:civilianSnapshots(session, players, derived.rescuedIds, derived.securedCivilianIds),
     checkpoints:mission.checkpoints || [],
     mapTruthLandmarks:mission.mapTruthLandmarks || [],
+    ...(trailGate?{trailGate}:{}),
     fireZones:mission.fireZones || [],
     waterZones:missionSceneWater(mission,session),
     tigers:derived.tigers,
@@ -3708,8 +3724,9 @@ async function updateOwnPresence(session, user, patch={}){
     // phone frozen behind the local soldier. Apply only the safe bounded step
     // and continue catching up on the next verified packet.
     const ratio = moveDist > maxMove ? maxMove / moveDist : 1;
-    player.x = priorPosition.x + (proposed.x - priorPosition.x) * ratio;
-    player.y = priorPosition.y + (proposed.y - priorPosition.y) * ratio;
+    const step={x:priorPosition.x+(proposed.x-priorPosition.x)*ratio,y:priorPosition.y+(proposed.y-priorPosition.y)*ratio};
+    const landed=await squadTrailGateStep(session,mission,priorPosition,step,now);
+    player.x=landed.x;player.y=landed.y;
     if(Number.isFinite(Number(patch.face))) player.face = clamp(patch.face, -Math.PI * 4, Math.PI * 4);
     if(distance(priorPosition, player) >= 18 && now - Number(player.lastNoiseAt || 0) >= 900){
       player.lastNoiseAt = now;
@@ -3879,7 +3896,7 @@ async function applyAction(session,user,action,payload={}){
 }
 
 async function applyActionUnlocked(session, user, action, payload={}){
-  if(['expedition-continue','expedition-mode','expedition-ferry','expedition-interact','rescue','deliver','ready','start','restart','continue','replay'].includes(action)){
+  if(['trail-gate-open','expedition-continue','expedition-mode','expedition-ferry','expedition-interact','rescue','deliver','ready','start','restart','continue','replay'].includes(action)){
     session=await readSession(session.code);
     ensureLiveSession(session);
   }
@@ -3971,11 +3988,18 @@ async function applyActionUnlocked(session, user, action, payload={}){
     await eliteStore.applyCoopPreset(uid,{slot:payload.slot,expectedRevision:payload.expectedRevision,createdAt:session.createdAt,sessionKey:sessionKey(session.code),playerKey:playerKey(session.code,uid),profileKey:coopProfileKey(uid),weaponKey:`coop_weapon_selection_${uid}${rescueProfileScope.suffix()}`,profile});
     return readSession(session.code);
   }
+  if(action==='trail-gate-open'){
+    const gate=squadTrailGate(session,missionDefinition(session));
+    if(!gate||session.status!=='active'||sessionPaused(session)||player.downed||player.hp<=0)throw Error('The trail gate can only be opened by a standing soldier in Mission 1.');
+    if(distance(player,gate)>missionMapTruth.TRAIL_GATE_RANGE)throw Error('Move closer to the Evacuation Trail Gate first.');
+    await setStateIfAbsent(trailGateKey(session),{at:now,userId:uid});
+    return session;
+  }
   if(action==='field-use'){
     if(session.fieldVersion!==1||session.launchType!=='shared-story'||!fieldOperations.enabled(session.storyMissionLevel)||session.status!=='active'||sessionPaused(session)||player.downed)throw new Error('Field actions require an active, unpaused Story mission 1–100.');
     const mission=missionDefinition(session),elapsed=Math.max(0,sessionClockNow(session,now)-session.startedAt);
     const opportunity=fieldOperations.lead(session.storyMissionLevel,mission.civilians,elapsed,session.fieldLeadRescuedAt);
-    const result=fieldOperations.act(player.fieldOps,payload.kind,{level:session.storyMissionLevel,world:mission.world,player:{...player,armorCap:100},now:elapsed,lead:opportunity});
+    const result=fieldOperations.act(player.fieldOps,payload.kind,{level:session.storyMissionLevel,world:mission.world,player:{...player,armorCap:100},now:elapsed,wallNow:now,lead:opportunity});
     if(payload.kind==='cache'&&!await setStateIfAbsent(`live_squad_field_cache_${session.code}_${session.encounterRunAt}_${uid}`,{at:now}))throw new Error('Your supplies were already collected this attempt.');
     player.fieldOps=result.state;player.hp=Math.min(player.maxHp,player.hp+result.heal);player.armor=Math.min(100,player.armor+result.armor);await writePlayer(session.code,player);return session;
   }
@@ -4301,9 +4325,12 @@ async function applyActionUnlocked(session, user, action, payload={}){
     player.lastSeenAt=now;await writePlayer(session.code,player);
   }else if(action === "roll"){
     if(now-Number(player.lastRollAt||0)<2800)throw Error('Roll is cooling down.');
-    const angle=Number.isFinite(Number(payload.face))?Number(payload.face):Number(player.face)||0,world=missionDefinition(session).world;
+    const angle=Number.isFinite(Number(payload.face))?Number(payload.face):Number(player.face)||0;
+    const mission=missionDefinition(session),{world}=mission;
     player.lastRollAt=now;player.rollInvulnUntil=now+650;player.pendingTigerAttack=null;
-    player.x=clamp(player.x+Math.cos(angle)*80,24,world.width-24);player.y=clamp(player.y+Math.sin(angle)*80,24,world.height-24);
+    const target={x:clamp(player.x+Math.cos(angle)*80,24,world.width-24),y:clamp(player.y+Math.sin(angle)*80,24,world.height-24)};
+    const landed=await squadTrailGateStep(session,mission,player,target,now);
+    player.x=landed.x;player.y=landed.y;
     player.lastSeenAt=now;await writePlayer(session.code,player);
   }else if(action === "ammo-mode"){
     if(session.launchType === "endless-survival") throw new Error("Endless Survival is kill-only and uses Real ammunition only.");

@@ -355,6 +355,48 @@
     const pad=get(level).landmarks.find(item=>item.id===id);
     return {x:Math.round(pad.x*width),y:Math.round(pad.y*height)};
   }
+  const TRAIL_GATE_MS=720;
+  const TRAIL_GATE_RANGE=104;
+  function trailGate(level,world){
+    if(Number(level)!==1||!world?.width||!world?.height)return null;
+    const [start,gate,end]=MISSIONS[1].route;
+    return {id:'trail_gate',x:Math.round(gate.x*world.width),y:Math.round(gate.y*world.height),
+      angle:Math.atan2((end.y-start.y)*world.height,(end.x-start.x)*world.width)+Math.PI/2,halfWidth:58};
+  }
+  function trailGatePhase(record,now){
+    if(!record)return 0;
+    return record.at>0?Math.max(0,Math.min(1,(now-record.at)/TRAIL_GATE_MS)):1;
+  }
+  function trailGatePoint(gate,x,y){
+    const c=Math.cos(gate.angle),s=Math.sin(gate.angle);
+    return {x:gate.x+x*c-y*s,y:gate.y+x*s+y*c};
+  }
+  function trailGateStep(gate,cleared,from,to,radius=14){
+    if(!gate||Math.hypot(from.x-gate.x,from.y-gate.y)>Math.hypot(to.x-from.x,to.y-from.y)+200)return to;
+    const c=Math.cos(gate.angle),s=Math.sin(gate.angle);
+    const local=p=>({x:(p.x-gate.x)*c+(p.y-gate.y)*s,y:-(p.x-gate.x)*s+(p.y-gate.y)*c});
+    const a=local(from),b=local(to),half=gate.halfWidth;
+    const panels=cleared?[[-half-7,-half+7,-half*2-4,7],[half-7,half+7,-7,7]]:[[-half-7,half+7,-7,7]];
+    let limit=1;
+    for(const [left,right,top,bottom] of panels){
+      const bounds=[[left-radius,right+radius],[top-radius,bottom+radius]];
+      const origins=[a.x,a.y],delta=[b.x-a.x,b.y-a.y];
+      // A soldier restored inside an old save's new barrier may step out.
+      if(bounds.every(([min,max],i)=>origins[i]>=min&&origins[i]<=max))continue;
+      let enter=0,exit=1;
+      for(const [i,[min,max]] of bounds.entries()){
+        if(Math.abs(delta[i])<.001){
+          if(origins[i]<min||origins[i]>max)exit=-1;
+          continue;
+        }
+        const first=(min-origins[i])/delta[i],last=(max-origins[i])/delta[i];
+        enter=Math.max(enter,Math.min(first,last));
+        exit=Math.min(exit,Math.max(first,last));
+      }
+      if(enter<=exit)limit=Math.min(limit,Math.max(0,enter-.001));
+    }
+    return limit===1?to:{x:from.x+(to.x-from.x)*limit,y:from.y+(to.y-from.y)*limit};
+  }
   function validate(){
     const errors = [];
     for(let level=1; level<=MAX_MISSION; level++){
@@ -377,5 +419,6 @@
     return errors;
   }
 
-  return Object.freeze({ VERSION, MAX_MISSION, MISSIONS, get, scale, helicopterLandingId, helicopterLanding, validate });
+  return Object.freeze({ VERSION, MAX_MISSION, MISSIONS, get, scale, helicopterLandingId, helicopterLanding,
+    TRAIL_GATE_MS, TRAIL_GATE_RANGE, trailGate, trailGatePhase, trailGatePoint, trailGateStep, validate });
 });
