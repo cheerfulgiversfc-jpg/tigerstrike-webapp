@@ -357,15 +357,34 @@
   }
   const TRAIL_GATE_MS=720;
   const TRAIL_GATE_RANGE=104;
+  function gateGeometry(point,angle=Math.PI/2){
+    return {id:point.id,label:point.label,x:point.x,y:point.y,angle,halfWidth:58};
+  }
+  function isTrailGate(item){
+    return item.type==='gate'||['camp_gate','ancient_temple_gate'].includes(item.id);
+  }
+  function trailGates(level,world){
+    const spec=get(level);
+    if(!spec||!world?.width||!world?.height)return [];
+    const {route,landmarks}=spec;
+    return landmarks.filter(isTrailGate).map(item=>{
+      const index=route.findIndex(p=>p.x===item.x&&p.y===item.y);
+      const before=route[Math.max(0,index-1)],after=route[Math.min(route.length-1,index+1)];
+      const angle=before&&after&&before!==after
+        ?Math.atan2((after.y-before.y)*world.height,(after.x-before.x)*world.width)+Math.PI/2:Math.PI/2;
+      return gateGeometry({...item,x:Math.round(item.x*world.width),y:Math.round(item.y*world.height)},angle);
+    });
+  }
   function trailGate(level,world){
-    if(Number(level)!==1||!world?.width||!world?.height)return null;
-    const [start,gate,end]=MISSIONS[1].route;
-    return {id:'trail_gate',x:Math.round(gate.x*world.width),y:Math.round(gate.y*world.height),
-      angle:Math.atan2((end.y-start.y)*world.height,(end.x-start.x)*world.width)+Math.PI/2,halfWidth:58};
+    return trailGates(level,world)[0]||null;
   }
   function trailGatePhase(record,now){
     if(!record)return 0;
-    return record.at>0?Math.max(0,Math.min(1,(now-record.at)/TRAIL_GATE_MS)):1;
+    const progress=record.at>0?Math.max(0,Math.min(1,(now-record.at)/TRAIL_GATE_MS)):1;
+    return record.closing?1-progress:progress;
+  }
+  function trailGateClear(record,now){
+    return !!record&&!record.closing&&trailGatePhase(record,now)===1;
   }
   function trailGatePoint(gate,x,y){
     const c=Math.cos(gate.angle),s=Math.sin(gate.angle);
@@ -420,5 +439,5 @@
   }
 
   return Object.freeze({ VERSION, MAX_MISSION, MISSIONS, get, scale, helicopterLandingId, helicopterLanding,
-    TRAIL_GATE_MS, TRAIL_GATE_RANGE, trailGate, trailGatePhase, trailGatePoint, trailGateStep, validate });
+    TRAIL_GATE_MS, TRAIL_GATE_RANGE, isTrailGate, gateGeometry, trailGates, trailGate, trailGatePhase, trailGateClear, trailGatePoint, trailGateStep, validate });
 });

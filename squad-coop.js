@@ -692,13 +692,16 @@
     }
     const remaining=state.snapshot.expedition?state.snapshot.checkpoints.filter(point=>point.manual&&!state.snapshot.checkpointCompletedIds.includes(point.id)):[];
     const site=remaining.find(point=>distance(state.local,point)<=point.r)||remaining[0];
-    const gate=state.snapshot.trailGate;
-    const crate=state.snapshot.fieldVersion===1&&gate&&!localSnapshotPlayer()?.fieldOps?.collected?pilotCrate(state.snapshot):null;
-    const openGate=gate&&!gate.record&&distance(state.local,gate)<=window.TigerStrikeMissionMapTruth.TRAIL_GATE_RANGE;
-    const openCrate=crate&&distance(state.local,crate)<=110;
-    if(rescue&&(openGate||openCrate)){
-      rescue.dataset.squadAction=openGate?'trail-gate-open':'field-crate';
-      rescue.innerHTML=unavailable?unavailableLabel:openGate?'◆ Open Gate<br><small>Unlatch the trail</small>':'📦 Open Crate<br><small>Mission supplies</small>';
+    const gate=nearbySquadGate(state.snapshot,state.local);
+    const crate=state.snapshot.fieldCrate;
+    const useHabitatGate=site?.id==='wc_habitat_gate'&&distance(state.local,site)<=site.r;
+    const openCrate=crate&&!localSnapshotPlayer()?.fieldOps?.collected&&distance(state.local,crate)<=110;
+    const canUseProp=!civNear&&!houseNear&&(!site||distance(state.local,site)>site.r);
+    if(rescue)delete rescue.dataset.gate;
+    if(rescue&&(useHabitatGate||canUseProp&&(gate||openCrate))){
+      rescue.dataset.squadAction=useHabitatGate?'expedition-interact':gate?'trail-gate-open':'field-crate';
+      rescue.dataset.gate=useHabitatGate?'habitat':'';
+      rescue.innerHTML=unavailable?unavailableLabel:useHabitatGate||gate?'◆ Open Gate<br><small>Open the passage</small>':'📦 Open Crate<br><small>Mission supplies</small>';
       rescue.disabled=unavailable;
     }else if(rescue&&site&&(!site.requiresParty||state.snapshot.rescuedIds.length>=rescueRequired())){
       const meters=Math.round(distance(state.local,site));
@@ -723,8 +726,8 @@
       }
     }
     if(revive){ revive.innerHTML = unavailable ? unavailableLabel : (teammate?.downed ? (reviveNear ? "💚 Revive<br><small>Teammate</small>" : `💚 Reach Teammate<br><small>${Math.round(distance(state.local,teammate))}m</small>`) : "💚 Revive<br><small>Not needed</small>"); revive.disabled = unavailable || !teammate?.downed; }
-    if(med){ med.innerHTML = `❤️ Med<br><small>${Number(profile.supplies?.medkits || 0)} left</small>`; med.disabled = unavailable || Number(profile.supplies?.medkits || 0) < 1 || Number(state.local.hp || 0) >= Number(state.local.maxHp || 1); }
-    if(armor){ armor.innerHTML = `🛡️ Armor<br><small>${Number(profile.supplies?.armorPlates || 0)} left</small>`; armor.disabled = unavailable || Number(profile.supplies?.armorPlates || 0) < 1 || Number(state.local.armor || 0) >= 100; }
+    if(med){ med.innerHTML = `❤️ Med<br><small>${squadSupplyCount('medkit')} left</small>`; med.disabled = unavailable || squadSupplyCount('medkit') < 1 || Number(state.local.hp || 0) >= Number(state.local.maxHp || 1); }
+    if(armor){ armor.innerHTML = `🛡️ Armor<br><small>${squadSupplyCount('armor')} left</small>`; armor.disabled = unavailable || squadSupplyCount('armor') < 1 || Number(state.local.armor || 0) >= 100; }
     skinSquadControls();
   }
 
@@ -745,7 +748,7 @@
     if(!enabled){ui.mount(host,null);return;}
     const button=ui.buttonAction,action=ui.action;
     const rescueButton=$('squadRescueButton'),kind=rescueButton?.dataset.squadAction;
-    const objective=kind==='trail-gate-open'?'Open Gate':kind==='field-crate'?'Open Crate':
+    const objective=kind==='trail-gate-open'||rescueButton?.dataset.gate==='habitat'?'Open Gate':kind==='field-crate'?'Open Crate':
       kind==='expedition-interact'?'Use':kind==='expedition-ferry'?'Board':kind==='deliver'?'Take to House':'Rescue';
     const rescue=button('squadRescueButton',objective,kind==='field-crate'?'📦':kind==='trail-gate-open'?'◆':'🛟');
     const capture=button('squadCaptureButton','Capture','💉',{key:'capture'});
@@ -762,8 +765,8 @@
       fire:button('squadAttackButton','Fire','🔫',{key:'fire',detail:mode}),
       dodge:button('squadRollButton','Dodge','↷',{key:'dodge'}),
       context,
-      heal:button('squadMedButton','Heal','♥',{key:'heal',detail:`${Number(state.profile?.supplies?.medkits||0)} left`}),
-      armor:button('squadArmorButton','Armor','🛡',{key:'armor',detail:`${Number(state.profile?.supplies?.armorPlates||0)} left`}),
+      heal:button('squadMedButton','Heal','♥',{key:'heal',detail:`${squadSupplyCount('medkit')} left`}),
+      armor:button('squadArmorButton','Armor','🛡',{key:'armor',detail:`${squadSupplyCount('armor')} left`}),
       menu:action('menu','Menu','☰',()=>{
         const panel=document.querySelector('.squadArenaPanel .squadHowTo');
         if(panel){panel.open=!panel.open;(panel.open?panel:$('squadArena'))?.scrollIntoView?.({block:'start'});}
@@ -1730,8 +1733,20 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     }catch(error){locker.querySelector('.masteryLockerStatus').textContent=error.message;}
   }
 
+  function squadSupplyCount(kind){
+    const key=kind==='medkit'?'medkits':'armorPlates';
+    return Number(state.profile?.supplies?.[key]||0)+Number(localSnapshotPlayer()?.fieldOps?.[kind==='medkit'?'medkits':'armor']||0);
+  }
+
   async function gearCommand(actionName, itemId){
     try{
+      const kind=itemId==='field_medkit'?'medkit':itemId==='armor_plate'?'armor':null;
+      if(actionName==='gear-use'&&kind&&localSnapshotPlayer()?.fieldOps?.[kind==='medkit'?'medkits':'armor']){
+        await api('field-use',{kind});
+        setMessage(kind==='medkit'?'Field medkit used.':'Field armor plate used.');
+        render();
+        return;
+      }
       const payload = await api(actionName, { itemId:String(itemId || "") });
       const verb = actionName === "gear-buy" ? "Purchased" : (actionName === "gear-equip" ? "Equipped" : "Used");
       setMessage(`${verb} co-op gear successfully.`);
@@ -2023,8 +2038,10 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       if(!state.snapshot)return;
       if(kind==='trail-gate-open'||kind==='field-crate'){
         if(kind==='trail-gate-open'){
-          await api(kind);
-          setMessage('Trail gate opening. Walk through when it shows OPEN.');
+          const gate=nearbySquadGate(state.snapshot,state.local);
+          if(!gate)return;
+          await api(kind,{gateId:gate.id});
+          setMessage('Gate opening. Walk through when it shows OPEN.');
         }else{
           await api('field-use',{kind:'cache'});
           setMessage('Crate opened • 1 field medkit + 1 field armor plate.');
@@ -2316,24 +2333,28 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     return len > .05 ? { x:dx/len, y:dy/len, moving:true } : { x:0, y:0, moving:false };
   }
 
-  function pilotCrate(snap){
-    return window.TigerFieldOperations?.fixtures(1,snap.world).find(p=>p.kind==='cache');
+  function nearbySquadGate(snap,position){
+    return (snap?.trailGates||[]).find(gate=>!gate.manual&&!gate.record&&distance(position,gate)<=window.TigerStrikeMissionMapTruth.TRAIL_GATE_RANGE);
   }
   function squadGateStep(snap,from,to,at){
-    if(!snap?.trailGate)return to;
-    const gate=snap.trailGate,map=window.TigerStrikeMissionMapTruth;
-    return map?.trailGateStep(gate,map.trailGatePhase(gate.record,at)===1,from,to)||to;
+    const map=window.TigerStrikeMissionMapTruth;
+    for(const gate of snap?.trailGates||[]){
+      to=map.trailGateStep(gate,map.trailGateClear(gate.record,at),from,to);
+    }
+    return to;
   }
-  function pilotClock(snap){
+  function squadGateClock(snap){
     return Number(snap.serverNow||Date.now())+Math.min(1000,Math.max(0,performance.now()-Number(state.snapshotReceivedAt||performance.now())));
   }
-  function pilotSoldierInteraction(player,draw,at){
-    const snap=state.snapshot,gate=snap?.trailGate,renderer=window.TigerStrikeBattlefieldRenderer;
-    if(!gate)return null;
-    const pose=gate.record?.userId===player.userId?renderer.fieldInteractionPose?.(draw,gate,gate.record.at,at,'gate'):null;
-    if(pose)return pose;
-    const started=player.fieldOps?.cacheOpenedAt;
-    return started&&at-started<760?renderer.fieldInteractionPose?.(draw,pilotCrate(snap),started,at,'cache'):null;
+  function squadFieldInteraction(player,draw,at){
+    const snap=state.snapshot,pose=window.TigerStrikeBattlefieldRenderer?.fieldInteractionPose;
+    if(!pose)return null;
+    for(const gate of snap?.trailGates||[]){
+      if(gate.record?.userId!==player.userId)continue;
+      const reach=pose(draw,gate,gate.record.at,at,'gate');
+      if(reach)return reach;
+    }
+    return pose(draw,snap.fieldCrate,player.fieldOps?.cacheOpenedAt,at,'cache');
   }
   function updateMovement(dt){
     if(state.snapshot?.expedition?.ferry?.active){clearPresentationInput();return;}
@@ -2347,7 +2368,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     const world = state.snapshot?.world || { width:1000, height:760 };
     const proposed={x:clamp(state.local.x+input.x*speed*dt,24,Number(world.width||1000)-24),
       y:clamp(state.local.y+input.y*speed*dt,24,Number(world.height||760)-24)};
-    const landed=squadGateStep(state.snapshot,state.local,proposed,pilotClock(state.snapshot));
+    const landed=squadGateStep(state.snapshot,state.local,proposed,squadGateClock(state.snapshot));
     state.local.x=landed.x;state.local.y=landed.y;
     state.local.face = Math.hypot(state.controller?.aimX||0,state.controller?.aimY||0)>.3?Math.atan2(state.controller.aimY,state.controller.aimX):Math.atan2(input.y,input.x);
   }
@@ -3044,7 +3065,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       const shotAge=renderNow-Number(p.lastAttackAt||0);
       const shotKick=impactPose?.kick??(shotAge>=0&&shotAge<140?Math.sin(shotAge/140*Math.PI):0);
       const assist=!aimTarget&&prior.blend<.45?window.TigerCivilianRescue?.nearestAssist?.(state.snapshot?.civilians,{...p,...draw},renderNow,c=>c.followingUserId===p.userId):null;
-      const drawn=window.TigerStrikeBattlefieldRenderer.drawSoldier(ctx,{...p,eliteAppearance:window.TigerWildlifeTranq?.presentation(p.eliteAppearance||{},{survival:!!state.snapshot?.mission?.survival,tranq:p.lastHitKind==='tranq'&&shotAge>=0&&shotAge<900,ammoMode:p.ammoMode})||p.eliteAppearance,x:draw.x,y:draw.y,face,role:p.role},{walking,moveX:prior.moveX,moveY:prior.moveY,blend:p.downed?0:prior.blend,phase:prior.phase,facing:aimTarget||impactPose?.face!=null?undefined:prior.facing,mine,uniformPalette:cloth,shotKick,aiming:!!aimTarget,assist,escort,swimming:coopSwimmingAt(draw.x,draw.y),now:renderNow,interaction:pilotSoldierInteraction(p,draw,renderNow),reaction:reactionPresentation?.pose('soldier',String(p.userId),Date.now(),window.TigerCombatFeel?.settings())||0});
+      const drawn=window.TigerStrikeBattlefieldRenderer.drawSoldier(ctx,{...p,eliteAppearance:window.TigerWildlifeTranq?.presentation(p.eliteAppearance||{},{survival:!!state.snapshot?.mission?.survival,tranq:p.lastHitKind==='tranq'&&shotAge>=0&&shotAge<900,ammoMode:p.ammoMode})||p.eliteAppearance,x:draw.x,y:draw.y,face,role:p.role},{walking,moveX:prior.moveX,moveY:prior.moveY,blend:p.downed?0:prior.blend,phase:prior.phase,facing:aimTarget||impactPose?.face!=null?undefined:prior.facing,mine,uniformPalette:cloth,shotKick,aiming:!!aimTarget,assist,escort,swimming:coopSwimmingAt(draw.x,draw.y),now:renderNow,interaction:squadFieldInteraction(p,draw,renderNow),reaction:reactionPresentation?.pose('soldier',String(p.userId),Date.now(),window.TigerCombatFeel?.settings())||0});
       const recovery=respawnSeconds(p),downLabel=p.downed?(recovery>0?` • RESPAWN ${recovery}s`:" • DOWN"):"";ctx.fillStyle=drawn.accent;ctx.font="950 13px system-ui";ctx.textAlign="center";ctx.fillText(`${mine?"YOU":p.name}${downLabel}`,draw.x,drawn.labelY);
       drawMasteryIdentity(ctx,p,draw.x,drawn.labelY-16);
       ctx.fillStyle="rgba(2,6,23,.82)";roundRect(ctx,draw.x-28,drawn.barY,56,8,4);ctx.fill();ctx.fillStyle=p.downed?"#ef4444":"#22c55e";roundRect(ctx,draw.x-27,drawn.barY+1,54*clamp(Number(p.hp||0)/Math.max(1,Number(p.maxHp||1)),0,1),6,3);ctx.fill();ctx.fillStyle="#fef3c7";ctx.font="900 11px system-ui";ctx.fillText(`❤️ ${Math.round(p.livesRemaining||0)}`,draw.x,drawn.barY+22);
@@ -3126,6 +3147,9 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     const fieldHelicopter=!snap.expedition&&fieldTransportType(snap)==='helicopter';
     const landingFilm=transportFilm||(mountainPad||fieldHelicopter)&&!!departureWash;
     sceneryClearZones=coopSceneryClearZones(snap);
+    for(const site of [...(snap.trailGates||[]),snap.fieldCrate].filter(Boolean)){
+      sceneryClearZones.push({x:site.x,y:site.y,r:site.halfWidth?140:84,objective:true});
+    }
     if(snap.expedition?.convoy)sceneryClearZones.push({...snap.expedition.convoy,r:150,objective:true});
     if(snap.expedition?.scene?.habitat){const h=snap.expedition.scene.habitat;sceneryClearZones.push({x:h.x+h.w/2,y:h.y+h.h/2,r:450,objective:true}, {...snap.expedition.scene.parkedTruck,r:180,objective:true});}
     const worldW = Math.max(view.w, Number(snap.world?.width || view.w));
@@ -3830,10 +3854,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     const landingId=storyHelicopterPadId(snap);
     for(const item of snap.mapTruthLandmarks){
       if(item.id===landingId)continue;
-      if(item.id==='trail_gate'&&snap.trailGate){
-        window.TigerStrikeBattlefieldRenderer?.drawTrailGate?.(ctx,snap.trailGate,snap.trailGate.record,now,view,uiScale);
-        continue;
-      }
+      if(snap.trailGates?.some(gate=>gate.id===item.id))continue;
       const checkpoint=checkpoints.find((row)=>String(row.id)===`truth_${item.id}`||String(row.label)===String(item.label));
       const done=checkpoint?doneIds.has(String(checkpoint.id)):false;
       const activeObjective=!!checkpoint;
@@ -3878,11 +3899,17 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     window.TigerStrikeBattlefieldRenderer?.drawBattlefieldFinish?.(ctx,view,{now,mission:snap.mission,light:false});
     const uiScale=w/Math.max(1,canvas.getBoundingClientRect().width);
     drawSharedMissionTruth(ctx,snap,view,now,uiScale);
-    if(snap.fieldVersion===1){
-      const uses=snap.trailGate?(snap.players||[]).map(p=>p.fieldOps?.cacheOpenedAt).filter(at=>at>0):[];
+    for(const gate of snap.trailGates||[]){
+      window.TigerStrikeBattlefieldRenderer?.drawTrailGate?.(ctx,gate,gate.record,now,view,uiScale);
+    }
+    const uses=(snap.players||[]).map(p=>p.fieldOps?.cacheOpenedAt).filter(at=>at>0);
+    const sharedCrateAt=uses.length?Math.min(...uses):0;
+    if(snap.launchType==='shared-story'&&snap.fieldVersion===1){
       window.TigerFieldOperations?.draw(ctx,{level:snap.storyMissionLevel,world:snap.world,view,state:{...localSnapshotPlayer()?.fieldOps,towerUntil:snap.fieldTowerUntil},
         lead:snap.fieldLead,tigers:snap.tigers,now:Number(snap.fieldNow||0)+(snap.paused?0:Math.max(0,now-Number(snap.serverNow||now))),
-        wallNow:now,sharedCrateAt:uses.length?Math.min(...uses):0,uiScale});
+        wallNow:now,sharedCrateAt,uiScale});
+    }else if(snap.fieldCrate){
+      window.TigerFieldOperations?.drawSupplyCrate(ctx,snap.fieldCrate,{wallNow:now,openedAt:sharedCrateAt,collected:!!localSnapshotPlayer()?.fieldOps?.collected,uiScale,view});
     }
     const inView=(point,pad=220)=>window.TigerSmoothPlay?.visible?window.TigerSmoothPlay.visible(point,view,pad):true;
     const visibleTigers=(snap.tigers||[snap.boss]).filter(t=>t&&inView(t,t.carcass?480:220));
@@ -3902,7 +3929,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
         const routeMultiplier=clamp(Number(snap.mission?.livingWorld?.support?.routeSpeedMul||1),1,1.12);
         const speed=185*roleSpeed*(inWater?Math.min(.75,clamp(Number(snap.mission?.waterSlowMultiplier||.75),.35,1)):1)*routeMultiplier;
         const next=squadMotion.step(remote, frameAt, dt, speed, snap.world);
-        if(snap.trailGate){
+        if(snap.trailGates?.length){
           const step=squadGateStep(snap,{x:remote.drawX,y:remote.drawY},{x:next.drawX,y:next.drawY},now);
           next.drawX=step.x;next.drawY=step.y;
         }

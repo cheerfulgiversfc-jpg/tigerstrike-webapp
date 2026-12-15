@@ -1836,6 +1836,11 @@ test('the same trail gate draws a swinging leaf and says WALK THROUGH only when 
   assert.notDeepEqual(map.trailGateStep(gate,false,near,far),far);
   assert.equal(map.trailGateStep(gate,true,near,far),far);
   assert.equal(map.trailGatePhase({at:0},1720),1);
+  const closing={at:2000,closing:true};
+  assert.match(frame(2360,closing).label,/CLOSING/);
+  assert.equal(map.trailGateClear(closing,2000),false);
+  assert.match(frame(2720,closing).label,/CLOSED/);
+  assert.notDeepEqual(map.trailGateStep(gate,map.trailGateClear(closing,2000),near,far),far);
 });
 
 test('Mission 1 supply crate uses the shared lid geometry and calm soldier reach pose',()=>{

@@ -5,7 +5,7 @@
 })(typeof globalThis!=="undefined"?globalThis:this,function(waterTerrain,chapterMaps,encounters,routes,fields,vehicleArt,missionTruth){
   "use strict";
 
-  const VERSION="18.45";
+  const VERSION="18.46";
   const TAU=Math.PI*2;
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,Number(value)||0));
   // World-space projection from light above and to the left.
@@ -153,12 +153,12 @@
 
   // The same route shapes are consumed by Solo collision and its boundary art.
   // Water is a slowing surface, not a hard blocker, except an active flood.
-  function routeBlockers(state={},now=Date.now()){
+  function routeBlockers(state={},now=Date.now(),includeGates=true){
     const out=[],tw=state.missionTwists||{};
     const add=(p,r,label)=>{if(Number.isFinite(p?.x)&&Number.isFinite(p?.y))out.push({x:p.x,y:p.y,r:Math.max(0,Number(r)||0),label});};
     if(tw.bridge?.active&&now<Number(tw.bridge.until||0))add(tw.bridge,tw.bridge.r,'BRIDGE CLOSED');
     for(const it of state.mapInteractables||[]){
-      if(it?.routeOpen===false&&(it.kind==='bridge'||it.kind==='gate'))add(it,it.kind==='bridge'?62:48,it.kind==='bridge'?'REPAIR BRIDGE':'OPEN GATE');
+      if(it?.routeOpen===false&&(it.kind==='bridge'||includeGates&&it.kind==='gate'))add(it,it.kind==='bridge'?62:48,it.kind==='bridge'?'REPAIR BRIDGE':'OPEN GATE');
     }
     const flood=tw.worldEvent;
     if(flood?.active&&flood.type==='flooded_route'&&now<Number(flood.until||0))add(flood,flood.r,'FLOODED • ROUTE CLOSED');
@@ -188,7 +188,7 @@
   function drawTrailGate(ctx,gate,record,now,view,uiScale=1){
     if(!gate||view&&(gate.x<view.x-180||gate.x>view.x+view.w+180||gate.y<view.y-180||gate.y>view.y+view.h+180))return;
     const phase=missionTruth.trailGatePhase(record,now);
-    const open=phase===1,span=gate.halfWidth;
+    const open=missionTruth.trailGateClear(record,now),span=gate.halfWidth;
     const quiet=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
     const swing=(quiet?(open?1:0):phase*phase*(3-2*phase))*Math.PI/2;
     const at=(x,y,z=0)=>{const p=missionTruth.trailGatePoint(gate,x,y);return [p.x,p.y-z];};
@@ -224,13 +224,24 @@
     }
     post(-span);
     ellipse(ctx,latch[0],latch[1]-34,5,3.3,open?'#76978a':'#e4c083');
-    const status=open?'GATE OPEN • WALK THROUGH':record?'OPENING GATE':'GATE CLOSED • TAP OPEN';
-    const scale=clamp(uiScale,1,2.25),width=174*scale,top=gate.y-(82+24*scale);
-    reserveCanopyLabel(ctx,gate.x,top+21*scale,width,23*scale);
-    ctx.fillStyle='#111d22';rounded(ctx,gate.x-width/2,top,width,24*scale,7);ctx.fill();
+    const status=open?'GATE OPEN • WALK THROUGH':record?.closing&&phase>0?'CLOSING GATE':record&&!record.closing?'OPENING GATE':'GATE CLOSED • OPEN GATE';
+    const scale=clamp(uiScale,1,2.25),width=174*scale,height=(gate.label?37:24)*scale;
+    let labelX=gate.x,top=gate.y-82-height;
+    if(view&&gate.x>=view.x&&gate.x<=view.x+view.w){
+      labelX=clamp(gate.x,view.x+width/2+8,view.x+view.w-width/2-8);
+      if(scale>1.2&&gate.y>view.y+view.h*.69){
+        top=Math.min(top,view.y+view.h*.67-height);
+      }
+    }
+    reserveCanopyLabel(ctx,labelX,top+height/2,width,height);
+    ctx.fillStyle='#111d22';rounded(ctx,labelX-width/2,top,width,height,7);ctx.fill();
     ctx.strokeStyle=open?'#88dca1':'#e0b87e';ctx.lineWidth=1.4;ctx.stroke();
     ctx.fillStyle=open?'#dcffe5':'#fff1db';ctx.font=`900 ${10*scale}px system-ui`;
-    ctx.textAlign='center';ctx.fillText(status,gate.x,top+16*scale,width-10);
+    ctx.textAlign='center';ctx.fillText(status,labelX,top+height-7*scale,width-10);
+    if(gate.label){
+      ctx.fillStyle='#dce5de';ctx.font=`700 ${10*scale}px system-ui`;
+      ctx.fillText(gate.label,labelX,top+14*scale,width-10);
+    }
     ctx.restore();
   }
 

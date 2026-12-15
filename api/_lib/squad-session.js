@@ -2640,17 +2640,78 @@ function sessionClockNow(session, at=nowMs()){
   return sessionPaused(session) ? Number(session.pausedAt) : at;
 }
 
-function squadTrailGate(session,mission){
-  return session.launchType==='shared-story'?missionMapTruth.trailGate(session.storyMissionLevel,mission.world):null;
+function optionalFieldSite(session,mission,kind){
+  const {width,height}=mission.world;
+  const start=mission.spawns[0];
+  const water=missionSceneWater(mission,session).map(zone=>({...zone,bridges:[]}));
+  const scene=mission.expeditionScene;
+  const structures=[...(scene?.homes||[]),scene?.shelter,scene?.habitat].filter(Boolean).map(rect=>({
+    x:rect.x+rect.w/2,y:rect.y+rect.h/2,r:Math.max(rect.w,rect.h)/2
+  }));
+  const occupied=[...mission.spawns,...(mission.checkpoints||[]),...(mission.civilians||[]),...structures,
+    ...(mission.mapTruthLandmarks||[]),mission.extraction,rescueHouseFor(mission)].filter(Boolean);
+  const directions=kind==='gate'?[0,1,2,3,4,5,6,7]:[4,5,3,6,2,7,1,0];
+  let fallback;
+  for(const range of [330,490,740,1020]){
+    for(const directionIndex of directions){
+      const direction=directionIndex*Math.PI/4;
+      const x=Math.round(clamp(start.x+Math.cos(direction)*range,160,width-160));
+      const y=Math.round(clamp(start.y+Math.sin(direction)*range,160,height-160));
+      if(occupied.some(point=>distance(point,{x,y})<Math.max(200,Number(point.r||0)+120)))continue;
+      if((water||[]).some(zone=>waterTerrain.overlaps(zone,{x:x-130,y:y-130,w:260,h:260})))continue;
+      const site={id:`field_${kind}`,kind,x,y,label:kind==='gate'?'Field Access Gate':'Mission Supply Crate'};
+      fallback??=site;
+      const steps=Math.ceil(distance(start,site)/32);
+      let dry=true;
+      for(let step=1;step<steps&&dry;step++){
+        const progress=step/steps;
+        dry=!waterTerrain.swimming(water,start.x+(x-start.x)*progress,start.y+(y-start.y)*progress);
+      }
+      if(dry)return site;
+    }
+  }
+  return fallback||null;
 }
-function trailGateKey(session){
-  return `live_squad_trail_gate_${session.code}_${session.encounterRunAt||session.createdAt}`;
+function squadTrailGates(session,mission){
+  if(session.launchType==='shared-story'){
+    const gates=missionMapTruth.trailGates(session.storyMissionLevel,mission.world);
+    if(gates.length)return gates.map(gate=>{
+      const checkpoint=mission.checkpoints?.find(site=>site.id===`truth_${gate.id}`||site.label===gate.label);
+      return checkpoint?{...gate,x:checkpoint.x,y:checkpoint.y,checkpointId:checkpoint.id}:gate;
+    });
+  }
+  const habitat=mission.expeditionScene?.habitatGate;
+  if(habitat){
+    return [{...missionMapTruth.gateGeometry({...habitat,label:'Habitat Gate'}),
+      checkpointId:habitat.id,manual:true,alreadyOpen:mission.expeditionScene.stage===3}];
+  }
+  const site=optionalFieldSite(session,mission,'gate');
+  return site?[missionMapTruth.gateGeometry(site)]:[];
+}
+function squadFieldCrate(session,mission,gates){
+  if(session.launchType==='shared-story'&&session.fieldVersion===1){
+    return fieldOperations.fixtures(session.storyMissionLevel,mission.world).find(site=>site.kind==='cache');
+  }
+  return optionalFieldSite(session,{...mission,checkpoints:[...(mission.checkpoints||[]),...gates]},'cache');
+}
+function trailGateKey(session,gate){
+  const suffix=gate.id==='trail_gate'?'':`_${gate.id}`;
+  return `live_squad_trail_gate_${session.code}_${session.encounterRunAt||session.createdAt}${suffix}`;
 }
 async function squadTrailGateStep(session,mission,from,to,now){
-  const gate=squadTrailGate(session,mission);
-  if(!gate||Math.hypot(from.x-gate.x,from.y-gate.y)>Math.hypot(to.x-from.x,to.y-from.y)+200)return to;
-  const record=await getState(trailGateKey(session));
-  return missionMapTruth.trailGateStep(gate,missionMapTruth.trailGatePhase(record,now)===1,from,to);
+  const gates=squadTrailGates(session,mission).filter(gate=>distance(from,gate)<=distance(from,to)+200);
+  if(!gates.length)return to;
+  const records=await Promise.all(gates.map(gate=>gate.alreadyOpen?{at:0}:getState(trailGateKey(session,gate))));
+  let completed;
+  for(const [index,gate] of gates.entries()){
+    let record=records[index];
+    if(!record&&gate.checkpointId){
+      completed??=new Set((await memberPlayers(session)).flatMap(player=>player.checkpointIds));
+      if(completed.has(gate.checkpointId))record={at:0};
+    }
+    to=missionMapTruth.trailGateStep(gate,missionMapTruth.trailGateClear(record,now),from,to);
+  }
+  return to;
 }
 
 function newPlayer(user, slot=0){
@@ -3525,8 +3586,10 @@ async function buildSnapshot(session, viewerId){
   const mission = missionDefinition(session);
   const derived = sessionDerived(session, players, at,true);
   const convoy=await convoyState(session,players,derived,at);
-  const gate=squadTrailGate(session,mission);
-  const trailGate=gate?{...gate,record:await getState(trailGateKey(session))}:null;
+  const gates=squadTrailGates(session,mission);
+  const trailGates=await Promise.all(gates.map(async gate=>({...gate,record:gate.alreadyOpen?{at:0}:await getState(trailGateKey(session,gate))
+    ||(derived.checkpointCompletedIds.includes(gate.checkpointId)?{at:0}:null)})));
+  const fieldCrate=squadFieldCrate(session,mission,gates);
   const profileIds=[...new Set([userIdOf(viewerId),session.hostId,...players.map(player=>player.userId)])];
   const profiles=new Map(await Promise.all(profileIds.map(async id=>[id,await readCoopProfile(id)])));
   const viewerProfile=profiles.get(userIdOf(viewerId)),leaderProfile=profiles.get(session.hostId);
@@ -3631,7 +3694,9 @@ async function buildSnapshot(session, viewerId){
     civilians:civilianSnapshots(session, players, derived.rescuedIds, derived.securedCivilianIds),
     checkpoints:mission.checkpoints || [],
     mapTruthLandmarks:mission.mapTruthLandmarks || [],
-    ...(trailGate?{trailGate}:{}),
+    trailGates,
+    ...(trailGates.length?{trailGate:trailGates[0]}:{}),
+    fieldCrate,
     fireZones:mission.fireZones || [],
     waterZones:missionSceneWater(mission,session),
     tigers:derived.tigers,
@@ -3770,6 +3835,8 @@ async function updateOwnPresence(session, user, patch={}){
         const checkpoint = mission.checkpoints[index];
         const priorReady = index === 0 || player.checkpointIds.includes(mission.checkpoints[index - 1].id);
         if(!checkpoint.manual && priorReady && !player.checkpointIds.includes(checkpoint.id) && distance(player, checkpoint) <= Number(checkpoint.r || 120)){
+          const gate=squadTrailGates(session,mission).find(gate=>gate.checkpointId===checkpoint.id);
+          if(gate)await setStateIfAbsent(trailGateKey(session,gate),{at:now,userId:uid});
           player.checkpointIds.push(checkpoint.id);
           break;
         }
@@ -3896,7 +3963,7 @@ async function applyAction(session,user,action,payload={}){
 }
 
 async function applyActionUnlocked(session, user, action, payload={}){
-  if(['trail-gate-open','expedition-continue','expedition-mode','expedition-ferry','expedition-interact','rescue','deliver','ready','start','restart','continue','replay'].includes(action)){
+  if(['trail-gate-open','field-use','expedition-continue','expedition-mode','expedition-ferry','expedition-interact','rescue','deliver','ready','start','restart','continue','replay'].includes(action)){
     session=await readSession(session.code);
     ensureLiveSession(session);
   }
@@ -3965,6 +4032,10 @@ async function applyActionUnlocked(session, user, action, payload={}){
       if(derived.rescuedIds.length!==mission.rescueRequired||party.some(c=>!c.secured&&(!c.following||distance(c,site)>site.r+70)))throw Error('Bring the medic and all three hikers into the medical shelter for treatment.');
     }
     if(['exp_triage','fv_stabilize','ms_treatment'].includes(site.id))for(const civilian of mission.civilians)player.civilianHealing[civilian.id]=45;
+    if(site.id==='wc_habitat_gate'){
+      const gate=squadTrailGates(session,mission).find(gate=>gate.id===site.id);
+      await setStateIfAbsent(trailGateKey(session,gate),{at:now,userId:uid});
+    }
     if(!player.checkpointIds.includes(site.id))player.checkpointIds.push(site.id);
     await writePlayer(session.code,player);
     if(['wc_bridge_repair','exp_bridge_open','ms_forest_bridge','ms_ridge_bridge'].includes(site.id)&&!session.expeditionBridgeOpen)return writeSession({...session,expeditionBridgeOpen:true});
@@ -3989,19 +4060,35 @@ async function applyActionUnlocked(session, user, action, payload={}){
     return readSession(session.code);
   }
   if(action==='trail-gate-open'){
-    const gate=squadTrailGate(session,missionDefinition(session));
-    if(!gate||session.status!=='active'||sessionPaused(session)||player.downed||player.hp<=0)throw Error('The trail gate can only be opened by a standing soldier in Mission 1.');
-    if(distance(player,gate)>missionMapTruth.TRAIL_GATE_RANGE)throw Error('Move closer to the Evacuation Trail Gate first.');
-    await setStateIfAbsent(trailGateKey(session),{at:now,userId:uid});
+    const gates=squadTrailGates(session,missionDefinition(session));
+    const gate=payload.gateId?gates.find(gate=>gate.id===payload.gateId):gates.find(gate=>gate.id==='trail_gate');
+    if(!gate||gate.manual||session.status!=='active'||sessionPaused(session)||player.downed||player.hp<=0)throw Error('Open the marked gate with a standing soldier during the mission.');
+    if(distance(player,gate)>missionMapTruth.TRAIL_GATE_RANGE)throw Error(`Move closer to ${gate.label} first.`);
+    await setStateIfAbsent(trailGateKey(session,gate),{at:now,userId:uid});
     return session;
   }
   if(action==='field-use'){
-    if(session.fieldVersion!==1||session.launchType!=='shared-story'||!fieldOperations.enabled(session.storyMissionLevel)||session.status!=='active'||sessionPaused(session)||player.downed)throw new Error('Field actions require an active, unpaused Story mission 1–100.');
-    const mission=missionDefinition(session),elapsed=Math.max(0,sessionClockNow(session,now)-session.startedAt);
-    const opportunity=fieldOperations.lead(session.storyMissionLevel,mission.civilians,elapsed,session.fieldLeadRescuedAt);
-    const result=fieldOperations.act(player.fieldOps,payload.kind,{level:session.storyMissionLevel,world:mission.world,player:{...player,armorCap:100},now:elapsed,wallNow:now,lead:opportunity});
-    if(payload.kind==='cache'&&!await setStateIfAbsent(`live_squad_field_cache_${session.code}_${session.encounterRunAt}_${uid}`,{at:now}))throw new Error('Your supplies were already collected this attempt.');
-    player.fieldOps=result.state;player.hp=Math.min(player.maxHp,player.hp+result.heal);player.armor=Math.min(100,player.armor+result.armor);await writePlayer(session.code,player);return session;
+    const mission=missionDefinition(session);
+    const level=session.fieldVersion===1&&session.launchType==='shared-story'?session.storyMissionLevel:0;
+    const crate=squadFieldCrate(session,mission,squadTrailGates(session,mission));
+    const key=playerKey(session.code,uid);
+    for(let attempt=0;attempt<4;attempt++){
+      const latest=attempt?await readSession(session.code):session;
+      if(!latest||latest.status!=='active'||sessionPaused(latest)||latest.encounterRunAt!==session.encounterRunAt||!latest.memberIds.includes(uid)){
+        throw Error('Field actions require an active, unpaused mission.');
+      }
+      const before=await getState(key);
+      const current=normalizePlayer(before,user,slot);
+      syncEscortOwnership(latest,current);
+      const elapsed=Math.max(0,sessionClockNow(latest,now)-latest.startedAt);
+      const opportunity=fieldOperations.lead(level,mission.civilians,elapsed,latest.fieldLeadRescuedAt);
+      const result=fieldOperations.act(current.fieldOps,payload.kind,{level,crate,world:mission.world,player:{...current,armorCap:100},now:elapsed,wallNow:now,lead:opportunity});
+      current.fieldOps=result.state;
+      current.hp=Math.min(current.maxHp,current.hp+result.heal);
+      current.armor=Math.min(100,current.armor+result.armor);
+      if(await compareAndSetState(key,before,normalizePlayer(current,uid,slot)))return latest;
+    }
+    throw Error('Your field supplies changed. Try again.');
   }
   if(action==='route-choice'){
     if(session.launchType!=='shared-story'||session.routeVersion!==1||!missionRoutes.enabled(session.storyMissionLevel)||!['waiting','active'].includes(session.status))throw new Error('Route choices are available in active Shared Story missions 1–100.');

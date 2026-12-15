@@ -82,6 +82,9 @@ async function finishReserve(room,host,users,advance){
   await S.applyAction(await S.readSession(room.code),host,'start');snap=await S.buildSnapshot(await S.readSession(room.code),host.id);
   assert.equal(snap.expedition.stage,stage);assert.equal(snap.expedition.convoy,null);assert.equal(snap.civilians.length,0,'rescued workers are not spawned for duplicate credit');
   assert.deepEqual(snap.expedition.cargo.map(t=>t.id),manifest);
+  const habitatGate=snap.trailGates.find(gate=>gate.id==='wc_habitat_gate');
+  assert(habitatGate&&snap.fieldCrate);
+  assert.equal(require('./mission-map-truth').trailGateClear(habitatGate.record,snap.serverNow),stage===3);
   for(const p of [...snap.checkpoints,snap.extraction,snap.expedition.scene.parkedTruck])assert(!water.swimming(snap.waterZones,p.x,p.y),'reserve objectives and truck are on dry land');
   const last=snap.checkpoints.at(-1);await setPlayers(room,users,last);
   if(stage===2)await assert.rejects(async()=>S.applyAction(await S.readSession(room.code),host,'expedition-interact'),/prerequisite/);

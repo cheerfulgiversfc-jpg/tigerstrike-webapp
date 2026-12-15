@@ -19,7 +19,7 @@ test('field supplies are limited, usable equipment, not permanent profile loot o
   let r=ops.act(state,'medkit',{level:1,world,player});assert.equal(r.heal,40);state=r.state;assert.equal(state.healed,40);assert.throws(()=>ops.act(state,'medkit',{level:1,world,player}),/required/);
   r=ops.act(state,'armor',{level:1,world,player});assert.equal(r.armor,40);assert.equal(r.state.armor,0);assert.equal(r.state.armored,40);
   assert.throws(()=>ops.act({},'cache',{level:1,world,player:{...player,x:100,y:100}}),/110m/);assert.throws(()=>ops.act({},'cache',{level:1,world,player:{...player,hp:0}}),/standing/);
-  assert.throws(()=>ops.act({},'cache',{level:101,world,player}),/1–100/);
+  assert.throws(()=>ops.act({},'cache',{level:101,world,player}),/unavailable/);
 });
 test('tower scans and live path danger use real living threats and expire',()=>{
   const result=ops.act({},'tower',{level:1,world,player:{...player,...sites[0]},now:5000});assert.equal(result.state.towerUntil,35000);assert.equal(result.state.towerReadyAt,50000);assert.throws(()=>ops.act(result.state,'tower',{level:1,world,player:{...player,...sites[0]},now:6000}),/recharging/);
@@ -100,10 +100,63 @@ test('Mission 1 gate stays solid through the swing, opens for both players and r
   }finally{Date.now=realNow;}
 });
 
-test('the pilot crate records opening time and keeps the field supplies personal',()=>{
+test('Story crates record opening time and keeps the field supplies personal',()=>{
   const first=ops.act({},'cache',{level:1,world,player,wallNow:1200}).state;
   assert.equal(first.cacheOpenedAt,1200);
   assert.equal(ops.normalize(first).cacheOpenedAt,1200);
-  assert.equal(ops.act({},'cache',{level:2,world,player,wallNow:1200}).state.cacheOpenedAt,0);
+  assert.equal(ops.act({},'cache',{level:2,world,player,wallNow:1200}).state.cacheOpenedAt,1200);
   assert.throws(()=>ops.act(first,'cache',{level:1,world,player,wallNow:1800}),/already/);
+});
+
+test('Village Defense gate records are separate and agree for both players',async()=>{
+  const server=require('./api/_lib/squad-session'),store=require('./api/_lib/metrics-store');
+  const host={id:981461},guest={id:981462};
+  let room=await server.createSession(host,{launchType:'shared-story',storyMissionLevel:9});
+  room=await server.joinSession(room.code,guest);
+  room=await server.applyAction(room,host,'start');
+  const snapshot=await server.buildSnapshot(room,host.id);
+  assert.deepEqual(snapshot.trailGates.map(gate=>gate.id),['west_gate','main_gate','east_gate']);
+  const [west,main]=snapshot.trailGates;
+  const key=`live_squad_player_${room.code}_${host.id}`;
+  await store.setState(key,{...await store.getState(key),x:west.x,y:west.y});
+  await assert.rejects(()=>server.applyAction(room,host,'trail-gate-open',{gateId:main.id}),/closer/);
+  await server.applyAction(room,host,'trail-gate-open',{gateId:west.id});
+  const peer=await server.buildSnapshot(room,guest.id);
+  assert.equal(peer.trailGates[0].record.userId,host.id);
+  assert(peer.trailGates.slice(1).every(gate=>!gate.record));
+  assert.deepEqual(peer.checkpointCompletedIds,snapshot.checkpointCompletedIds);
+});
+
+test('each Special Operation has a dry optional passage and an independently claimable crate',async()=>{
+  const server=require('./api/_lib/squad-session'),store=require('./api/_lib/metrics-store');
+  const operations=Object.keys(server.SPECIAL_OPERATION_MISSIONS).filter(type=>!type.startsWith('monsoon'));
+  for(const [index,launchType] of operations.entries()){
+    const host={id:981463+index*2},guest={id:981464+index*2};
+    let room=await server.createSession(host,{launchType});
+    room=await server.joinSession(room.code,guest);
+    room=await server.applyAction(room,host,'start');
+    const snapshot=await server.buildSnapshot(room,host.id),crate=snapshot.fieldCrate;
+    const [gate]=snapshot.trailGates;
+    assert(gate&&crate,launchType);
+    for(const prop of [gate,crate])assert(!water.swimming(snapshot.waterZones,prop.x,prop.y),launchType);
+    assert(!snapshot.checkpoints.some(point=>point.id===gate.id),launchType);
+    const near=truth.trailGatePoint(gate,0,50),far=truth.trailGatePoint(gate,0,-50);
+    const key=user=>`live_squad_player_${room.code}_${user.id}`;
+    const place=async(user,point)=>store.setState(key(user),{...await store.getState(key(user)),x:point.x,y:point.y,lastMoveAt:Date.now()-1000});
+    await place(host,near);
+    const blocked=await server.updateOwnPresence(room,host,far);
+    assert.notDeepEqual([blocked.x,blocked.y],[far.x,far.y],launchType);
+    await server.applyAction(room,host,'trail-gate-open',{gateId:gate.id});
+    assert.equal((await server.buildSnapshot(room,guest.id)).trailGates[0].record.userId,host.id);
+    await assert.rejects(()=>server.applyAction(room,guest,'field-use',{kind:'cache'}),/110m/);
+    for(const user of [host,guest]){
+      await place(user,crate);
+      await server.applyAction(room,user,'field-use',{kind:'cache'});
+      await assert.rejects(()=>server.applyAction(room,user,'field-use',{kind:'cache'}),/already/);
+    }
+    const after=await server.buildSnapshot(room,guest.id);
+    assert(after.players.every(player=>player.fieldOps.medkits===1&&player.fieldOps.armor===1&&player.fieldOps.cacheOpenedAt>0));
+    assert.deepEqual(after.checkpointCompletedIds,snapshot.checkpointCompletedIds);
+    if(launchType==='endless-survival')assert(after.mission.survival);
+  }
 });

@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5354";
+const TS_BUILD = "5355";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -26313,7 +26313,7 @@ function blockedAt(x, y, radius){
   ensureMapObstacleCache();
   const key = blockedCacheKey(x, y, radius);
   if(__blockedAtCache.has(key)) return __blockedAtCache.get(key);
-  for(const blocker of (globalThis.TigerStrikeBattlefieldRenderer?.routeBlockers(S,Date.now()) || [])){
+  for(const blocker of (globalThis.TigerStrikeBattlefieldRenderer?.routeBlockers(S,Date.now(),false) || [])){
     if(dist(x,y,blocker.x,blocker.y)<=blocker.r+Math.max(2,Number(radius||0))){
       __blockedAtCache.set(key, true);
       return true;
@@ -26743,10 +26743,15 @@ function tryMoveEntity(ent, nx, ny, radius, opts={}){
       ent._nextKeepoutRecoverAt = now + (frameIsSlow() ? 220 : 140);
     }
   }
-  const gate=soloTrailGate();
-  if(gate){
-    const map=window.TigerStrikeMissionMapTruth;
-    const stopped=map.trailGateStep(gate,map.trailGatePhase(soloTrailGateRecord(),now)===1,{x:ox,y:oy},{x:ent.x,y:ent.y},radius);
+  const from={x:ox,y:oy};
+  const map=window.TigerStrikeMissionMapTruth;
+  for(const gate of soloTrailGates()){
+    const stopped=map.trailGateStep(gate,map.trailGateClear(soloTrailGateRecord(gate),now),from,ent,radius);
+    ent.x=stopped.x;ent.y=stopped.y;
+  }
+  for(const item of S.mapInteractables||[]){
+    if(item.kind!=='gate'||item.missionTruth||dist(ox,oy,item.x,item.y)>dist(ox,oy,ent.x,ent.y)+200)continue;
+    const stopped=map.trailGateStep(map.gateGeometry(item),map.trailGateClear(nativeGateRecord(item),now),from,ent,radius);
     ent.x=stopped.x;ent.y=stopped.y;
   }
   return true;
@@ -39519,15 +39524,16 @@ function missionMapTruthInteractables(){
   const scaled = missionMapTruthScaled(S);
   if(!scaled) return [];
   const engaged = new Set(ensureMissionMapTruthProgress(S).engagedIds);
-  return scaled.landmarks.filter((item)=>item.required).map((item)=>({
-    kind:missionMapTruthKind(item),
+  const isGate=window.TigerStrikeMissionMapTruth.isTrailGate;
+  return scaled.landmarks.filter(item=>item.required||isGate(item)).map(item=>({
+    kind:isGate(item)?'gate':missionMapTruthKind(item),
     label:item.label,
     x:item.x,
     y:item.y,
     missionTruth:true,
     missionTruthId:item.id,
-    missionTruthAction:item.action,
-    missionTruthType:item.type,
+    missionTruthAction:item.action||(isGate(item)?'secure':null),
+    missionTruthType:isGate(item)?'gate':item.type,
     missionTruthEngaged:engaged.has(String(item.id)),
   }));
 }
@@ -39546,32 +39552,58 @@ function ensureMissionMapTruthInteractables(){
     return item;
   });
 }
-function soloTrailGate(){
-  if(S.mode!=='Story'||window.__TUTORIAL_MODE__||!S._missionStartAt||S.missionEnded||S.worldMapCampaign?.postCampaignOperation?.active
-    ||Number(S._missionMapTruthProgress?.mission??storyMissionLevelForState(S))!==1)return null;
-  return window.TigerStrikeMissionMapTruth?.trailGate(1,{width:worldWidth(S),height:worldHeight(S)});
+let soloGateLayout={key:'',gates:[]};
+function soloTrailGates(){
+  if(window.__TUTORIAL_MODE__||!S._missionStartAt)return [];
+  const level=missionMapTruthSpec(S)?.level;
+  if(!level)return [];
+  const width=worldWidth(S),height=worldHeight(S),key=`${level}:${width}:${height}`;
+  if(soloGateLayout.key!==key){
+    soloGateLayout={key,gates:window.TigerStrikeMissionMapTruth.trailGates(level,{width,height})};
+  }
+  return soloGateLayout.gates;
 }
-function soloTrailGateRecord(){
+function soloTrailGateRecord(gate){
   const progress=S._missionMapTruthProgress;
-  return progress?.mission===1&&progress.engagedIds?.includes('trail_gate')?{at:progress.gateOpenedAt||0}:null;
+  if(progress?.mission!==missionMapTruthSpec(S)?.level||!progress?.engagedIds?.includes(gate.id))return null;
+  return {at:progress.gateOpenedAtById?.[gate.id]||(gate.id==='trail_gate'?progress.gateOpenedAt:0)||0};
 }
-function nearbyPilotCrate(maxDist=110){
-  if(!soloTrailGate()||S._fieldOps?.collected)return null;
-  const crate=window.TigerFieldOperations?.fixtures(1,{width:worldWidth(S),height:worldHeight(S)}).find(p=>p.kind==='cache');
+function nativeGateRecord(item){
+  if(item.routeOpen)return {at:item.gateMovedAt||0};
+  return item.gateMovedAt?{at:item.gateMovedAt,closing:true}:null;
+}
+function soloFieldCrate(){
+  const level=missionMapTruthSpec(S)?.level;
+  if(!level||!S._missionStartAt||window.__TUTORIAL_MODE__)return null;
+  return window.TigerFieldOperations.fixtures(level,{width:worldWidth(S),height:worldHeight(S)}).find(p=>p.kind==='cache');
+}
+function nearbyFieldCrate(maxDist=110){
+  if(S._fieldOps?.collected)return null;
+  const crate=soloFieldCrate();
   return crate&&dist(S.me.x,S.me.y,crate.x,crate.y)<=maxDist?crate:null;
 }
+function nearbyNativeGate(){
+  return (S.mapInteractables||[]).find(it=>it.kind==='gate'&&!it.missionTruth&&it.uses>0&&dist(S.me.x,S.me.y,it.x,it.y)<=104);
+}
 function soloFieldInteraction(body,now){
-  const renderer=window.TigerStrikeBattlefieldRenderer;
-  const gate=soloTrailGate(),record=gate&&soloTrailGateRecord();
-  const pose=renderer?.fieldInteractionPose?.(body,gate,record?.at,now,'gate');
-  if(pose)return pose;
+  const pose=window.TigerStrikeBattlefieldRenderer?.fieldInteractionPose;
+  if(!pose)return null;
+  for(const gate of soloTrailGates()){
+    const reach=pose(body,gate,soloTrailGateRecord(gate)?.at,now,'gate');
+    if(reach)return reach;
+  }
+  for(const item of S.mapInteractables||[]){
+    const at=item.kind==='gate'?item.gateMovedAt:item.cacheOpenedAt;
+    if(at&&now-at<760){
+      const reach=pose(body,item,at,now,item.kind==='gate'?'gate':'cache');
+      if(reach)return reach;
+    }
+  }
   const at=S._fieldOps?.cacheOpenedAt;
-  if(!gate||!at||now-at>760)return null;
-  const crate=window.TigerFieldOperations?.fixtures(1,{width:worldWidth(S),height:worldHeight(S)}).find(p=>p.kind==='cache');
-  return renderer?.fieldInteractionPose?.(body,crate,at,now,'cache');
+  return at&&now-at<760?pose(body,soloFieldCrate(),at,now,'cache'):null;
 }
 function missionMapTruthActionLabel(item){
-  if(item?.missionTruthId==='trail_gate')return 'Open Gate';
+  if(item?.missionTruthType==='gate'&&item.missionTruthAction==='secure')return 'Open Gate';
   return ({secure:'Secure',defend:'Secure',search:'Search',repair:'Repair',scan:'Scan',sample:'Collect',triage:'Treat',prepare:'Prepare',board:'Prepare'})[item?.missionTruthAction]||'Engage';
 }
 function nearestMissionMapTruthInteractable(maxDist=104){
@@ -39589,14 +39621,16 @@ function useMissionMapTruthObjective(){
 function renderMissionInteractionButton(){
   const button=document.getElementById('touchCacheBtn');if(!button)return;
   const item=baseHqActive()?null:nearestMissionMapTruthInteractable();
-  const crate=!item&&!baseHqActive()&&nearbyPilotCrate();
-  const label=item?missionMapTruthActionLabel(item):crate?'Open Crate':'Cache';
-  const title=item?item.label:crate?'Open mission supply crate':'Open nearby supply cache';
+  const crate=!item&&!baseHqActive()&&nearbyFieldCrate();
+  const gate=!item&&!crate&&!baseHqActive()&&nearbyNativeGate();
+  const cache=!item&&!crate&&!gate&&!baseHqActive()&&nearestCacheInteractable(132);
+  const label=item?missionMapTruthActionLabel(item):gate?(gate.routeOpen?'Close Gate':'Open Gate'):(crate||cache)?'Open Crate':'Cache';
+  const title=item?item.label:gate?gate.label:crate?'Open mission supply crate':cache?.label||'Open nearby supply cache';
   const text=button.querySelector('.touchBtnLabel'),icon=button.querySelector('.touchBtnIcon');
   if(text&&text.textContent!==label)text.textContent=label;
-  if(icon&&icon.textContent!==(item?'◆':'📦'))icon.textContent=item?'◆':'📦';
+  if(icon&&icon.textContent!==(item||gate?'◆':'📦'))icon.textContent=item||gate?'◆':'📦';
   button.setAttribute('aria-label',title);button.title=title;button.dataset.missionObjective=item?String(item.missionTruthId):'';
-  button.disabled=S.paused||S.inBattle||S.missionEnded||S.gameOver||baseHqActive()||missionTwistBlackoutActive(Date.now())||(!item&&!crate&&!nearestCacheInteractable(132));
+  button.disabled=S.paused||S.inBattle||S.missionEnded||S.gameOver||baseHqActive()||missionTwistBlackoutActive(Date.now())||(!item&&!crate&&!gate&&!cache);
 }
 
 function missionMapTruthHazardTick(now=Date.now()){
@@ -40984,7 +41018,7 @@ function useNearestCache(){
     return;
   }
   if(useMissionMapTruthObjective())return;
-  if(nearbyPilotCrate()){
+  if(nearbyFieldCrate()){
     try{
       useSoloFieldAction('cache');
       sfx('ui');hapticImpact('light');
@@ -40992,7 +41026,7 @@ function useNearestCache(){
     }catch(error){interactionFeedback(error.message,{warn:true});}
     return;
   }
-  const cache = nearestCacheInteractable(132);
+  const cache = nearbyNativeGate() || nearestCacheInteractable(132);
   if(!cache){
     interactionFeedback("Move closer to a cache to open it.", { warn:true });
     return;
@@ -41048,7 +41082,11 @@ function activateMissionMapTruthInteractable(it, now=Date.now()){
     return false;
   }
   progress.engagedIds.push(id);
-  if(id==='trail_gate')progress.gateOpenedAt=now;
+  const opensGate=it.missionTruthType==='gate';
+  if(opensGate){
+    progress.gateOpenedAtById??={};
+    progress.gateOpenedAtById[id]=now;
+  }
   it.missionTruthEngaged = true;
   it.uses = 0;
   it.activeUntil = now + 30000;
@@ -41079,7 +41117,7 @@ function activateMissionMapTruthInteractable(it, now=Date.now()){
   const complete = Math.max(0, Number(spec?.requiredActionIds?.length || 0) - pending.length);
   const total = Math.max(0, Number(spec?.requiredActionIds?.length || 0));
   interactionFeedback(
-    id==='trail_gate'?'Opening the Evacuation Trail Gate. Walk through when it shows OPEN.':
+    opensGate?`Opening ${it.label}. Walk through when it shows OPEN.`:
       `✅ ${it.label} ${String(it.missionTruthAction || "checked").toUpperCase()} • Map objectives ${complete}/${total}${rallied ? ` • ${rallied} civilian${rallied===1?"":"s"} rallied` : ""}`,
     { success:true, seconds:4 }
   );
@@ -41411,6 +41449,7 @@ function activateMapInteractable(it){
         S.scanPing = Math.max(Number(S.scanPing || 0), 720);
         S.trapsOwned = Math.max(0, Number(S.trapsOwned || 0)) + 1;
       }
+      it.cacheOpenedAt = now;
       it.uses = 0;
       it.cooldownUntil = now + 60000;
       it.activeUntil = now + 900;
@@ -41492,6 +41531,7 @@ function activateMapInteractable(it){
     if(Math.random() < 0.32){
       S.trapsOwned += 1;
     }
+    it.cacheOpenedAt = now;
     it.uses = Math.max(0, (it.uses || 0) - 1);
     it.cooldownUntil = now + 60000;
     it.activeUntil = now + 900;
@@ -41559,11 +41599,12 @@ function activateMapInteractable(it){
 
   if(it.kind==="gate"){
     it.routeOpen = !it.routeOpen;
+    it.gateMovedAt = now;
     it.activeUntil = now + 30000;
     it.cooldownUntil = now + 2500;
     __blockedAtCache.clear();
     invalidateMapCache();
-    interactionFeedback(it.routeOpen ? "🚪 Route gate opened: escort shortcut active." : "🚪 Route gate closed: chokepoint blocks movement.", { success:true, seconds:4 });
+    interactionFeedback(it.routeOpen ? "🚪 Route gate opening. Walk through when it shows OPEN." : "🚪 Route gate closed: chokepoint blocks movement.", { success:true, seconds:4 });
     __savePending = true;
     return true;
   }
@@ -54368,14 +54409,14 @@ function drawMapCollisionBoundaries(){
   const cam=cameraOffsetSnapshot(S),view={x:cam.x,y:cam.y,w:cv.width,h:cv.height};
   // Not subject to prop-count limits or cached map frames: a physical blocker
   // must always remain visible, even in Performance mode and on slow frames.
-  for(const shape of [...__mapObstacleRects,...__mapObstacleCircles,...renderer.routeBlockers(S,Date.now())])renderer.drawCollisionBoundary(ctx,shape,{view});
+  for(const shape of [...__mapObstacleRects,...__mapObstacleCircles,...renderer.routeBlockers(S,Date.now(),false)])renderer.drawCollisionBoundary(ctx,shape,{view});
 }
 
 function drawFieldObjectiveBeacons(){
   const renderer=globalThis.TigerStrikeBattlefieldRenderer;if(!renderer?.drawObjectiveBeacon)return;
   const cam=cameraOffsetSnapshot(S),view={x:cam.x,y:cam.y,w:cv.width,h:cv.height};
   for(const it of S.mapInteractables||[]){
-    if(it.missionTruthId==='trail_gate'&&soloTrailGate())continue;
+    if(it.kind==='gate')continue;
     if(it.missionTruth&&!it.missionTruthEngaged)renderer.drawObjectiveBeacon(ctx,{x:it.x,y:it.y,label:it.label||'MISSION OBJECTIVE'},view);
   }
   const landing=S.extractionSequence;
@@ -54554,10 +54595,11 @@ function drawMissionMapTruthOverlay(opts={}){
     boss:"#f87171", camp:"#cbd5e1", fire:"#fb923c"
   };
   const landingId=window.TigerStrikeMissionMapTruth.helicopterLandingId(truth.level);
-  const trailGate=soloTrailGate();
+  const gates=soloTrailGates();
   for(const item of truth.landmarks){
-    if(item.id==='trail_gate'&&trailGate){
-      window.TigerStrikeBattlefieldRenderer?.drawTrailGate?.(ctx,trailGate,soloTrailGateRecord(),Date.now(),view,uiScale);
+    const gate=gates.find(gate=>gate.id===item.id);
+    if(gate){
+      window.TigerStrikeBattlefieldRenderer?.drawTrailGate?.(ctx,gate,soloTrailGateRecord(gate),Date.now(),view,uiScale);
       continue;
     }
     if(item.id===landingId){
@@ -57173,8 +57215,19 @@ function drawTigerDenRaidSite(){
 }
 
 function drawMapInteractable(it){
-  if(it.missionTruthId==='trail_gate'&&soloTrailGate())return;
+  if(it.missionTruth&&it.kind==='gate'&&soloTrailGates().length)return;
   const now = Date.now();
+  if(!it.missionTruth&&['gate','cache'].includes(it.kind)){
+    const uiScale=cv.width/Math.max(1,cv.clientWidth);
+    if(it.kind==='gate'){
+      const gate=window.TigerStrikeMissionMapTruth.gateGeometry(it);
+      const view={...cameraOffsetSnapshot(S),w:cv.width,h:cv.height};
+      window.TigerStrikeBattlefieldRenderer.drawTrailGate(ctx,gate,nativeGateRecord(it),now,view,uiScale);
+    }else{
+      window.TigerFieldOperations.drawSupplyCrate(ctx,it,{openedAt:it.cacheOpenedAt,collected:it.uses<=0,wallNow:now,uiScale});
+    }
+    return;
+  }
   const active = now < (it.activeUntil || 0);
   const cooling = now < (it.cooldownUntil || 0);
   const spent = (it.uses || 0) <= 0;

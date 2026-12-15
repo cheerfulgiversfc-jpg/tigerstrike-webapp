@@ -83,14 +83,14 @@ test('Story, Arcade and Survival refresh geometry and point caches in both rende
     assert.equal(s.__mapObstacleRects.length,1);assert.equal(s.__blockedAtCache.size,0);assert(s.__mapObstacleSig.endsWith('detailed'));
   }
 });
-test('real movement checks agree with route boundary art at both sides of the collision edge',()=>{
-  const gate={kind:'gate',x:100,y:200,routeOpen:false};
+test('real movement checks agree with bridge boundary art at both sides of the collision edge',()=>{
+  const gate={kind:'bridge',x:100,y:200,routeOpen:false};
   const s={S:{mapInteractables:[gate]},TigerStrikeBattlefieldRenderer:art,Date:{now:()=>1000},__blockedAtCache:new Map(),__frameBudgetState:{frameNo:1},
     __blockedAtCacheFrame:0,ensureMapObstacleCache:()=>{},dist:Math.hypot.bind(Math),blockedByMapObstacle:()=>false};
   s.dist=(x,y,a,b)=>Math.hypot(x-a,y-b);
   vm.runInNewContext(cut(game,'function blockedCacheKey(','function entityNeedsRecovery('),s);
-  assert(s.blockedAt(158,200,10));assert(!s.blockedAt(158.01,200,10));
-  assert.notEqual(s.blockedCacheKey(158,200,10),s.blockedCacheKey(158.01,200,10));
+  assert(s.blockedAt(172,200,10));assert(!s.blockedAt(172.01,200,10));
+  assert.notEqual(s.blockedCacheKey(172,200,10),s.blockedCacheKey(172.01,200,10));
   gate.routeOpen=true;s.__blockedAtCache.clear();assert(!s.blockedAt(100,200,10));
   s.blockedByMapObstacle=()=>true;s.__blockedAtCache.clear();assert(s.blockedAt(100,200,10),'world walls must not depend on HUD position');
 });

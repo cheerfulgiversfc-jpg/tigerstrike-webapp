@@ -126,8 +126,9 @@ function reserveMission(base,session){
   // Keep the exact river, repaired crossing and arrival trail from the completed escort.
   const first=corridorMission(base,{...session,expedition:{...session.expedition,stage:1},expeditionBridgeOpen:true});
   const habitat={x:3670,y:2070,w:650,h:460},truck={x:3500,y:2350,angle:Math.PI};
+  const habitatGate={id:'wc_habitat_gate',x:habitat.x+20,y:habitat.y+250,r:105,manual:true,label:'Open and inspect the habitat gate'};
   const checkpoints=stage===2?[
-    {id:'wc_habitat_gate',x:3690,y:2320,r:105,manual:true,label:'Open and inspect the habitat gate'},
+    habitatGate,
     {id:'wc_water_station',x:4070,y:2390,r:105,manual:true,requires:['wc_habitat_gate'],label:'Restore the habitat water station'},
     {id:'wc_perimeter',x:4070,y:2180,r:105,manual:true,requires:['wc_habitat_gate'],label:'Secure the habitat perimeter'},
   ]:[
@@ -141,7 +142,7 @@ function reserveMission(base,session){
     rescueHouse:{x:3120,y:2460,r:100,label:'Conservation worker shelter'},extraction:{x:3510,y:2430,r:120},
     objective:stage===2?'Open the marked habitat gate, restore its water station and secure the perimeter. Clear the approach, then regroup by the truck. The workers rescued during the escort remain safe at the shelter.'
       :'Prepare the unloading ramp and clear the reserve patrols. Unlock the recorded cargo cages, then defend the unloading circle together for 8 seconds. The transported animals are not new player captures.',
-    expeditionScene:{...first.expeditionScene,path:[...first.expeditionScene.path,{x:3650,y:2350}],habitat,parkedTruck:truck,stage,bridgeReady:true,routeLabel:bridge?'BRIDGE ARRIVAL · EXTRA FINAL PATROL':'FOREST ARRIVAL · FEWER FINAL PATROLS'},
+    expeditionScene:{...first.expeditionScene,path:[...first.expeditionScene.path,{x:3650,y:2350}],habitat,habitatGate,parkedTruck:truck,stage,bridgeReady:true,routeLabel:bridge?'BRIDGE ARRIVAL · EXTRA FINAL PATROL':'FOREST ARRIVAL · FEWER FINAL PATROLS'},
   };
 }
 

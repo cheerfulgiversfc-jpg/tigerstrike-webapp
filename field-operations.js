@@ -15,14 +15,14 @@
     const status=rescuedAt!==null&&Number.isFinite(rescuedAt)?rescuedAt<60000?'early':rescuedAt<=150000?'rescued':'missed':elapsed<60000?'pending':elapsed<=150000?'active':'missed';
     return {id:target.id,x:target.x,y:target.y,name:target.name||'Civilian',status,remaining:Math.max(0,150000-elapsed)};
   }
-  function act(raw,kind,{level,world,player,now=0,wallNow=0,lead:opportunity=null}={}){
-    if(!enabled(level))throw Error('Field actions are available in Story missions 1–100.');
+  function act(raw,kind,{level,world,player,now=0,wallNow=0,lead:opportunity=null,crate}={}){
+    if(!enabled(level)&&!(valid(crate)&&['cache','medkit','armor'].includes(kind)))throw Error('This field action is unavailable in this mission.');
     if(!(player?.hp>0)||player.downed)throw Error('Your soldier must be standing to use field actions.');
-    const s=normalize(raw),site=fixtures(level,world).find(p=>p.kind===kind);let heal=0,armor=0;
+    const s=normalize(raw),site=kind==='cache'&&crate?crate:fixtures(level,world).find(p=>p.kind===kind);let heal=0,armor=0;
     if(site&&(!valid(player)||dist(player,site)>110))throw Error(`Move within 110m of ${site.label}.`);
     if(kind==='locate-tower'||kind==='locate-cache'){s.destination=kind.slice(7);}
     else if(kind==='tower'){if(now<s.towerReadyAt)throw Error('The watchtower is recharging.');s.towerUntil=now+30000;s.towerReadyAt=now+45000;s.towerUses++;s.destination='';}
-    else if(kind==='cache'){if(s.collected)throw Error('Your mission supplies have already been collected.');s.collected=true;if(Number(level)===1)s.cacheOpenedAt=clock(wallNow);s.medkits=1;s.armor=1;s.destination='';}
+    else if(kind==='cache'){if(s.collected)throw Error('Your mission supplies have already been collected.');s.collected=true;s.cacheOpenedAt=clock(wallNow);s.medkits=1;s.armor=1;s.destination='';}
     else if(kind==='medkit'){if(!s.medkits||player.hp>=player.maxHp)throw Error('A field medkit and missing health are required.');heal=Math.min(40,player.maxHp-player.hp);s.medkits--;s.healed+=heal;}
     else if(kind==='armor'){if(!s.armor||player.armor>=player.armorCap)throw Error('A field armor plate and missing armor are required.');armor=Math.min(40,player.armorCap-player.armor);s.armor--;s.armored+=armor;}
     else if(kind==='lead'){if(opportunity?.status!=='active')throw Error('No active rescue lead right now.');s.leadTracked=true;s.destination='';}
@@ -34,25 +34,30 @@
     return tigers.filter(t=>valid(t)&&t.alive!==false&&!t.defeated&&!t.captured&&t.hp>0&&route.path.slice(1).some((b,i)=>{const a=route.path[i],dx=b.x-a.x,dy=b.y-a.y,u=Math.max(0,Math.min(1,((t.x-a.x)*dx+(t.y-a.y)*dy)/(dx*dx+dy*dy||1)));return Math.hypot(t.x-a.x-dx*u,t.y-a.y-dy*u)<=180;})).length;
   }
   function destination(base,opportunity,s,level,world){if(/revive|restart|required.*(?:blocked|incomplete)/i.test(base?.action||''))return base;const site=world&&fixtures(level,world).find(p=>p.kind===s?.destination);if(site)return {...site,action:'Use Field Actions',label:site.label};return s?.leadTracked&&opportunity?.status==='active'&&/rescue civilian|rescue civil/i.test(base?.action||'')?{...opportunity,action:'Rescue lead',label:opportunity.name}:base;}
+  function drawSupplyCrate(ctx,point,{openedAt=0,collected=false,wallNow=0,uiScale=1,view}={}){
+    const renderer=globalThis.TigerStrikeBattlefieldRenderer;
+    if(!renderer||!valid(point)||view&&(point.x<view.x-160||point.x>view.x+view.w+160||point.y<view.y-160||point.y>view.y+view.h+160))return;
+    const quiet=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    const progress=openedAt?Math.max(0,Math.min(1,(wallNow-openedAt-100)/510)):Number(collected);
+    renderer.drawFieldCrate(ctx,point,quiet?Number(progress===1):progress*(2-progress),{empty:collected&&progress>=1});
+    const scale=Math.max(1,Math.min(2.25,uiScale)),width=136*scale,y=point.y-48*scale;
+    const label=collected?'SUPPLIES TAKEN':'SUPPLY CRATE';
+    renderer.reserveCanopyLabel(ctx,point.x,y,width,20*scale);
+    ctx.save();
+    ctx.fillStyle='#111d22';ctx.fillRect(point.x-width/2,y-18*scale,width,23*scale);
+    ctx.fillStyle=collected?'#d4e3d9':'#ffecc8';ctx.font=`900 ${10*scale}px system-ui`;ctx.textAlign='center';
+    ctx.fillText(label,point.x,y-3*scale,width-8);
+    ctx.restore();
+  }
   function draw(ctx,{level,world,view,state,lead:opportunity,tigers=[],now=0,wallNow=0,sharedCrateAt=0,uiScale=1}={}){
     if(!enabled(level))return;const s=normalize(state);ctx.save();
     for(const p of fixtures(level,world)){if(p.x<view.x-160||p.x>view.x+view.w+160||p.y<view.y-160||p.y>view.y+view.h+160)continue;
       ctx.strokeStyle='#c0d5bd';ctx.lineWidth=5;ctx.fillStyle='#65503a';
       if(p.kind==='tower'){ctx.beginPath();ctx.moveTo(p.x-28,p.y+15);ctx.lineTo(p.x-20,p.y-72);ctx.lineTo(p.x+20,p.y-72);ctx.lineTo(p.x+28,p.y+15);ctx.moveTo(p.x-22,p.y-35);ctx.lineTo(p.x+22,p.y-35);ctx.stroke();ctx.fillRect(p.x-32,p.y-85,64,21);ctx.fillStyle='#b6e5bf';ctx.fillRect(p.x-25,p.y-110,50,25);}
-      else if(Number(level)===1&&globalThis.TigerStrikeBattlefieldRenderer?.drawFieldCrate){
-        const renderer=globalThis.TigerStrikeBattlefieldRenderer;
-        const openedAt=sharedCrateAt||s.cacheOpenedAt;
-        const quiet=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
-        const progress=openedAt?Math.max(0,Math.min(1,(wallNow-openedAt-100)/510)):Number(s.collected);
-        renderer.drawFieldCrate(ctx,p,quiet?Number(progress===1):progress*(2-progress),{empty:s.collected&&progress>=1});
-        const scale=Math.max(1,Math.min(2.25,uiScale)),width=136*scale,y=p.y-48*scale;
-        const label=s.collected?'SUPPLIES TAKEN':'SUPPLY CRATE';
-        renderer.reserveCanopyLabel(ctx,p.x,y,width,20*scale);
-        ctx.fillStyle='#111d22';ctx.fillRect(p.x-width/2,y-18*scale,width,23*scale);
-        ctx.fillStyle=s.collected?'#d4e3d9':'#ffecc8';ctx.font=`900 ${10*scale}px system-ui`;ctx.textAlign='center';
-        ctx.fillText(label,p.x,y-3*scale,width-8);
+      else{
+        drawSupplyCrate(ctx,p,{openedAt:sharedCrateAt||s.cacheOpenedAt,collected:s.collected,wallNow,uiScale});
         continue;
-      }else{ctx.fillStyle=s.collected?'#574f40':'#967342';ctx.fillRect(p.x-24,p.y-18,48,36);ctx.strokeRect(p.x-24,p.y-18,48,36);ctx.fillStyle='#eef7d9';ctx.fillRect(p.x-2,p.y-15,4,30);}
+      }
       ctx.fillStyle='#efffe3';ctx.font='bold 12px system-ui';ctx.textAlign='center';ctx.fillText(p.label,p.x,p.y+(p.kind==='tower'?-124:-35));ctx.font='11px system-ui';ctx.fillText(p.kind==='tower'?'Field Actions • scan threats for 30s':s.collected?'Your supplies collected':'Field Actions • 1 medkit + 1 plate',p.x,p.y+35);
     }
     if(now<s.towerUntil)for(const t of tigers.filter(t=>valid(t)&&t.alive!==false&&!t.defeated&&t.hp>0)){if(t.x<view.x||t.x>view.x+view.w||t.y<view.y||t.y>view.y+view.h)continue;ctx.fillStyle='#fecaca';ctx.font='bold 11px system-ui';ctx.textAlign='center';ctx.fillText('SCOUTED THREAT',t.x,t.y-90);}
@@ -67,5 +72,5 @@
       const b=document.createElement('button');b.type='button';b.style.cssText='display:block;width:100%;min-height:44px;margin:8px 0;padding:12px';b.textContent=kind==='locate-tower'?'Locate watchtower on route':kind==='locate-cache'?'Locate supply cache on route':kind==='tower'?`Scan watchtower • ${range}m${now<s.towerReadyAt?` • ready in ${Math.ceil((s.towerReadyAt-now)/1000)}s`:''}`:kind==='cache'?`Collect mission supplies • ${range}m${s.collected?' • collected':''}`:kind==='medkit'?`Use field medkit • ${s.medkits} left • up to 40 HP`:kind==='armor'?`Use field plate • ${s.armor} left • up to 40 armor`:opportunity?.status==='active'?`Locate optional rescue lead • ${Math.ceil(opportunity.remaining/1000)}s`:'No optional rescue lead active';b.disabled=!!blocked;rows.push({b,blocked:!!blocked});b.onclick=async()=>{rows.forEach(r=>r.b.disabled=true);try{await action(kind);d.close();}catch(e){status.textContent=String(e.message||e);rows.forEach(r=>r.b.disabled=r.blocked);}};d.appendChild(b);}
     d.addEventListener('close',()=>globalThis.TigerMissionRoutes?.reset?.(),{once:true});const close=document.createElement('button');close.type='button';close.textContent='Close';close.style.cssText='min-height:44px;padding:12px';close.onclick=()=>d.close();d.appendChild(close);globalThis.dispatchEvent?.(new Event('mission-route-open'));d.showModal();
   }
-  return Object.freeze({VERSION:'14.10',enabled,normalize,fixtures,lead,act,danger,destination,draw,open});
+  return Object.freeze({VERSION:'14.10',enabled,normalize,fixtures,lead,act,danger,destination,draw,drawSupplyCrate,open});
 });
