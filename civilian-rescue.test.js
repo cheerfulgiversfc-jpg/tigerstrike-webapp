@@ -156,3 +156,60 @@ test('a rescue signal follows an available rescuer, eases up and down, and stops
   assert.equal(rescue.reactionPose({...civ,secured:true,rescueArrival:{at:500}},[],[escort],600).relief>0,true);
   assert.deepEqual(rescue.reactionPose({...civ,secured:true,rescueArrival:{at:500}},[],[escort],2000),{relief:1});
 });
+
+test('Mission 1 shelter doors use the drawn gap and handoff waits until the civilian is in the treatment bay',()=>{
+  const site=rescue.storyShelter(1,{width:4800,height:2800});
+  assert.equal(rescue.storyShelter(2,{width:4800,height:2800}),null);
+  const from={x:site.x,y:site.y+64},inside={x:site.x,y:site.y-42};
+  assert.equal(rescue.shelterStep(site,from,inside),inside);
+  const side={x:site.x+60,y:inside.y};
+  const stopped=rescue.shelterStep(site,{x:side.x,y:from.y},side);
+  assert(stopped.y>site.y);
+  assert(!rescue.nearShelterDoor(site,{x:site.x,y:site.y-65}));
+  const event=rescue.shelterHandoff(site,from,1000,0);
+  assert.deepEqual(event.path[0],from);
+  const frame=rescue.shelterHandoffFrame(event,event.at+event.duration-1);
+  assert(frame.inside&&!frame.received);
+  const handoff=rescue.shelterHandoffFrame(event,event.at+event.duration);
+  assert(handoff.received&&rescue.shelterInside(site,handoff));
+  assert.deepEqual([handoff.x,handoff.y],[event.chair.x,event.chair.y]);
+  const next=rescue.shelterHandoff(site,{...from,injured:true},1000,1,event.at+event.duration+550);
+  assert(next.at+next.duration>=event.at+event.duration+550);
+});
+
+test('Mission 1 handoff survives duplicate taps, a poll from the other phone and a pause across the receipt time',async()=>{
+  const squad=require('./api/_lib/squad-session'),store=require('./api/_lib/metrics-store');
+  const host={id:1847101},mate={id:1847102};
+  const time=Date.now;let now=time();Date.now=()=>now;
+  try{
+    let room=await squad.createSession(host,{launchType:'shared-story',storyMissionLevel:1});
+    room=await squad.joinSession(room.code,mate);
+    room=await squad.applyAction(room,host,'start');
+    let snap=await squad.buildSnapshot(room,host.id);
+    const civ=snap.civilians[0],site=snap.shelter,key=`live_squad_player_${room.code}_${host.id}`;
+    const patch=async obj=>store.setState(key,{...await store.getState(key),...obj,lastSeenAt:now});
+    await patch({x:civ.x,y:civ.y});
+    await squad.applyAction(room,host,'rescue',{civilianId:civ.id});
+    await patch({x:site.x,y:site.y+30,civilianEscorts:{[civ.id]:{x:site.x-18,y:site.y+60,path:[],updatedAt:now}}});
+    const outcomes=await Promise.allSettled([squad.applyAction(room,host,'deliver'),squad.applyAction(room,host,'deliver')]);
+    assert.equal(outcomes.filter(outcome=>outcome.status==='fulfilled').length,1);
+    snap=await squad.buildSnapshot(await squad.readSession(room.code),mate.id);
+    assert.deepEqual(snap.securedCivilianIds,[]);
+    const walker=snap.civilians.find(person=>person.id===civ.id);
+    assert(walker.shelterHandoff&&!walker.following);
+    const receiveAt=walker.shelterHandoff.at+walker.shelterHandoff.duration;
+    now+=receiveAt-1;
+    room=await squad.applyAction(await squad.readSession(room.code),host,'pause',{reason:'inventory'});
+    now+=5000;
+    assert.equal((await squad.buildSnapshot(room,mate.id)).securedCivilianIds.length,0);
+    room=await squad.applyAction(room,host,'resume');
+    await squad.updateOwnPresence(room,host,{});
+    assert.equal((await squad.buildSnapshot(room,mate.id)).securedCivilianIds.length,0);
+    now++;
+    for(const user of [host,mate]){
+      const resumed=await squad.buildSnapshot(room,user.id);
+      assert.deepEqual(resumed.securedCivilianIds,[civ.id]);
+      assert.deepEqual(resumed.civilians.find(person=>person.id===civ.id).shelterHandoff,walker.shelterHandoff);
+    }
+  }finally{Date.now=time;}
+});

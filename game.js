@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5355";
+const TS_BUILD = "5356";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -11269,6 +11269,11 @@ function storyMissionLiveStepText(cfg, state=S){
     return `NEXT: reach ${next?.label || "the marked mission location"} and tap the mission action button (${truth.requiredActionIds.length-truthPending.length}/${truth.requiredActionIds.length} map objectives complete).`;
   }
   if(civiliansPending > 0){
+    if(src._missionShelter){
+      const walking=civilians.filter(c=>c.alive&&!c.evac&&c.shelterHandoff).length;
+      if(walking)return `NEXT: civilians are walking to the medic (${civiliansSafe}/${civilians.length} safe).`;
+      return `NEXT: escort civilians to the lit Village Safe House doorway (${civiliansSafe}/${civilians.length} safe).`;
+    }
     return `NEXT: rescue and escort ${civiliansPending} civilian${civiliansPending===1?"":"s"} to the green EVAC zone (${civiliansSafe}/${civilians.length} safe).`;
   }
   if(tigersPending > 0){
@@ -25991,13 +25996,13 @@ function mapExpansionObjectiveRouteTargets(state=S){
     if(!Number.isFinite(nx) || !Number.isFinite(ny)) return;
     targets.push({ x:nx, y:ny, label, color, priority, kind });
   };
-  const dangerCiv = (src.civilians || []).find((c)=>c && !c.dead && !c.evacuated && !c.evac && (c.underAttack || c.hp < 55));
+  const dangerCiv = (src.civilians || []).find((c)=>c && !c.dead && !c.evacuated && !c.evac && !c.shelterHandoff && (c.underAttack || c.hp < 55));
   if(dangerCiv) push(dangerCiv.x, dangerCiv.y, "CIV", "#fb7185", 4, "civilian");
   const escortCiv = (src.civilians || []).find((c)=>c && !c.dead && !c.evacuated && !c.evac && c.following);
-  if(escortCiv && src.mode !== "Survival" && src.evacZone) push(src.evacZone.x, src.evacZone.y, "EVAC", "#4ade80", 3.5, "evac");
+  if(escortCiv && src.mode !== "Survival" && src.evacZone) push(src.evacZone.x, src.evacZone.y, src._missionShelter?"SHELTER":"EVAC", "#4ade80", 3.5, "evac");
   const tiger = currentTargetTiger();
   if(tiger) push(tiger.x, tiger.y, "TIGER", "#f59e0b", 3, "tiger");
-  if(src.mode !== "Survival" && src.evacZone && !escortCiv) push(src.evacZone.x, src.evacZone.y, "EVAC", "#4ade80", 2, "evac");
+  if(src.mode !== "Survival" && src.evacZone && !escortCiv) push(src.evacZone.x, src.evacZone.y, src._missionShelter?"SHELTER":"EVAC", "#4ade80", 2, "evac");
   const activeSite = (src.rescueSites || []).find((site)=>site && (site.kind || site.type) && site.x && site.y);
   if(activeSite) push(activeSite.x, activeSite.y, "SITE", "#93c5fd", 1.8, "site");
   const routeItem = (src.mapInteractables || []).find((it)=>it && !it.spent && ["vehicle", "bridge", "gate", "generator", "tower"].includes(String(it.kind || it.type || "")));
@@ -26124,7 +26129,7 @@ function ensureMapObstacleCache(){
   const w = worldWidth(S);
   const h = worldHeight(S);
   const sharedPremiumDistrict = ["Story", "Arcade", "Survival"].includes(normalizeModeName(S.mode)) && shouldUseMobileFastMapRenderer(S);
-  const sig = [S.mode, key, chapter, w, h, window.__TUTORIAL_MODE__ ? 1 : 0, sharedPremiumDistrict ? 'district' : 'detailed'].join("|");
+  const sig = [S.mode, key, chapter, w, h, window.__TUTORIAL_MODE__ ? 1 : 0, S._missionShelter?1:0,sharedPremiumDistrict ? 'district' : 'detailed'].join("|");
   if(sig === __mapObstacleSig) return;
   // Rendering can switch quality without changing the mission. Never reuse
   // colliders belonging to scenery that the current renderer does not draw.
@@ -26190,8 +26195,17 @@ function ensureMapObstacleCache(){
     }
   }
 
-  __mapObstacleRects = rects;
-  __mapObstacleCircles = circles;
+  const shelter=S._missionShelter?soloMissionShelter():null;
+  if(shelter){
+    const left=shelter.x-shelter.w/2-25,right=shelter.x+shelter.w/2+25;
+    const top=shelter.y-shelter.h-25,bottom=shelter.y+108;
+    const crosses=(x,y,w,h)=>x<right&&x+w>left&&y<bottom&&y+h>top;
+    __mapObstacleRects=rects.filter(r=>!crosses(r.x,r.y,r.w,r.h));
+    __mapObstacleCircles=circles.filter(c=>!crosses(c.x-c.r,c.y-c.r,c.r*2,c.r*2));
+  }else{
+    __mapObstacleRects=rects;
+    __mapObstacleCircles=circles;
+  }
   __mapWaterZones = waters;
   __mapWaterSig = sig;
   __mapDenseLandmarks = denseLandmarks;
@@ -26744,6 +26758,11 @@ function tryMoveEntity(ent, nx, ny, radius, opts={}){
     }
   }
   const from={x:ox,y:oy};
+  if(S._missionShelter){
+    const site=soloMissionShelter();
+    const step=window.TigerCivilianRescue.shelterStep(site,from,ent,radius);
+    ent.x=step.x;ent.y=step.y;
+  }
   const map=window.TigerStrikeMissionMapTruth;
   for(const gate of soloTrailGates()){
     const stopped=map.trailGateStep(gate,map.trailGateClear(soloTrailGateRecord(gate),now),from,ent,radius);
@@ -39227,7 +39246,7 @@ function validateMissionSpawnLayout(opts={}){
   const aliveCivs = (S.civilians || []).filter((c)=>c && c.alive !== false && !c.evac && Number.isFinite(c.x) && Number.isFinite(c.y));
   const aliveTigers = (S.tigers || []).filter((t)=>t && t.alive && Number.isFinite(t.x) && Number.isFinite(t.y));
 
-  if(S.mode !== "Survival" && S.evacZone && aliveCivs.length){
+  if(S.mode !== "Survival" && !S._missionShelter && S.evacZone && aliveCivs.length){
     let nearest = Infinity;
     for(const civ of aliveCivs){
       nearest = Math.min(nearest, dist(civ.x, civ.y, S.evacZone.x, S.evacZone.y));
@@ -43121,6 +43140,7 @@ function deploy(opts={}){
   resetTigerInvestigationForDeploy(S);
   resetDayNightCycleForDeploy(S);
   resetEvacRouteForDeploy(S);
+  S._missionShelter=false;
   resetExtractionSequenceForDeploy(S);
   S.missionTigerSpawnControl = null;
   S._missionTigerInitialCount = 0;
@@ -45289,7 +45309,7 @@ function supportUnitsTick(){
   const supportTickMul = clamp(supportTickDelay / (1000 / 60), 1.5, 8);
   const motionMul = frameMotionMul();
 
-  const liveCivs = (S.mode==="Survival") ? [] : S.civilians.filter(c=>c.alive && !c.evac);
+  const liveCivs = (S.mode==="Survival") ? [] : S.civilians.filter(c=>c.alive && !c.evac && !c.shelterHandoff);
   const activeTigers = S.tigers.filter(t=>t.alive);
   const activeRivals = (S.rivalHunters || []).filter((unit)=>unit?.alive);
   const lockTiger = S.lockedTigerId ? activeTigers.find((t)=>t.id===S.lockedTigerId) : null;
@@ -45797,7 +45817,7 @@ function nearestCivilianTigerThreat(c, maxDist=Infinity){
 
 function primeCivilianFleeFromNearbyTigers(now=Date.now()){
   for(const c of (S.civilians || [])){
-    if(!c || !c.alive || c.evac || c.boarded) continue;
+    if(!c || !c.alive || c.evac || c.boarded || c.shelterHandoff) continue;
     const threat = nearestCivilianTigerThreat(c, 280);
     if(!threat) continue;
     const panicMs = threat.distance <= 125 ? 4200 : 2500;
@@ -46035,6 +46055,22 @@ function civilianSmartRerouteTarget(c, anchor, now=Date.now()){
 }
 
 // ===================== CIVILIANS FOLLOW-ONLY =====================
+function soloMissionShelter(state=S){
+  if(!state._missionShelter||state.mode!=='Story'||window.__TUTORIAL_MODE__)return null;
+  return window.TigerCivilianRescue.storyShelter(1,{width:worldWidth(state),height:worldHeight(state)});
+}
+function soloShelterClock(now){
+  const clock=S._debriefClock;
+  return clock?window.TigerMissionDebrief.clock(clock,now,clock.running).elapsedMs:Math.max(0,now-S._missionStartAt);
+}
+function drawSoloMissionShelter(now){
+  const site=soloMissionShelter();
+  if(!site)return;
+  const view={...cameraOffsetSnapshot(S),w:cv.width,h:cv.height};
+  window.TigerStrikeBattlefieldRenderer.drawMissionShelter(ctx,site,{view,viewer:S.me,people:S.civilians.filter(c=>c.alive!==false),
+    clock:soloShelterClock(now),now,uiScale:cv.width/Math.max(1,cv.clientWidth),quiet:animationPassQuality()==='lite'});
+}
+
 function followCiviliansTick(){
   if(S.mode==="Survival") return;
   lockAllEvacuatedCivilians(S);
@@ -46052,11 +46088,12 @@ function followCiviliansTick(){
   S._escortFace = normalizeAngle(S._escortFace + clamp(faceDelta, -0.23, 0.23));
   const escortFace = S._escortFace;
   const activeFollowers = [];
+  const shelter=soloMissionShelter();
   const now = Date.now();
   if(!window.__TUTORIAL_MODE__) primeCivilianFleeFromNearbyTigers(now);
 
   for(const c of S.civilians){
-    if(!c.alive || c.evac) continue;
+    if(!c.alive || c.evac || c.shelterHandoff) continue;
     refreshCivilianAiState(c, now);
     const civDef = civilianPersonalityDef(c.aiState || c.personality);
 
@@ -46129,6 +46166,7 @@ function followCiviliansTick(){
 
   if(!activeFollowers.length){
     S._escortSlotById = {};
+    if(shelter)evacCheck();
     return;
   }
 
@@ -46202,7 +46240,7 @@ function followCiviliansTick(){
     const anchorWithSpread = { x:anchor.x + antiClump.x, y:anchor.y + antiClump.y };
     const nearEvac = !!S.evacZone && dist(c.x, c.y, S.evacZone.x, S.evacZone.y) <= ((S.evacZone.r || 70) + 34);
     let bypassAnchor;
-    if(nearEvac){
+    if(nearEvac&&(!shelter||c.y>=shelter.y+14)){
       // When escort is close to evac, drive civilians straight toward evac core to avoid orbit loops.
       bypassAnchor = { x:S.evacZone.x, y:S.evacZone.y };
     } else {
@@ -46332,6 +46370,12 @@ function moveCivilianInsideEvac(c, coreRadiusOverride=null){
 function lockEvacuatedCivilianInSafeZone(c, state=S){
   const ez = state?.evacZone;
   if(!c || !ez || !Number.isFinite(ez.x) || !Number.isFinite(ez.y)) return;
+  if(c.shelterHandoff?.chair&&state._missionShelter){
+    c.x=c.shelterHandoff.chair.x;c.y=c.shelterHandoff.chair.y;
+    c.__drawX=c.x;c.__drawY=c.y;
+    c.evac=true;c.safeZoneLocked=true;c.following=false;
+    return;
+  }
   const route = ensureEvacRouteState(state);
   if(!c.evac && !route.active && window.TigerCivilianRescue){
     c.rescueArrival=window.TigerCivilianRescue.arrival(c,{x:ez.x,y:ez.y+16},Date.now());
@@ -46373,17 +46417,35 @@ function lockAllEvacuatedCivilians(state=S){
 }
 
 function evacCheck(){
-  if(S.mode==="Survival") return;
+  if(S.mode==="Survival"||S.paused||S.missionEnded||S.gameOver) return;
+  const now=Date.now(),shelter=soloMissionShelter(),rescue=window.TigerCivilianRescue;
+  const shelterClock=shelter?soloShelterClock(now):0;
   const ez = S.evacZone || DEFAULT.evacZone;
   const rescueRadiusMul = liveOpsMissionModifierValue("rescueRadiusMul", 1, S);
   const evacOuterRadius = ((ez.r || 70) + 28) * rescueRadiusMul;
   const evacCoreRadius = Math.max(16, (ez.r || 70) - 4);
   for(const c of S.civilians){
     if(!c.alive || c.evac) continue;
-    refreshCivilianAiState(c, Date.now());
+    if(shelter){
+      if(!c.shelterHandoff){
+        if(!c.following||!rescue.nearShelterDoor(shelter,c))continue;
+        const receiveAfter=Math.max(0,...S.civilians.filter(p=>p.shelterHandoff).map(p=>p.shelterHandoff.at+p.shelterHandoff.duration+550));
+        c.shelterHandoff=rescue.shelterHandoff(shelter,c,shelterClock,S.civilians.indexOf(c),receiveAfter);
+        c.following=false;
+        c.escortOwner='';
+        c.escortUnitId='';
+        setEventText('Civilian walking inside to the medic.',2);
+        __savePending=true;
+        continue;
+      }
+      const pose=rescue.shelterHandoffFrame(c.shelterHandoff,shelterClock);
+      c.x=pose.x;c.y=pose.y;
+      if(!pose.received)continue;
+    }
+    refreshCivilianAiState(c, now);
     const followBonus = c.following ? 14 : 6;
     const d = dist(c.x, c.y, ez.x, ez.y);
-    if(d <= (evacOuterRadius + followBonus)){
+    if(shelter||d <= (evacOuterRadius + followBonus)){
       const riskState = String(c.riskState || "calm");
       const rewardMul = CIVILIAN_RISK_REWARD_MULT[riskState] || 1;
       const pDef = civilianPersonalityDef(c.aiState || c.personality);
@@ -46392,14 +46454,15 @@ function evacCheck(){
       const routeBonus = route.active ? 6 : 0;
       const xpGain = Math.max(30, Math.round((35 * rewardMul) + ((pDef.riskValue || 1) * 3) + (highRisk ? 10 : 0) + routeBonus));
       const cashGain = highRisk ? Math.round((c.aiState === "injured" ? 95 : 70) * rewardMul) : 0;
-      if(!route.active && window.TigerCivilianRescue)c.rescueArrival=window.TigerCivilianRescue.arrival(c,{x:ez.x,y:ez.y+16},Date.now());
-      moveCivilianInsideEvac(c, evacCoreRadius);
-      if(dist(c.x, c.y, ez.x, ez.y) > evacCoreRadius){
-        continue;
+      if(!shelter){
+        if(!route.active&&rescue)c.rescueArrival=rescue.arrival(c,{x:ez.x,y:ez.y+16},now);
+        moveCivilianInsideEvac(c, evacCoreRadius);
+        if(dist(c.x,c.y,ez.x,ez.y)>evacCoreRadius)continue;
       }
       c.evac=true;
       lockEvacuatedCivilianInSafeZone(c, S);
       S.evacDone += 1;
+      if(shelter)__savePending=true;
       S.stats.evac += 1;
       addContractTally("evac", 1);
       addOpsTotal("evac", 1);
@@ -46415,7 +46478,7 @@ function evacCheck(){
       emitRescueFeedback(c, cashGain, xpGain);
       const roleTag = c.aiState === "injured" ? "injured" : c.aiState;
       const riskTag = riskState === "critical" ? "high-risk" : (riskState === "threatened" ? "threatened" : "stable");
-      toast(`Civilian evacuated (${S.evacDone}/${S.civilians.length}) • ${roleTag}/${riskTag} +$${cashGain} +${xpGain}XP`);
+      toast(`${shelter?'Medic received civilian':'Civilian evacuated'} (${S.evacDone}/${S.civilians.length}) • ${roleTag}/${riskTag} +$${cashGain} +${xpGain}XP`);
       unlockAchv("evac1","First Evac");
       hapticNotif("success");
     }
@@ -46439,7 +46502,7 @@ function tickCiviliansAndThreats(){
     return;
   }
 
-  const aliveCivsAll = S.civilians.filter(c=>c.alive && !c.evac);
+  const aliveCivsAll = S.civilians.filter(c=>c.alive && !c.evac && !c.shelterHandoff);
   if(!aliveCivsAll.length){
     S._underAttack=0;
     S.dangerCivId=null;
@@ -46812,7 +46875,7 @@ function roamTigers(){
   const directorSpeedMul = clamp(Number(S._directorSpeedMul || 1) * biomeSpeedMul * clamp(Number(worldMods.tigerSpeedMul || 1), 0.8, 1.35) * missionSpeedMul, 0.82, 1.48);
   const barricades = activeBarricades(now);
   const aliveTigers = (S.tigers || []).filter((t)=>t && t.alive);
-  const liveCivs = (S.mode!=="Survival") ? (S.civilians || []).filter((c)=>c && c.alive && !c.evac) : [];
+  const liveCivs = (S.mode!=="Survival") ? (S.civilians || []).filter((c)=>c && c.alive && !c.evac && !c.shelterHandoff) : [];
   const encounterSmokes=now<Number(S.secondarySmokeUntil||0)?[{...(S.secondarySmokeAt||S.me),until:S.secondarySmokeUntil}]:[];
   const encounterOptions={engaged:!!S.inBattle||!!S.paused||!!window.__TUTORIAL_MODE__,lockedId:S.lockedTigerId,survival:S.mode==='Survival',requiredCapture:Number(currentModeMission()?.captureRequired||0)>0,civilians:liveCivs,smokes:encounterSmokes,world:{width:worldWidth(S),height:worldHeight(S)}};
   let pursuitSlots=aliveTigers.filter(t=>window.TigerPursuit?.normalize(t._pursuit)&&t._pursuit.phase!=='rest').length;
@@ -49872,7 +49935,11 @@ function fieldNextObjective(){
   let landmarks = (S.mapInteractables||[]).filter(it=>it.missionTruth && pending.has(String(it.missionTruthId)));
   if(!landmarks.length&&pending.size)landmarks=missionMapTruthInteractables().filter(it=>pending.has(String(it.missionTruthId)));
   const mission = currentModeMission();
-  return window.TigerPlayerExperience?.nextObjective({player:S.me,landmarks,civilians:S.civilians,tigers:S.tigers,
+  const civilians=S._missionShelter?S.civilians.filter(c=>!c.shelterHandoff||c.evac):S.civilians;
+  if(S._missionShelter&&!landmarks.length&&S.civilians.some(c=>c.shelterHandoff&&!c.evac)&&!civilians.some(c=>c.alive&&!c.evac)){
+    return {...S.evacZone,id:'medic_handoff',action:'Medic handoff',why:'The rescue counts once the civilian reaches the medic.'};
+  }
+  return window.TigerPlayerExperience?.nextObjective({player:S.me,landmarks,civilians,tigers:S.tigers,
     evac:S.extractionSequence?.active&&!S.extractionSequence.complete?S.extractionSequence:S.evacZone,captures:S.stats?.captures||0,captureRequired:mission?.captureRequired||0});
 }
 function highlightNextObjective(){
@@ -51459,6 +51526,12 @@ function placeRealEvacRoute(def){
 }
 function initializeRealEvacRoute(){
   if(window.__TUTORIAL_MODE__ || S.mode === "Survival") return false;
+  if(missionMapTruthSpec(S)?.level===1&&normalizeStoryVariant(S.storyVariant)===STORY_VARIANTS.CAMPAIGN){
+    S._missionShelter=true;
+    const site=soloMissionShelter();
+    S.evacZone={x:site.x,y:site.y+30,r:72,label:site.label};
+    return true;
+  }
   const def = chooseRealEvacRouteDef();
   const placement = placeRealEvacRoute(def);
   const route = ensureEvacRouteState(S);
@@ -54388,6 +54461,9 @@ function mapSceneryClearZones(state=S){
   const zones=[];
   const objective=(p)=>{if(p&&Number.isFinite(p.x)&&Number.isFinite(p.y))zones.push({x:p.x,y:p.y,r:Math.max(86,Number(p.r||0)+30),objective:true});};
   for(const p of [...(state.mapInteractables||[]),...(state.rescueSites||[]),...(state.investigationClues||[])])objective(p);
+  if(state._missionShelter&&state.evacZone){
+    zones.push({x:state.evacZone.x,y:state.evacZone.y-80,r:170,objective:true});
+  }
   if(state.mode==='Story'&&typeof missionMapTruthScaled==='function')for(const p of missionMapTruthScaled(state)?.landmarks||[])objective(p);
   if(state.mode!=='Survival'){objective(state.evacZone);objective(state.evacRoute?.active?state.evacRoute:null);}
   for(const p of [state.me,...(state.civilians||[]),...(state.supportUnits||[]),...(state.tigers||[])]){
@@ -54422,7 +54498,7 @@ function drawFieldObjectiveBeacons(){
   const landing=S.extractionSequence;
   const sameHelicopter=landing?.active&&landing.key==='helicopter'&&
     landing.x===S.evacZone?.x&&landing.y===S.evacZone?.y;
-  if(S.mode!=='Survival'&&S.evacZone&&!sameHelicopter)renderer.drawObjectiveBeacon(ctx,{...S.evacZone,label:S.evacRoute?.active?'EXTRACTION':'RESCUE SAFE HOUSE',color:'#86efac'},view);
+  if(S.mode!=='Survival'&&S.evacZone&&!S._missionShelter&&!sameHelicopter)renderer.drawObjectiveBeacon(ctx,{...S.evacZone,label:S.evacRoute?.active?'EXTRACTION':'RESCUE SAFE HOUSE',color:'#86efac'},view);
 }
 
 function drawSharedStoryTree(x, y, size=1,clearZones=[]){
@@ -54597,6 +54673,7 @@ function drawMissionMapTruthOverlay(opts={}){
   const landingId=window.TigerStrikeMissionMapTruth.helicopterLandingId(truth.level);
   const gates=soloTrailGates();
   for(const item of truth.landmarks){
+    if(S._missionShelter&&item.id==='safe_house')continue;
     const gate=gates.find(gate=>gate.id===item.id);
     if(gate){
       window.TigerStrikeBattlefieldRenderer?.drawTrailGate?.(ctx,gate,soloTrailGateRecord(gate),Date.now(),view,uiScale);
@@ -54756,7 +54833,7 @@ function drawMapSceneMobileFast(frameNow, worldW, worldH, viewW, viewH, themeKey
     ctx.stroke();
     ctx.setLineDash([]);
 
-    if(!typedEvacTransport){
+    if(!typedEvacTransport&&!S._missionShelter){
       // A generic safe house is correct only when a named boat, helicopter, or
       // road vehicle is not handling the evacuation.
       rounded(ex - 13, ey - 13, 26, 26, 7, "rgba(74,222,128,.24)", safeHue);
@@ -55822,7 +55899,7 @@ function drawMapScene(){
     ctx.beginPath(); ctx.arc(ex,ey,er-9,0,Math.PI*2); ctx.stroke();
     ctx.setLineDash([]);
 
-    if(!typedEvacTransport){
+    if(!typedEvacTransport&&!S._missionShelter){
       ctx.fillStyle = safeHue;
       rounded(ex-14, ey-14, 28, 28, 8, "rgba(74,222,128,.24)", safeHue);
       ctx.fillStyle = "rgba(220,255,235,.95)";
@@ -55837,7 +55914,7 @@ function drawMapScene(){
       rounded(bx-7, by-7, 14, 14, 5, "rgba(10,20,14,.88)", safeHue);
     }
 
-    if(!typedEvacTransport){
+    if(!typedEvacTransport&&!S._missionShelter){
       rounded(ex-72, ey-er-34, 144, 26, 12, "rgba(16,56,34,.92)", safeHue);
       ctx.fillStyle = "rgba(220,255,235,.98)";
       ctx.font = "900 11px system-ui";
@@ -59962,7 +60039,7 @@ function drawWithEmergencyFallback(label, primary, fallback){
 }
 
 function shouldDrawActiveCivilian(c, nowMs=Date.now()){
-  if(!c || c.alive === false || c.dead) return false;
+  if(!c || c.alive === false || c.dead || c.shelterHandoff) return false;
   if(c.evac && window.TigerCivilianRescue?.shelterFrame(c.rescueArrival,c,nowMs)?.done)return false;
   if(c.evacuated || c.extracted || c.removedAfterEvac || c._hiddenAfterEvac) return false;
   if(c.boarded || (c.boardedAt && nowMs >= Number(c.boardedAt || 0))) return false;
@@ -63211,6 +63288,7 @@ function drawEntities(){
   drawSafe("drawMapCollisionBoundaries",drawMapCollisionBoundaries);
   drawSafe("drawPlayerCosmeticTrail", drawPlayerCosmeticTrail);
   drawSafe("drawRealEvacRoute", ()=>drawRealEvacRoute(Date.now()));
+  drawSafe("drawSoloMissionShelter",()=>drawSoloMissionShelter(nowMs));
   const extraction=S.extractionSequence;
   if(extraction?.active&&!extraction.complete&&drawExtractionBeforeActors(extraction)){
     drawSafe("drawRiverExtractionVehicle",()=>drawExtractionVehicle(extraction,nowMs));

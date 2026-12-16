@@ -5,7 +5,7 @@
 })(typeof globalThis!=="undefined"?globalThis:this,function(waterTerrain,chapterMaps,encounters,routes,fields,vehicleArt,missionTruth){
   "use strict";
 
-  const VERSION="18.46";
+  const VERSION="18.47";
   const TAU=Math.PI*2;
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,Number(value)||0));
   // World-space projection from light above and to the left.
@@ -1102,6 +1102,99 @@
     ctx.restore();
   }
 
+  function drawMissionShelter(ctx,site,{view,viewer,people=[],clock=0,now=0,uiScale=1,quiet=false}={}){
+    if(!site||view&&(site.x<view.x-145||site.x>view.x+view.w+145||site.y<view.y-150||site.y>view.y+view.h+215))return;
+    const rescue=globalThis.TigerCivilianRescue;
+    const patients=people.filter(p=>p.shelterHandoff).map(person=>{
+      const event=person.shelterHandoff;
+      const receivedAt=event.at+event.duration;
+      const time=person.evac||person.secured?(clock<receivedAt?receivedAt+430:clock):Math.min(clock,receivedAt-1);
+      return {person,frame:rescue.shelterHandoffFrame(event,time)};
+    });
+    const active=patients.find(({frame})=>!frame.received);
+    const recent=patients.filter(({frame})=>frame.received&&frame.relief<1).at(-1);
+    const inside=rescue.shelterInside(site,viewer);
+    const nearDoor=rescue.nearShelterDoor(site,viewer)&&Math.hypot(site.x-viewer.x,site.y-viewer.y)<86;
+    const reveal=inside||nearDoor||!!active||!!recent;
+    const {x,y,w,h,opening}=site,left=x-w/2,top=y-h;
+    ctx.save();
+    drawTerrainPath(ctx,[[x,y+6],[x,y+52],[x+9,y+102]],36,{surface:'dirt',view});
+    if(reveal){
+      drawStructureShadow(ctx,left,top,w,h,40,{});
+      const floor=ctx.createLinearGradient(left,top,left+w,y);
+      floor.addColorStop(0,'#dedfc9');floor.addColorStop(.56,'#bcb69d');floor.addColorStop(1,'#8c8f7d');
+      rounded(ctx,left,top,w,h,5);ctx.fillStyle=floor;ctx.fill();
+      for(let j=1;j<5;j++){
+        const tileY=top+j*h/5;
+        line(ctx,'#6e756b51',1,[[left,tileY],[left+w,tileY]]);
+        line(ctx,'#f8f7e736',1,[[left,tileY+1],[left+w,tileY+1]]);
+        for(let i=1;i<7;i++){
+          const tileX=left+(i-(j%2)*.5)*w/7;
+          line(ctx,'#6e756b38',1,[[tileX,tileY],[tileX,tileY+h/5]]);
+        }
+      }
+      for(const wall of rescue.shelterWalls(site)){
+        ctx.fillStyle='#3e574f';ctx.fillRect(wall.x,wall.y,wall.w,wall.h);
+        line(ctx,'#93aa95',2,[[wall.x,wall.y],[wall.x+wall.w,wall.y]]);
+      }
+      ctx.fillStyle='#52706b';rounded(ctx,x-opening/2,top+13,opening,25,4);ctx.fill();
+      const glass=ctx.createLinearGradient(x-23,top+16,x+23,top+28);
+      glass.addColorStop(0,'#ddf5df');glass.addColorStop(1,'#82a099');
+      ctx.fillStyle=glass;ctx.fillRect(x-23,top+16,46,12);
+      line(ctx,'#f5edcf',1.5,[[x,top+16],[x,top+28]]);
+      line(ctx,'#263a34',3,[[x-28,top+33],[x+28,top+33]]);
+      for(const offset of [-w*.29,w*.29]){
+        ctx.fillStyle='#58483c';rounded(ctx,x+offset-27,y-58,54,20,4);ctx.fill();
+        ctx.fillStyle='#9e7857';rounded(ctx,x+offset-25,y-62,50,14,4);ctx.fill();
+        line(ctx,'#d4ac7d',2,[[x+offset-22,y-60],[x+offset+22,y-60]]);
+      }
+      for(const [dx,width,color] of [[-64,22,'#e2ddd0'],[60,19,'#b64e43'],[78,10,'#e9e4d8']]){
+        ctx.fillStyle=color;rounded(ctx,x+dx-width/2,top+11,width,15,2);ctx.fill();
+        line(ctx,'#ffffff67',1,[[x+dx-width/2+2,top+13],[x+dx+width/2-2,top+13]]);
+      }
+      const treating=recent||active;
+      const approach=treating?clamp((treating.frame.progress-.46)/.54,0,1):0;
+      const patientSeat=treating?.person.shelterHandoff.chair;
+      const patientSide=patientSeat?.x<x?-1:1;
+      const medicX=x+16+(patientSeat?patientSeat.x-patientSide*27-x-16:0)*approach;
+      const medicY=top+30+(patientSeat?patientSeat.y-16-top-30:0)*approach;
+      const glow=ctx.createRadialGradient(x,top+28,6,x,top+28,70);
+      glow.addColorStop(0,'#ffe5a94a');glow.addColorStop(1,'#ffe5a900');ellipse(ctx,x,top+28,78,47,glow);
+      drawCivilian(ctx,{id:'shelter_medic',look:'medic',vip:true,hp:100,x:medicX,y:medicY},{now,scale:.84,directional:true,
+        face:patientSeat?Math.atan2(patientSeat.y-medicY,patientSeat.x-medicX):Math.PI/2,
+        blend:approach>0&&approach<1&&!quiet?.55:0,phase:approach*8,caring:!!recent});
+    }else{
+      drawMapHouse(ctx,left,top,w,h,{roof:'#567469',roofRise:57,lit:true,doorOpen:true,doorWidth:opening});
+      ctx.fillStyle='#e3ead7';rounded(ctx,x-15,top-13,30,24,4);ctx.fill();
+      ctx.fillStyle='#39705d';ctx.fillRect(x-3,top-9,6,16);ctx.fillRect(x-8,top-4,16,6);
+    }
+    ctx.fillStyle='#d5c8a3';ctx.fillRect(x-opening/2,y-2,opening,7);
+    ctx.fillStyle='#9c9f83';ctx.fillRect(x-opening/2-5,y+5,opening+10,10);
+    for(const side of [-1,1]){
+      ctx.fillStyle='#e3f5cb';ctx.fillRect(x+side*opening/2-2,y-9,4,21);
+    }
+    for(const dy of [28,43,58])line(ctx,'#bbefb7',3,[[x-9,y+dy+6],[x,y+dy],[x+9,y+dy+6]]);
+    for(const {person,frame} of patients){
+      if(!reveal&&frame.received)continue;
+      drawCivilian(ctx,{...person,x:frame.x,y:frame.y,injured:person.shelterHandoff.injured,following:frame.blend>0,evac:false,secured:false},
+        {now,scale:.9,face:frame.face,directional:true,blend:frame.blend,phase:frame.phase,
+          seatBlend:frame.seatBlend,relief:frame.relief,noGround:frame.inside});
+    }
+    const scale=clamp(uiScale,1,2.25),width=160*scale,labelH=23*scale;
+    const center=view&&view.w>width+16?clamp(x,view.x+width/2+8,view.x+view.w-width/2-8):x;
+    let labelY=top-(reveal?16:65)-labelH;
+    if(view&&scale>1.2&&y>view.y+view.h*.70)labelY=Math.min(labelY,view.y+view.h*.67-labelH);
+    if(view&&labelY<view.y+8&&y>view.y)labelY=y+70;
+    reserveCanopyLabel(ctx,center,labelY+labelH/2,width,labelH);
+    ctx.fillStyle='#132d28';rounded(ctx,center-width/2,labelY,width,labelH,6);ctx.fill();
+    ctx.strokeStyle='#a8d9a3';ctx.lineWidth=1.4;ctx.stroke();
+    ctx.fillStyle='#ecffe6';ctx.textAlign='center';ctx.font=`900 ${10*scale}px system-ui`;
+    const safe=people.filter(p=>p.evac||p.secured).length;
+    const label=recent?`MEDIC HANDOFF • ${safe} SAFE`:active?'WALKING IN TO MEDIC':safe?`SHELTER • ${safe} SAFE`:'SHELTER ENTRANCE';
+    ctx.fillText(label,center,labelY+15*scale,width-10);
+    ctx.restore();
+  }
+
   const tigerSteering=new WeakMap(),tigerTurns=new WeakMap();
   const turnDelta=(target,from)=>Math.atan2(Math.sin(target-from),Math.cos(target-from));
 
@@ -2040,18 +2133,26 @@
     line(ctx,'#684431',2*s,[[x-5*s,y+6*s],[x+w+5*s,y+6*s]]);
     line(ctx,'#b9865c',.9*s,[[x-5*s,y+5*s],[x+w+5*s,y+5*s]]);
     ctx.fillStyle="rgba(61,39,29,.25)";ctx.fillRect(x,y+6*s,w,5*s);
-    const doorX=x+w*.42,doorY=y+h*.46,doorW=w*.18,doorH=h*.54;
+    const doorW=options.doorWidth||w*.18,doorX=options.doorWidth?x+(w-doorW)/2:x+w*.42;
+    const doorY=y+h*.46,doorH=h*.54;
     const baseY=y+h,panelW=Math.max(1,doorW-5*s);
     ctx.fillStyle="#c1af8d";ctx.fillRect(x+2*s,baseY-6*s,w-4*s,6*s);
     ctx.fillStyle="#67543e";ctx.fillRect(doorX-3*s,doorY-3*s,doorW+6*s,doorH+3*s);
     ctx.fillStyle="#362d24";ctx.fillRect(doorX,doorY,doorW,doorH);
     const door=ctx.createLinearGradient(doorX,doorY,doorX+doorW,baseY);
     door.addColorStop(0,'#96704a');door.addColorStop(1,'#61432e');
-    ctx.fillStyle=door;ctx.fillRect(doorX+2*s,doorY+2*s,panelW,doorH-2*s);
-    if(!heavy)for(const fraction of [.32,.68]){
+    if(options.doorOpen){
+      const hall=ctx.createLinearGradient(doorX,doorY,doorX,baseY);
+      hall.addColorStop(0,'#162920');hall.addColorStop(1,'#b5ae80');
+      ctx.fillStyle=hall;ctx.fillRect(doorX+2*s,doorY+2*s,doorW-4*s,doorH-2*s);
+      ctx.fillStyle=door;ctx.fillRect(doorX+2*s,doorY+2*s,Math.max(6,panelW*.23),doorH-2*s);
+    }else{
+      ctx.fillStyle=door;ctx.fillRect(doorX+2*s,doorY+2*s,panelW,doorH-2*s);
+    }
+    if(!heavy&&!options.doorOpen)for(const fraction of [.32,.68]){
       ctx.strokeStyle='#553b29';ctx.lineWidth=.8*s;ctx.strokeRect(doorX+4*s,doorY+doorH*fraction-4*s,Math.max(1,panelW-4*s),doorH*.22);
     }
-    ellipse(ctx,doorX+doorW*.78,doorY+doorH*.55,1.4*s,1.4*s,"#e3be68");
+    ellipse(ctx,doorX+doorW*(options.doorOpen?.19:.78),doorY+doorH*.55,1.4*s,1.4*s,"#e3be68");
     ctx.fillStyle="#776854";ctx.fillRect(doorX-9*s,baseY+5*s,doorW+18*s,5*s);
     ctx.fillStyle="#b7a98c";ctx.fillRect(doorX-9*s,baseY+3*s,doorW+18*s,3*s);
     ctx.fillStyle="#d0c1a3";ctx.fillRect(doorX-6*s,baseY-2*s,doorW+12*s,5*s);
@@ -3748,5 +3849,5 @@
     ctx.restore();
   }
 
-  return Object.freeze({VERSION,beginTerrainReactions,endTerrainReactions,drawRiverCrossingGround,drawCanopyForeground,drawFieldCanopy,nearFieldCanopy,drawMountainForeground,drawFieldFooting,nearFieldFooting,reserveCanopyLabel,drawTrailGate,drawFieldCrate,fieldInteractionPose,contactStep,drawGroundShadow,drawMountainRock,drawRescueDevice,drawCaptureCageFinish,drawCommanderBanner,drawWildlifeRifle,drawMedDrone,drawSoldierPortrait,drawVehicle,drawVehicleShadow,drawHelicopterPad,helicopterLandingPose,helicopterTakeoffPose,drawCorridorTruck,roadVehiclePose,truckExitLane,drawBoardingTransport,rescueBoatDeparturePose,rescueFerryPose,drawRescueBoatScene,drawCaptureCage,sceneryOpacity,routeBlockers,drawCollisionBoundary,drawObjectiveBeacon,storyFamilyForLevel,drawGroundTexture,drawTerrainPath,drawMapTree,drawMapHouse,drawMapWaterSurface,drawMapWater,drawWaterBridges,drawRainPuddles,drawMapLighting,stormWeather,fieldWeather,drawWeatherLighting,drawShelterGlow,drawStormRain,drawNightRescueGround,nightRoadsideTruck,drawRoadsideLights,territorySites,drawTerritoryClues,drawStoryMapFoundation,drawSoldier,drawCivilian,drawShelterArrival,noteTigerSteering,sampleTigerTurn,trackTigerTurn,tigerVisualState,drawTiger,drawBattlefieldFinish});
+  return Object.freeze({VERSION,beginTerrainReactions,endTerrainReactions,drawRiverCrossingGround,drawCanopyForeground,drawFieldCanopy,nearFieldCanopy,drawMountainForeground,drawFieldFooting,nearFieldFooting,reserveCanopyLabel,drawTrailGate,drawFieldCrate,fieldInteractionPose,contactStep,drawGroundShadow,drawMountainRock,drawRescueDevice,drawCaptureCageFinish,drawCommanderBanner,drawWildlifeRifle,drawMedDrone,drawSoldierPortrait,drawVehicle,drawVehicleShadow,drawHelicopterPad,helicopterLandingPose,helicopterTakeoffPose,drawCorridorTruck,roadVehiclePose,truckExitLane,drawBoardingTransport,rescueBoatDeparturePose,rescueFerryPose,drawRescueBoatScene,drawCaptureCage,sceneryOpacity,routeBlockers,drawCollisionBoundary,drawObjectiveBeacon,storyFamilyForLevel,drawGroundTexture,drawTerrainPath,drawMapTree,drawMapHouse,drawMapWaterSurface,drawMapWater,drawWaterBridges,drawRainPuddles,drawMapLighting,stormWeather,fieldWeather,drawWeatherLighting,drawShelterGlow,drawStormRain,drawNightRescueGround,nightRoadsideTruck,drawRoadsideLights,territorySites,drawTerritoryClues,drawStoryMapFoundation,drawSoldier,drawCivilian,drawShelterArrival,drawMissionShelter,noteTigerSteering,sampleTigerTurn,trackTigerTurn,tigerVisualState,drawTiger,drawBattlefieldFinish});
 });

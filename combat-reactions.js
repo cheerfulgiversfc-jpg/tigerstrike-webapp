@@ -49,6 +49,7 @@
         const oldSafe=previous?.safe||new Set(),safe=new Set(s.securedCivilianIds||[]);
         if(!fresh)for(const id of safe)if(!oldSafe.has(id)){
           const c=(s.civilians||[]).find(c=>String(c.id)===String(id));
+          if(c?.shelterHandoff)continue;
           const point=c?.rescueArrival?.door||c||s.rescueHouse;if(valid(point))moment('rescue',`${run}:safe:${id}`,point,now);
         }
         for(const t of s.tigers||[]){

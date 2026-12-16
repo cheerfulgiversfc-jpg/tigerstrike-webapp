@@ -62,7 +62,12 @@ test('handoffs require recipient acceptance; replay cannot duplicate followers o
   await patch(s,mate,{x:house.x,y:house.y,civilianEscorts:{[c.id]:{x:house.x,y:house.y,path:[],updatedAt:Date.now()}}});
   await squad.applyAction(current,mate,'deliver');
   await assert.rejects(()=>squad.applyAction(current,mate,'deliver'),/No civilians/);
-  snap=await squad.buildSnapshot(await squad.readSession(s.code),host.id);assert.equal(snap.securedCivilianIds.length,1);
+  snap=await squad.buildSnapshot(await squad.readSession(s.code),host.id);
+  assert.equal(snap.securedCivilianIds.length,0);
+  const event=snap.civilians.find(person=>person.id===c.id).shelterHandoff;
+  const wallClock=Date.now;Date.now=()=>current.startedAt+event.at+event.duration;
+  try{snap=await squad.buildSnapshot(await squad.readSession(s.code),host.id);}finally{Date.now=wallClock;}
+  assert.equal(snap.securedCivilianIds.length,1);
   assert.equal((await squad.readCoopProfile(host)).stats.rescues,beforeHost.stats.rescues);
   assert.equal((await squad.readCoopProfile(mate)).stats.rescues,beforeMate.stats.rescues);
 });

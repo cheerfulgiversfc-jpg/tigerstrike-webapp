@@ -87,6 +87,72 @@
       face:t<.95?Math.atan2(y-event.from.y,x-event.from.x):slot%3===2?Math.PI:0,
       injured:hurt,seatBlend:hurt?relief:0};
   }
+  const SHELTER_WIDTH=192,SHELTER_DEPTH=118,SHELTER_OPENING=60;
+  function storyShelter(level,world){
+    if(Number(level)!==1||!world?.width||!world?.height)return null;
+    return {x:Math.round(world.width*.815),y:Math.round(world.height*.64),r:105,label:'Village Safe House',
+      w:SHELTER_WIDTH,h:SHELTER_DEPTH,opening:SHELTER_OPENING};
+  }
+  function shelterWalls(site){
+    const left=site.x-site.w/2,top=site.y-site.h,side=(site.w-site.opening)/2,t=8;
+    return [{x:left,y:top,w:site.w,h:t},{x:left,y:top,w:t,h:site.h},{x:left+site.w-t,y:top,w:t,h:site.h},
+      {x:left,y:site.y-t,w:side,h:t},{x:site.x+site.opening/2,y:site.y-t,w:side,h:t}];
+  }
+  function shelterInside(site,p){
+    return valid(p)&&Math.abs(p.x-site.x)<site.w/2-8&&p.y<site.y&&p.y>site.y-site.h+8;
+  }
+  function nearShelterDoor(site,p,padding=0){
+    return valid(p)&&distance(site,p)<=site.r+padding&&(p.y>=site.y+14||
+      p.y>=site.y-24&&Math.abs(p.x-site.x)<=site.opening/2-12);
+  }
+  function shelterStep(site,from,to,radius=14){
+    if(!site||distance(site,from)>distance(from,to)+220)return to;
+    let limit=1;
+    for(const wall of shelterWalls(site)){
+      const left=wall.x-radius,right=wall.x+wall.w+radius,top=wall.y-radius,bottom=wall.y+wall.h+radius;
+      if(from.x>left&&from.x<right&&from.y>top&&from.y<bottom)continue;
+      let enter=0,leave=1;
+      for(const [start,delta,min,max] of [[from.x,to.x-from.x,left,right],[from.y,to.y-from.y,top,bottom]]){
+        if(Math.abs(delta)<.001){if(start<min||start>max)leave=-1;continue;}
+        const a=(min-start)/delta,b=(max-start)/delta;
+        enter=Math.max(enter,Math.min(a,b));leave=Math.min(leave,Math.max(a,b));
+      }
+      if(enter<=leave)limit=Math.min(limit,Math.max(0,enter-.001));
+    }
+    return limit===1?to:{x:from.x+(to.x-from.x)*limit,y:from.y+(to.y-from.y)*limit};
+  }
+  function shelterHandoff(site,c,at,slot=0,receiveAfter=0){
+    const lane=slot%2===0?-1:1;
+    const chair={x:site.x+lane*(46+Math.floor(slot/2)%2*23),y:site.y-57};
+    const path=[point(c)];
+    if(c.y>=site.y)path.push({x:site.x,y:Math.min(c.y,site.y+22)},{x:site.x,y:site.y});
+    path.push({x:site.x,y:site.y-35},chair);
+    const length=path.slice(1).reduce((total,p,i)=>total+distance(path[i],p),0);
+    const duration=Math.max(850,Math.round(length/(injured(c)?.102:.120)));
+    return {at:Math.max(at,receiveAfter-duration),duration,path,length,chair,doorY:site.y,injured:injured(c),slot};
+  }
+  function shelterHandoffFrame(event,now){
+    if(!event?.path?.length)return null;
+    const elapsed=now-event.at,walk=unit(elapsed/event.duration);
+    const received=elapsed>=event.duration;
+    let budget=walk*event.length;
+    let from=event.path[0],to=from;
+    for(let i=1;i<event.path.length;i++){
+      const target=event.path[i];
+      const span=distance(from,target);
+      if(span<.001)continue;
+      to=target;
+      if(budget<=span)break;
+      budget-=span;from=target;
+    }
+    const fraction=distance(from,to)>0?unit(budget/distance(from,to)):0;
+    const relief=received?ease((elapsed-event.duration)/430):0;
+    return {x:received?event.chair.x:from.x+(to.x-from.x)*fraction,
+      y:received?event.chair.y:from.y+(to.y-from.y)*fraction,received,relief,progress:walk,
+      phase:walk*event.length*.12,blend:elapsed>=0&&!received?1:0,
+      face:received?(event.slot%2===0?0:Math.PI):Math.atan2(to.y-from.y,to.x-from.x),
+      seatBlend:relief,inside:received||(walk>0&&from.y+(to.y-from.y)*fraction<event.doorY)};
+  }
   // Each passenger climbs in a short, staggered window inside the actual hold.
   function boardingProgress(elapsed,duration,index,count){
     if(!(elapsed>0&&duration>0))return 0;
@@ -102,6 +168,7 @@
   }
   function status(c={},viewerId=0){
     if(c.secured||c.evac)return 'Safely rescued';
+    if(c.shelterHandoff)return 'Walking inside to the medic';
     if(c.following){const owner=c.escortOwner==='rescue'?'Rescue team':(!c.followingUserId||Number(c.followingUserId)===Number(viewerId)?'Following you':'Following teammate');return injured(c)?`Injured • ${owner}`:owner;}
     return injured(c)?'Injured • needs rescue':'Available to rescue';
   }
@@ -150,5 +217,5 @@
     if(c.following)return 'Stay together';
     return 'Help here!';
   }
-  return Object.freeze({VERSION:'18.16',ARRIVAL_MS,start,advance,arrival,arrivalFrame,assistPose,nearestAssist,supportPair,shelterFrame,boardingProgress,transportDepartureFrame,status,reaction,reactionPose});
+  return Object.freeze({VERSION:'18.16',ARRIVAL_MS,start,advance,arrival,arrivalFrame,assistPose,nearestAssist,supportPair,shelterFrame,storyShelter,shelterWalls,shelterInside,nearShelterDoor,shelterStep,shelterHandoff,shelterHandoffFrame,boardingProgress,transportDepartureFrame,status,reaction,reactionPose});
 });

@@ -199,15 +199,20 @@ async function run(){
   assert.equal(snapshot.civilians.filter((civilian)=>civilian.following).length, 2, "both players can rescue different civilians at the same time");
   await writePlayerPatch(code, host.id, { x:snapshot.rescueHouse.x, y:snapshot.rescueHouse.y, lastSeenAt:Date.now() });
   await writePlayerPatch(code, teammate.id, { x:snapshot.rescueHouse.x, y:snapshot.rescueHouse.y, lastSeenAt:Date.now() });
-  await assert.rejects(()=>applyAction(session, host, "deliver"), /Wait for your following civilians/, "walking alone into the house cannot teleport distant followers to safety");
+  await assert.rejects(()=>applyAction(session, host, "deliver"), /Wait for a following civilian/, "walking alone into the house cannot teleport distant followers to safety");
   for(const [user,civilian] of [[host,firstCivilian],[teammate,secondCivilian]]){
     await writePlayerPatch(code,user.id,{civilianEscorts:{[civilian.id]:{x:snapshot.rescueHouse.x,y:snapshot.rescueHouse.y,path:[],updatedAt:Date.now()}}});
   }
   await applyAction(await readSession(code), host, "deliver");
   session = await applyAction(await readSession(code), teammate, "deliver");
   snapshot = await buildSnapshot(session, host.id);
-  assert.equal(snapshot.securedCivilianIds.length, 2, "each civilian owner can take their followers into the Rescue House");
-  assert.equal(snapshot.civilians.filter((civilian)=>civilian.secured && civilian.rescueArrival).length, 2, "delivered civilians have confirmed arrival animations at the Rescue House");
+  assert.equal(snapshot.securedCivilianIds.length, 0, "walking to the medic is not yet a confirmed rescue");
+  assert.equal(snapshot.civilians.filter(civilian=>civilian.shelterHandoff&&!civilian.secured).length,2);
+  const realNow=Date.now;
+  const handoffAt=Math.max(...snapshot.civilians.map(c=>c.shelterHandoff.at+c.shelterHandoff.duration));
+  Date.now=()=>session.startedAt+handoffAt;
+  try{snapshot=await buildSnapshot(session,host.id);}finally{Date.now=realNow;}
+  assert.equal(snapshot.securedCivilianIds.length,2,"each civilian is counted after reaching the medic");
 
   const rubberTiger = snapshot.tigers[0];
   await writePlayerPatch(code, host.id, { x:rubberTiger.x, y:rubberTiger.y, lastAttackAt:0, lastSeenAt:Date.now() });

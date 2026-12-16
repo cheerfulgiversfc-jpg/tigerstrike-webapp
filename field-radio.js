@@ -12,7 +12,7 @@
       if(survival)throw new Error('Survival has no capture objective.');
       target=nearest(tigers.filter(t=>!t.defeated&&t.alive!==false&&t.hp>0&&!t.lethalWounded&&t.capturable!==false&&t.faction!=='government'),player);
     }
-    if(kind==='rescue')target=nearest(civilians.filter(c=>!c.secured&&!c.following&&c.alive!==false),player);
+    if(kind==='rescue')target=nearest(civilians.filter(c=>!c.secured&&!c.following&&!c.shelterHandoff&&c.alive!==false),player);
     if(!valid(target))throw new Error('No available target for that signal.');
     return {id:`${runId}:${player.userId||'solo'}:${now}`,kind,label:SIGNALS[kind],userId:player.userId||0,name:String(player.name||'Soldier').slice(0,60),targetId:String(target.id||''),x:target.x,y:target.y,createdAt:now,expiresAt:now+TTL_MS};
   }
@@ -30,10 +30,10 @@
     if(checkpoint&&mine.length)return point(checkpoint,'Escort to checkpoint');
     const ferry=snap.expedition?.ferry;
     if(ferry&&!ferry.completed&&(snap.rescuedIds||[]).length>=Number(snap.mission?.rescueRequired||0))return point(ferry.from,ferry.active?'Ferry crossing':'Board ferry with everyone');
-    if(mine.length)return point(snap.rescueHouse,'Take followers to Rescue House');
+    if(mine.length)return point(snap.rescueHouse,snap.shelter?'Escort to shelter doorway':'Take followers to Rescue House');
     const rescueRequired=Number(snap.mission?.rescueRequired??(snap.civilians||[]).length);
     const needsRescue=new Set(snap.securedCivilianIds||[]).size<rescueRequired;
-    const available=needsRescue?(snap.civilians||[]).filter(c=>!c.following&&!c.secured&&!(snap.securedCivilianIds||[]).includes(c.id)&&c.alive!==false):[];
+    const available=needsRescue?(snap.civilians||[]).filter(c=>!c.following&&!c.secured&&!c.shelterHandoff&&!(snap.securedCivilianIds||[]).includes(c.id)&&c.alive!==false):[];
     if(available.length)return point(nearest(available,player),'Rescue civilian');
     if(checkpoint)return point(checkpoint,'Join teammate at checkpoint');
     const tigers=(snap.tigers||[]).filter(t=>!t.defeated&&t.hp>0);
@@ -45,6 +45,7 @@
     }
     if(tigers.length)return point(nearest(tigers,player),'Clear tiger threat');
     if(snap.expedition?.convoy&&!snap.expedition.convoy.arrived)return point({...snap.expedition.convoy,label:'Conservation convoy'},'Escort the convoy');
+    if(snap.shelter&&needsRescue&&snap.civilians.some(c=>c.shelterHandoff&&!c.secured))return point(snap.rescueHouse,'Waiting for medic handoff');
     return point(snap.extraction,'Reach extraction');
   }
   function civilianStatus(civilian={},viewerId=0){
@@ -60,7 +61,7 @@
     if(down)return '🆘 Teammate down — reach them to revive.';
     const incoming=(snap.players||[]).find(p=>p.pendingTigerAttack&&p.pendingTigerAttack.resolveAt>Number(snap.serverNow||0));
     if(incoming)return Number(incoming.userId)===Number(viewerId)?'⚠️ Pounce aimed at you — move away from the marked spot!':'⚠️ Tiger winding up on teammate — cover the rescue route or interrupt with Rubber.';
-    const endangered=(snap.civilians||[]).find(c=>!c.secured&&(snap.tigers||[]).some(t=>!t.defeated&&t.hp>0&&Math.hypot(t.x-c.x,t.y-c.y)<110));
+    const endangered=(snap.civilians||[]).find(c=>!c.secured&&!c.shelterHandoff&&(snap.tigers||[]).some(t=>!t.defeated&&t.hp>0&&Math.hypot(t.x-c.x,t.y-c.y)<110));
     if(endangered)return `⚠️ ${endangered.name||'Civilian'} is close to a tiger — protect the rescue route.`;
     const ready=(snap.tigers||[]).find(t=>!snap.mission?.survival&&!t.defeated&&!t.lethalWounded&&t.capturable!==false&&t.hp>0&&t.hp<=t.hpMax*.30);
     if(ready)return `💉 ${ready.name||'Tiger'} is ready for capture.`;

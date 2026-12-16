@@ -660,7 +660,12 @@
     const armor = $("squadArmorButton");
     const tigerNear = tiger && distance(state.local,tiger) <= (tiger.boss ? 178 : 164);
     const civNear = civilian && distance(state.local,civilian) <= 82;
-    const houseNear = rescueHouse && distance(state.local,rescueHouse) <= Number(rescueHouse.r || 105);
+    const shelter=state.snapshot.shelter;
+    const houseNear=shelter?window.TigerCivilianRescue.nearShelterDoor(shelter,state.local,24):
+      rescueHouse&&distance(state.local,rescueHouse)<=Number(rescueHouse.r||105);
+    const waitingForEscort=houseNear&&following.length>0&&(shelter
+      ?!following.some(c=>window.TigerCivilianRescue.nearShelterDoor(shelter,c,24))
+      :following.some(c=>distance(c,rescueHouse)>Number(rescueHouse.r||105)+55));
     const reviveNear = teammate?.downed && distance(state.local,teammate) <= 108;
     const unavailable = !!state.local.downed || !!state.snapshot?.paused || !!state.snapshot?.expedition?.ferry?.active;
     const toolButton=$('squadRescueToolButton'),tool=localSnapshotPlayer()?.rescueTool,toolDef=window.TigerRescueTools?.DEFS[tool?.id];
@@ -697,7 +702,7 @@
     const useHabitatGate=site?.id==='wc_habitat_gate'&&distance(state.local,site)<=site.r;
     const openCrate=crate&&!localSnapshotPlayer()?.fieldOps?.collected&&distance(state.local,crate)<=110;
     const canUseProp=!civNear&&!houseNear&&(!site||distance(state.local,site)>site.r);
-    if(rescue)delete rescue.dataset.gate;
+    if(rescue){delete rescue.dataset.gate;delete rescue.dataset.shelter;}
     if(rescue&&(useHabitatGate||canUseProp&&(gate||openCrate))){
       rescue.dataset.squadAction=useHabitatGate?'expedition-interact':gate?'trail-gate-open':'field-crate';
       rescue.dataset.gate=useHabitatGate?'habitat':'';
@@ -718,9 +723,10 @@
         ? `🔬 Capture Target<br><small>Use Attack at 30% health</small>`
         : "✅ Civilians Safe";
       rescue.dataset.squadAction = civNear ? "rescue" : (following.length ? "deliver" : "rescue");
-      rescue.innerHTML = unavailable ? unavailableLabel : (!searchReady ? "🏠 Search Homes<br><small>Both players required</small>" : (civNear ? `🛟 Rescue<br><small>${esc(civilian.name || "Civilian")}</small>` : (following.length ? (houseNear ? `🏠 Take to House<br><small>${following.length} civilian${following.length===1?"":"s"}</small>` : `🏠 Rescue House<br><small>${Math.round(distance(state.local,rescueHouse))}m • ${following.length} following</small>`) : (civilian ? `👤 Find Civilian<br><small>${Math.round(distance(state.local,civilian))}m</small>` : noCivilianLabel))));
+      if(shelter&&rescue.dataset.squadAction==='deliver')rescue.dataset.shelter='medic';
+      rescue.innerHTML = unavailable ? unavailableLabel : (!searchReady ? "🏠 Search Homes<br><small>Both players required</small>" : (civNear ? `🛟 Rescue<br><small>${esc(civilian.name || "Civilian")}</small>` : (following.length ? (houseNear ? `🏠 ${shelter?'To Medic':'Take to House'}<br><small>${following.length} civilian${following.length===1?"":"s"}</small>` : `🏠 Rescue House<br><small>${Math.round(distance(state.local,rescueHouse))}m • ${following.length} following</small>`) : (civilian ? `👤 Find Civilian<br><small>${Math.round(distance(state.local,civilian))}m</small>` : noCivilianLabel))));
       rescue.disabled = unavailable || !searchReady || (!civNear && (!following.length || !houseNear));
-      if(!unavailable && !civNear && houseNear && following.some(c=>distance(c,rescueHouse)>Number(rescueHouse.r||105)+55)){
+      if(!unavailable && !civNear && waitingForEscort){
         rescue.innerHTML='🏠 Waiting for followers<br><small>Stay near the house door</small>';
         rescue.disabled=true;
       }
@@ -749,7 +755,7 @@
     const button=ui.buttonAction,action=ui.action;
     const rescueButton=$('squadRescueButton'),kind=rescueButton?.dataset.squadAction;
     const objective=kind==='trail-gate-open'||rescueButton?.dataset.gate==='habitat'?'Open Gate':kind==='field-crate'?'Open Crate':
-      kind==='expedition-interact'?'Use':kind==='expedition-ferry'?'Board':kind==='deliver'?'Take to House':'Rescue';
+      kind==='expedition-interact'?'Use':kind==='expedition-ferry'?'Board':kind==='deliver'?(rescueButton?.dataset.shelter?'To Medic':'Take to House'):'Rescue';
     const rescue=button('squadRescueButton',objective,kind==='field-crate'?'📦':kind==='trail-gate-open'?'◆':'🛟');
     const capture=button('squadCaptureButton','Capture','💉',{key:'capture'});
     const teammate=remoteSnapshotPlayer();
@@ -1285,6 +1291,13 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       const checkpoint = (snap.checkpoints || []).find((row)=>!(snap.checkpointCompletedIds || []).includes(row.id));
       const ready = (snap.players || []).filter((player)=>(player.checkpointIds || []).includes(checkpoint?.id)).length;
       return `Search objective: Both players inspect ${checkpoint?.label || "the next location"} (${ready}/2 ready • ${(snap.checkpointCompletedIds || []).length}/${checkpointRequired()} locations searched).`;
+    }
+    if(snap.shelter&&securedCivilianCount()<rescueRequired()){
+      const walking=snap.civilians.filter(c=>c.shelterHandoff&&!c.secured).length;
+      if(walking)return `${walking} walking to the medic • ${securedCivilianCount()}/${rescueRequired()} safe.`;
+      if(followingCiviliansForLocal().length)return 'Escort your civilians to the lit shelter doorway and tap To Medic.';
+      if(snap.civilians.some(c=>c.following))return 'Your teammate is escorting civilians to the shelter. Cover the route or pick up another civilian.';
+      return 'Find the villagers and escort them to the Village Safe House.';
     }
     if(rescueRequired() > 0 && (snap.rescuedIds || []).length < rescueRequired()) return `Objective 1: ${missionMeta().objective || "Escort the civilians"} (${snap.rescuedIds.length}/${rescueRequired()} now following).`;
     if(checkpointRequired() > 0 && (snap.checkpointCompletedIds || []).length < checkpointRequired()){
@@ -2064,7 +2077,10 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
         const following = followingCiviliansForLocal();
         const house = state.snapshot?.rescueHouse;
         if(!following.length) throw new Error("Rescue a civilian first.");
-        if(!house || distance(state.local,house) > Number(house.r || 105)) throw new Error("Move inside the Rescue House circle first.");
+        const shelter=state.snapshot?.shelter;
+        if(shelter){
+          if(!window.TigerCivilianRescue.nearShelterDoor(shelter,state.local,24))throw new Error('Move to the marked shelter doorway first.');
+        }else if(!house||distance(state.local,house)>Number(house.r||105))throw new Error('Move inside the Rescue House circle first.');
       }else if(kind === "revive"){
         const teammate = remoteSnapshotPlayer();
         if(!teammate?.downed) throw new Error("Your teammate does not need a revive.");
@@ -2085,7 +2101,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
         }
       }
       await api(apiAction, extra);
-      setMessage(apiAction === "ammo-mode" ? `Ammunition switched to ${extra.ammoMode === "rubber" ? "Rubber (nonlethal)" : "Real (lethal)"}.` : (apiAction === "capture" ? "Tiger captured—one cage and one capture credit recorded." : (kind === "deliver" ? "Your following civilians are safe inside the Rescue House." : (kind === "rescue" ? "Civilian is following you. Bring them through the route and use Take to House at the Rescue House." : (kind === "revive" ? "Teammate revived!" : "Hit confirmed.")))));
+      setMessage(apiAction === "ammo-mode" ? `Ammunition switched to ${extra.ammoMode === "rubber" ? "Rubber (nonlethal)" : "Real (lethal)"}.` : (apiAction === "capture" ? "Tiger captured—one cage and one capture credit recorded." : (kind === "deliver" ? (state.snapshot?.shelter?"Civilians walking inside to the medic.":"Your following civilians are safe inside the Rescue House.") : (kind === "rescue" ? "Civilian is following you. Bring them through the route and use Take to House at the Rescue House." : (kind === "revive" ? "Teammate revived!" : "Hit confirmed.")))));
     }catch(error){ setMessage(error.message, true); }
     finally{ state.actionBusy = false; }
   }
@@ -2338,6 +2354,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
   }
   function squadGateStep(snap,from,to,at){
     const map=window.TigerStrikeMissionMapTruth;
+    to=window.TigerCivilianRescue?.shelterStep(snap?.shelter,from,to)||to;
     for(const gate of snap?.trailGates||[]){
       to=map.trailGateStep(gate,map.trailGateClear(gate.record,at),from,to);
     }
@@ -3147,6 +3164,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     const fieldHelicopter=!snap.expedition&&fieldTransportType(snap)==='helicopter';
     const landingFilm=transportFilm||(mountainPad||fieldHelicopter)&&!!departureWash;
     sceneryClearZones=coopSceneryClearZones(snap);
+    if(snap.shelter)sceneryClearZones.push({x:snap.shelter.x,y:snap.shelter.y-55,r:170,objective:true});
     for(const site of [...(snap.trailGates||[]),snap.fieldCrate].filter(Boolean)){
       sceneryClearZones.push({x:site.x,y:site.y,r:site.halfWidth?140:84,objective:true});
     }
@@ -3757,7 +3775,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     if(support&&support.type==="silent_command"&&visible(support.x,support.y,220)){ctx.fillStyle="rgba(120,53,15,.20)";ctx.strokeStyle="#facc15";ctx.lineWidth=6;ctx.beginPath();ctx.arc(support.x,support.y,support.r,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.fillStyle="#292524";roundRect(ctx,support.x-78,support.y-50,156,100,10);ctx.fill();ctx.strokeStyle="#22d3ee";ctx.lineWidth=4;ctx.stroke();ctx.fillStyle="#fef3c7";ctx.fillRect(support.x-8,support.y-34,16,60);ctx.fillRect(support.x-30,support.y-13,60,17);ctx.fillStyle="rgba(2,6,23,.96)";roundRect(ctx,support.x-138,support.y-124,276,32,9);ctx.fill();ctx.fillStyle="#fef3c7";ctx.font="950 12px system-ui";ctx.textAlign="center";ctx.fillText(String(support.label||"SILENT VILLAGE COMMAND").toUpperCase(),support.x,support.y-102);for(let i=0;i<Math.max(1,Number(support.returningCivilians||0));i++){const wx=support.x-30+i*60,wy=support.y+80;ctx.fillStyle=i?"#22d3ee":"#facc15";ctx.beginPath();ctx.arc(wx,wy-18,9,0,Math.PI*2);ctx.fill();ctx.fillRect(wx-8,wy-9,16,25);ctx.fillStyle="#fef3c7";ctx.font="900 9px system-ui";ctx.fillText(i?"MEDIC":"SEARCHER",wx,wy+29);}}
     if(support&&!['iron_armory','bloodroot_clinic','amara_hospital','crimson_camp','veil_outpost','riverveil_station','shadow_command','nightveil_command','silent_command','emberfall_command','crownfall_command','brokenwater_station','floodplain_clinic','tidefang_station','silverpeak_lodge','whiteout_station'].includes(support.type)&&visible(support.x,support.y,190)){ctx.fillStyle="rgba(16,185,129,.18)";ctx.strokeStyle="#6ee7b7";ctx.lineWidth=6;ctx.beginPath();ctx.arc(support.x,support.y,support.r,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.fillStyle="#d1fae5";ctx.fillRect(support.x-52,support.y-34,104,72);ctx.fillStyle="#065f46";ctx.beginPath();ctx.moveTo(support.x-66,support.y-34);ctx.lineTo(support.x,support.y-82);ctx.lineTo(support.x+66,support.y-34);ctx.closePath();ctx.fill();ctx.fillStyle="#047857";ctx.fillRect(support.x-12,support.y+2,24,36);ctx.fillStyle="rgba(2,44,34,.94)";roundRect(ctx,support.x-104,support.y-118,208,30,9);ctx.fill();ctx.fillStyle="#d1fae5";ctx.font="950 12px system-ui";ctx.textAlign="center";ctx.fillText(String(support.label||"DISTRICT SUPPORT").toUpperCase(),support.x,support.y-98);if(support.type==="jungle_ranger"){for(let i=0;i<Math.max(1,Number(support.returningCivilians||0));i++){const wx=support.x-30+i*60,wy=support.y+70;ctx.fillStyle="#86efac";ctx.beginPath();ctx.arc(wx,wy-18,9,0,Math.PI*2);ctx.fill();ctx.fillStyle="#166534";ctx.fillRect(wx-8,wy-9,16,25);ctx.fillStyle="#d1fae5";ctx.font="900 9px system-ui";ctx.fillText(i?"SCOUT":"MEDIC",wx,wy+29);}}}
     const house=snap.rescueHouse;
-    if(!landingFilm&&Number(snap.mission?.rescueRequired||0)>0&&house&&visible(house.x,house.y,190)){
+    if(!snap.shelter&&!landingFilm&&Number(snap.mission?.rescueRequired||0)>0&&house&&visible(house.x,house.y,190)){
       ctx.fillStyle=litRescue?"rgba(34,197,94,.10)":"rgba(34,197,94,.20)";ctx.strokeStyle="#4ade80";ctx.lineWidth=6;
       ctx.beginPath();ctx.arc(house.x,house.y,house.r,0,Math.PI*2);ctx.fill();ctx.stroke();
       if(litRescue&&battlefield?.drawMapHouse)battlefield.drawMapHouse(ctx,house.x-58,house.y-38,116,82,{roof:fieldRain?"#334155":"#654337",roofRise:56,lit:true,storm:fieldRain});
@@ -3853,7 +3871,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     else{const to=window.TigerFieldOperations?.destination(window.TigerFieldRadio?.guide(snap,viewerId()),snap.fieldLead,localSnapshotPlayer()?.fieldOps,snap.storyMissionLevel,snap.world)||window.TigerFieldRadio?.guide(snap,viewerId());if(to)window.TigerMissionRoutes.draw(ctx,window.TigerMissionRoutes.cached({level:snap.storyMissionLevel,world:snap.world,from:state.local||localSnapshotPlayer(),to,waterZones:snap.waterZones,selected:localSnapshotPlayer()?.routeChoice},`${snap.code}:${snap.startedAt}:${viewerId()}:${to.id||to.action}`));}
     const landingId=storyHelicopterPadId(snap);
     for(const item of snap.mapTruthLandmarks){
-      if(item.id===landingId)continue;
+      if(item.id===landingId||snap.shelter&&item.id==='safe_house')continue;
       if(snap.trailGates?.some(gate=>gate.id===item.id))continue;
       const checkpoint=checkpoints.find((row)=>String(row.id)===`truth_${item.id}`||String(row.label)===String(item.label));
       const done=checkpoint?doneIds.has(String(checkpoint.id)):false;
@@ -3892,12 +3910,17 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     drawExpandedDistrict(ctx,snap,view);
     const mountainSnow=activeCampaign&&chapterLevel>=52&&chapterLevel<=60&&Number(snap.mission?.snowstormIntensity)>0;
     if(mountainSnow)drawSnowstormOverlay(ctx,snap,view,now,canvas.getBoundingClientRect().width<=500||window.TigerSmoothPlay?.policy()?.battery);
-    if(snap.rescueHouse && (snap.securedCivilianIds||[]).length){
+    if(!snap.shelter&&snap.rescueHouse && (snap.securedCivilianIds||[]).length){
       ctx.fillStyle='#bbf7d0';ctx.font='900 13px system-ui';ctx.textAlign='center';
       ctx.fillText(`${snap.securedCivilianIds.length} SAFE • INSIDE`,snap.rescueHouse.x,snap.rescueHouse.y-146);
     }
     window.TigerStrikeBattlefieldRenderer?.drawBattlefieldFinish?.(ctx,view,{now,mission:snap.mission,light:false});
     const uiScale=w/Math.max(1,canvas.getBoundingClientRect().width);
+    if(snap.shelter){
+      const advance=snap.paused||snap.status!=='active'?0:Math.max(0,now-Number(snap.serverNow||now));
+      battlefield?.drawMissionShelter?.(ctx,snap.shelter,{view,viewer:focus,people:snap.civilians,
+        clock:snap.shelterClock+advance,now,uiScale,quiet:window.TigerSmoothPlay?.policy()?.battery});
+    }
     drawSharedMissionTruth(ctx,snap,view,now,uiScale);
     for(const gate of snap.trailGates||[]){
       window.TigerStrikeBattlefieldRenderer?.drawTrailGate?.(ctx,gate,gate.record,now,view,uiScale);
@@ -3929,7 +3952,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
         const routeMultiplier=clamp(Number(snap.mission?.livingWorld?.support?.routeSpeedMul||1),1,1.12);
         const speed=185*roleSpeed*(inWater?Math.min(.75,clamp(Number(snap.mission?.waterSlowMultiplier||.75),.35,1)):1)*routeMultiplier;
         const next=squadMotion.step(remote, frameAt, dt, speed, snap.world);
-        if(snap.trailGates?.length){
+        if(snap.trailGates?.length||snap.shelter){
           const step=squadGateStep(snap,{x:remote.drawX,y:remote.drawY},{x:next.drawX,y:next.drawY},now);
           next.drawX=step.x;next.drawY=step.y;
         }
@@ -3956,7 +3979,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     const landingLabels=civilianUiScale>1.45&&storyHelicopterPadId(snap)?[]:null;
     const quietCivilians=!!(window.TigerCombatFeel?.settings()?.reducedFlashes||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
     for(const civ of snap.civilians||[]){
-      if(aboard&&civ.following)continue;
+      if(snap.shelter&&civ.shelterHandoff||aboard&&civ.following)continue;
       const arrival=boarding?rescue?.arrivalFrame(civ.rescueArrival,now):rescue?.shelterFrame(civ.rescueArrival,civ,now);
       if(inView(arrival&&!arrival.done?arrival:civ)){
         const labels=landingLabels&&distance(civ,snap.extraction)<snap.extraction.r+190?landingLabels:null;
@@ -4004,7 +4027,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     if(drawBeacon){
       const completed=new Set((snap.checkpointCompletedIds||[]).map(String));
       for(const point of snap.checkpoints||[])if(!completed.has(String(point.id)))drawBeacon(ctx,{...point,label:point.label||'MISSION CHECKPOINT'},view);
-      if(snap.rescueHouse&&Number(snap.mission?.rescueRequired||0)>0)drawBeacon(ctx,{...snap.rescueHouse,label:'RESCUE SAFE HOUSE',color:'#86efac'},view);
+      if(!snap.shelter&&snap.rescueHouse&&Number(snap.mission?.rescueRequired||0)>0)drawBeacon(ctx,{...snap.rescueHouse,label:'RESCUE SAFE HOUSE',color:'#86efac'},view);
       if(snap.extraction){
         const pad=(snap.expedition?.id==='mountain-sos'&&snap.expedition.helicopter)||storyHelicopterPadId(snap);
         const boat=snap.mission?.extractionType==='boat';

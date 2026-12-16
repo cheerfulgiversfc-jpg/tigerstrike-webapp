@@ -2521,10 +2521,15 @@ function postCampaignMissionDefinition(session){
 function missionDefinition(session){
   if(session?.expedition)return expeditionStore.mission(EXPANDED_SHARED_STORY_MISSIONS[1],session);
   const crisis = postCampaignMissionDefinition(session);
-  const base = crisis || (session?.launchType === "shared-story"
+  let base = crisis || (session?.launchType === "shared-story"
     ? (EXPANDED_SHARED_STORY_MISSIONS[Number(session.storyMissionLevel || 0)] || EXPANDED_SHARED_STORY_MISSIONS[1])
     : (SPECIAL_OPERATION_MISSIONS[normalizeLaunchType(session?.launchType)] || EXPANDED_NIGHT_FANG_MISSION));
   if(crisis) return crisis;
+  if(session?.shelterVersion===1&&session.launchType==='shared-story'){
+    const shelter=civilianRescue.storyShelter(base.level,base.world);
+    if(shelter)base={...base,shelter,rescueHouse:{x:shelter.x,y:shelter.y+30,r:shelter.r,label:shelter.label},
+      mapTruthLandmarks:base.mapTruthLandmarks.map(item=>item.id==='safe_house'?{...item,x:shelter.x,y:shelter.y}:item)};
+  }
   const consequence = activeLivingWorldMission(session);
   if(!consequence.enabled || consequence.extraPatrols <= 0) return base;
   const scaleX = Math.max(.55, Number(base.world?.width || 1200) / 1200);
@@ -2625,6 +2630,7 @@ function normalizeSession(raw){
     pursuitVersion:Number(raw.pursuitVersion)===1?1:0,
     routeVersion:Number(raw.routeVersion)===1?1:0,
     fieldVersion:Number(raw.fieldVersion)===1?1:0,
+    shelterVersion:Number(raw.shelterVersion)===1?1:0,
     fieldLeadRescuedAt:Number.isFinite(raw.fieldLeadRescuedAt)?raw.fieldLeadRescuedAt:null,
     title:expedition.isExpedition(launchType)?(expedition.definition(raw.expedition?.id)?.title||expedition.title):launchType === "shared-story"
       ? `Shared Story Mission ${clamp(Math.floor(Number(raw.storyMissionLevel || 1)), 1, 100)}`
@@ -3269,8 +3275,72 @@ async function quickMatch(user, opts={}){
   throw new Error("Quick Match is busy right now. Please try again in a moment.");
 }
 
+function shelterKey(session){
+  return `live_squad_shelter_${session.code}_${session.encounterRunAt}`;
+}
+function shelterClock(session,at=nowMs()){
+  const until=['failed','complete'].includes(session.status)&&session.completedAt?session.completedAt:sessionClockNow(session,at);
+  return Math.max(0,until-session.startedAt);
+}
+async function shelterHandoffs(session){
+  return session.shelterVersion===1&&session.status!=='waiting'?await getState(shelterKey(session)):null;
+}
+function applyShelterHandoffs(player,events,clock){
+  if(!events)return player;
+  for(const [id,event] of Object.entries(events)){
+    if(event.userId!==player.userId)continue;
+    if(!player.rescuedIds.includes(id))player.rescuedIds.push(id);
+    const escort=player.civilianEscorts[id]||{};
+    player.civilianEscorts[id]={...escort,shelterHandoff:event};
+    if(clock>=event.at+event.duration&&!player.securedCivilianIds.includes(id))player.securedCivilianIds.push(id);
+  }
+  return player;
+}
 async function memberPlayers(session){
-  return Promise.all(session.memberIds.map((uid, slot)=>readPlayer(session.code, uid, uid, slot)));
+  const [players,events]=await Promise.all([
+    Promise.all(session.memberIds.map((uid,slot)=>readPlayer(session.code,uid,uid,slot))),
+    shelterHandoffs(session),
+  ]);
+  const clock=shelterClock(session);
+  return players.map(player=>applyShelterHandoffs(player,events,clock));
+}
+function shelterLeadTime(session,players,civilians){
+  if(session.fieldLeadRescuedAt!==null||session.shelterVersion!==1)return session.fieldLeadRescuedAt;
+  const lead=fieldOperations.lead(session.storyMissionLevel,civilians);
+  if(!lead)return null;
+  for(const player of players){
+    if(!player.securedCivilianIds.includes(lead.id))continue;
+    const event=player.civilianEscorts[lead.id]?.shelterHandoff;
+    if(event)return event.at+event.duration;
+  }
+  return null;
+}
+async function admitShelterFollowers(session,mission,user,slot){
+  const site=mission.shelter,key=shelterKey(session),uid=userIdOf(user);
+  for(let attempt=0;attempt<6;attempt++){
+    const [latest,before,player]=await Promise.all([readSession(session.code),getState(key),readPlayer(session.code,uid,user,slot)]);
+    if(latest?.encounterRunAt!==session.encounterRunAt||latest.status!=='active'||sessionPaused(latest)||player.downed||!latest.memberIds.includes(uid)){
+      throw Error('The shelter handoff needs an active mission and a standing soldier.');
+    }
+    if(!civilianRescue.nearShelterDoor(site,player,24))throw Error('Bring your civilians to the marked shelter doorway first.');
+    const following=mission.civilians.filter(c=>
+      player.rescuedIds.includes(c.id)&&!player.securedCivilianIds.includes(c.id)&&!before?.[c.id]&&
+      (!escortOwnerId(latest,c.id)||escortOwnerId(latest,c.id)===uid));
+    if(!following.length)throw Error('No civilians are following you right now.');
+    const ready=following.filter(c=>civilianRescue.nearShelterDoor(site,player.civilianEscorts[c.id],24));
+    if(!ready.length)throw Error('Wait for a following civilian to reach the shelter doorway.');
+    const next={...before},elapsed=shelterClock(latest);
+    let receiveAfter=Math.max(0,...Object.values(next).map(event=>event.at+event.duration+550));
+    for(const civilian of ready){
+      const escort=player.civilianEscorts[civilian.id],id=civilian.id;
+      const slot=mission.civilians.findIndex(c=>c.id===id);
+      const healed=Number(player.civilianHealing[id]||0)>=45;
+      next[id]={...civilianRescue.shelterHandoff(site,{...escort,injured:civilian.injured&&!healed},elapsed,slot,receiveAfter),userId:uid};
+      receiveAfter=next[id].at+next[id].duration+550;
+    }
+    if(await compareAndSetState(key,before,next))return latest;
+  }
+  throw Error('The shelter is receiving another group. Try again.');
 }
 
 function sessionDerived(session, players, at=nowMs(), includeTurn=false){
@@ -3362,13 +3432,16 @@ function civilianSnapshots(session, players, rescuedIds, securedCivilianIds){
     const side = index % 2 === 0 ? -1 : 1;
     const secured = securedCivilianIds.includes(civilian.id);
     const escort = owner.civilianEscorts?.[civilian.id];
+    const handoff=mission.shelter?escort?.shelterHandoff:null;
+    const handoffFrame=handoff&&civilianRescue.shelterHandoffFrame(handoff,shelterClock(session));
     return {
       ...civilian,
-      x:secured ? rescueHouse.x : (Number.isFinite(escort?.x) ? escort.x : clamp(Number(owner.x || 0) + side * (38 + row * 8), 24, mission.world.width - 24)),
-      y:secured ? rescueHouse.y + 42 : (Number.isFinite(escort?.y) ? escort.y : clamp(Number(owner.y || 0) + 42 + row * 30, 24, mission.world.height - 24)),
+      x:handoffFrame ? handoffFrame.x : secured ? rescueHouse.x : (Number.isFinite(escort?.x) ? escort.x : clamp(Number(owner.x || 0) + side * (38 + row * 8), 24, mission.world.width - 24)),
+      y:handoffFrame ? handoffFrame.y : secured ? rescueHouse.y + 42 : (Number.isFinite(escort?.y) ? escort.y : clamp(Number(owner.y || 0) + 42 + row * 30, 24, mission.world.height - 24)),
       rescueArrival:secured ? escort?.arrival || null : null,
+      ...(handoff?{shelterHandoff:handoff}:{}),
       rescueAssistAt:secured ? 0 : Number(escort?.rescueAssistAt||0),
-      following:!secured,
+      following:!secured&&!handoff,
       followingUserId:owner.userId,
       escortOwnerDown:owner.downed,
       secured,
@@ -3521,7 +3594,7 @@ async function maybeTransferDisconnectedLeader(session, players, at=nowMs()){
 
 function buildMissionDebrief(session,players,derived,viewerId,reward=null,rewardState='pending'){
   const mission=missionDefinition(session);
-  const fieldLead=fieldOperations.lead(session.storyMissionLevel,mission.civilians,Math.max(0,(session.status!=='active'&&session.completedAt?session.completedAt:sessionClockNow(session,nowMs()))-session.startedAt),session.fieldLeadRescuedAt);
+  const fieldLead=fieldOperations.lead(session.storyMissionLevel,mission.civilians,Math.max(0,(session.status!=='active'&&session.completedAt?session.completedAt:sessionClockNow(session,nowMs()))-session.startedAt),shelterLeadTime(session,players,mission.civilians));
   return missionDebrief.summary({
     id:`${session.code}:${session.startedAt}:${userIdOf(viewerId)}`,scope:'coop',
     campaignLevel:session.launchType==='shared-story'?session.storyMissionLevel:0,
@@ -3685,11 +3758,12 @@ async function buildSnapshot(session, viewerId){
     fieldVersion:session.fieldVersion,
     fieldNow:Math.max(0,(session.status!=='active'&&session.completedAt?session.completedAt:sessionClockNow(session,at))-session.startedAt),
     fieldTowerUntil:Math.max(0,...players.map(p=>p.fieldOps?.towerUntil||0)),
-    fieldLead:session.fieldVersion===1&&session.launchType==='shared-story'?fieldOperations.lead(session.storyMissionLevel,civilianSnapshots(session,players,derived.rescuedIds,derived.securedCivilianIds),Math.max(0,(session.status!=='active'&&session.completedAt?session.completedAt:sessionClockNow(session,at))-session.startedAt),session.fieldLeadRescuedAt):null,
+    fieldLead:session.fieldVersion===1&&session.launchType==='shared-story'?fieldOperations.lead(session.storyMissionLevel,civilianSnapshots(session,players,derived.rescuedIds,derived.securedCivilianIds),Math.max(0,(session.status!=='active'&&session.completedAt?session.completedAt:sessionClockNow(session,at))-session.startedAt),shelterLeadTime(session,players,mission.civilians)):null,
     chapterMapId:session.launchType==='shared-story'||session.expedition?chapterMaps.forMission(mission.level).id:null,
     spawns:mission.spawns,
     extraction:mission.extraction,
     rescueHouse:rescueHouseFor(mission),
+    ...(mission.shelter?{shelter:mission.shelter,shelterClock:shelterClock(session,at)}:{}),
     settlementSupport:livingWorldSettlementSupport(mission, livingWorldEffect),
     civilians:civilianSnapshots(session, players, derived.rescuedIds, derived.securedCivilianIds),
     checkpoints:mission.checkpoints || [],
@@ -3737,6 +3811,8 @@ async function updateOwnPresence(session, user, patch={}){
   syncEscortOwnership(session,player);
   const now = nowMs();
   const mission = missionDefinition(session);
+  const shelterEvents=mission.shelter?await shelterHandoffs(session):null;
+  if(shelterEvents)applyShelterHandoffs(player,shelterEvents,shelterClock(session,now));
   const transit=await ferryState(session);
   if(transit&&(now-transit.at<mission.ferry.duration||player.expeditionFerryAt!==transit.at)){
     player.lastSeenAt=now;
@@ -3775,7 +3851,7 @@ async function updateOwnPresence(session, user, patch={}){
     player.lastHazardAt = now;
     player.lastMoveAt = now;
     for(const id of (player.rescuedIds || [])){
-      if((player.securedCivilianIds || []).includes(id))continue;
+      if((player.securedCivilianIds || []).includes(id)||shelterEvents?.[id])continue;
       player.civilianEscorts[id]={x:spawn.x,y:spawn.y+36,path:[],updatedAt:now};
     }
   }
@@ -3790,7 +3866,8 @@ async function updateOwnPresence(session, user, patch={}){
     // and continue catching up on the next verified packet.
     const ratio = moveDist > maxMove ? maxMove / moveDist : 1;
     const step={x:priorPosition.x+(proposed.x-priorPosition.x)*ratio,y:priorPosition.y+(proposed.y-priorPosition.y)*ratio};
-    const landed=await squadTrailGateStep(session,mission,priorPosition,step,now);
+    const passage=civilianRescue.shelterStep(mission.shelter,priorPosition,step);
+    const landed=await squadTrailGateStep(session,mission,priorPosition,passage,now);
     player.x=landed.x;player.y=landed.y;
     if(Number.isFinite(Number(patch.face))) player.face = clamp(patch.face, -Math.PI * 4, Math.PI * 4);
     if(distance(priorPosition, player) >= 18 && now - Number(player.lastNoiseAt || 0) >= 900){
@@ -3818,7 +3895,7 @@ async function updateOwnPresence(session, user, patch={}){
   if(session.status === "active"){
     const healingPlayers=mission.civilians.some(c=>c.injured) && (player.rescuedIds||[]).length ? await memberPlayers(session) : [player];
     for(const civilian of mission.civilians){
-      if(!(player.rescuedIds || []).includes(civilian.id) || (player.securedCivilianIds || []).includes(civilian.id) || (escortOwnerId(session,civilian.id) && escortOwnerId(session,civilian.id)!==uid)) continue;
+      if(!(player.rescuedIds || []).includes(civilian.id) || (player.securedCivilianIds || []).includes(civilian.id) || shelterEvents?.[civilian.id] || (escortOwnerId(session,civilian.id) && escortOwnerId(session,civilian.id)!==uid)) continue;
       const escort=player.civilianEscorts[civilian.id] || civilianRescue.start(civilian,player,now);
       const order=(player.rescuedIds || []).filter(id=>!(player.securedCivilianIds || []).includes(id)&&(!escortOwnerId(session,id)||escortOwnerId(session,id)===uid)).indexOf(civilian.id);
       const healed=healingPlayers.reduce((sum,p)=>sum+Number(p.civilianHealing?.[civilian.id]||0),0)>=45;
@@ -4081,7 +4158,9 @@ async function applyActionUnlocked(session, user, action, payload={}){
       const current=normalizePlayer(before,user,slot);
       syncEscortOwnership(latest,current);
       const elapsed=Math.max(0,sessionClockNow(latest,now)-latest.startedAt);
-      const opportunity=fieldOperations.lead(level,mission.civilians,elapsed,latest.fieldLeadRescuedAt);
+      const rescuedAt=mission.shelter&&payload.kind==='lead'
+        ?shelterLeadTime(latest,await memberPlayers(latest),mission.civilians):latest.fieldLeadRescuedAt;
+      const opportunity=fieldOperations.lead(level,mission.civilians,elapsed,rescuedAt);
       const result=fieldOperations.act(current.fieldOps,payload.kind,{level,crate,world:mission.world,player:{...current,armorCap:100},now:elapsed,wallNow:now,lead:opportunity});
       current.fieldOps=result.state;
       current.hp=Math.min(current.maxHp,current.hp+result.heal);
@@ -4229,7 +4308,9 @@ async function applyActionUnlocked(session, user, action, payload={}){
     }else{
       session.livingWorldMission = normalizeLivingWorldMission(null);
     }
+    const priorShelterPlayers=action==='restart'&&session.shelterVersion===1?await memberPlayers(session):null;
     session.status = "active";
+    session.shelterVersion=session.launchType==='shared-story'&&session.storyMissionLevel===1?1:0;
     if(eventSchedule){session.eventStartedAt=now;session.eventDeadline=eventSchedule.endsAt;}
     session.startedAt = now;
     session.encounterVersion=2;
@@ -4251,7 +4332,7 @@ async function applyActionUnlocked(session, user, action, payload={}){
     session.survivalIntermissionUntil = 0;
     await writeSession(session.expedition ? {...session,status:"waiting"} : session);
     const mission = missionDefinition(session);
-    const players = await memberPlayers(session);
+    const players = priorShelterPlayers||await memberPlayers(session);
     const completedCheckpointIndex = action === "restart"&&!session.expedition
       ? (mission.checkpoints || []).reduce((last, checkpoint, index)=>players.every((row)=>(row.checkpointIds || []).includes(checkpoint.id)) ? index : last, -1)
       : -1;
@@ -4416,7 +4497,8 @@ async function applyActionUnlocked(session, user, action, payload={}){
     const mission=missionDefinition(session),{world}=mission;
     player.lastRollAt=now;player.rollInvulnUntil=now+650;player.pendingTigerAttack=null;
     const target={x:clamp(player.x+Math.cos(angle)*80,24,world.width-24),y:clamp(player.y+Math.sin(angle)*80,24,world.height-24)};
-    const landed=await squadTrailGateStep(session,mission,player,target,now);
+    const passage=civilianRescue.shelterStep(mission.shelter,player,target);
+    const landed=await squadTrailGateStep(session,mission,player,passage,now);
     player.x=landed.x;player.y=landed.y;
     player.lastSeenAt=now;await writePlayer(session.code,player);
   }else if(action === "ammo-mode"){
@@ -4552,6 +4634,7 @@ async function applyActionUnlocked(session, user, action, payload={}){
     await writePlayer(session.code, player);
   }else if(action === "deliver"){
     const rescueMission = missionDefinition(session);
+    if(rescueMission.shelter)return admitShelterFollowers(session,rescueMission,user,slot);
     const rescueHouse = rescueHouseFor(rescueMission);
     if(distance(player, rescueHouse) > rescueHouse.r) throw new Error("Bring your following civilians inside the Rescue House circle first.");
     const alreadySafe=new Set((await memberPlayers(session)).flatMap(p=>p.securedCivilianIds||[]));

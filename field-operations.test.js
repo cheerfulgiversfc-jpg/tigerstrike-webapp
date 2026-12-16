@@ -44,7 +44,14 @@ for(const level of [1,11,16,17,21,26,27,31,33,37,41,44,47,51,54,56,61,64,66,71,7
     now+=5000;room=await server.applyAction(room,host,'pause',{reason:'shop'});now+=5000;snap=await server.buildSnapshot(await server.readSession(room.code),mate.id);assert.equal(snap.fieldNow,5000);assert(snap.fieldNow<snap.fieldTowerUntil);await assert.rejects(async()=>server.applyAction(await server.readSession(room.code),host,'field-use',{kind:'medkit'}),/paused/);
     room=await server.applyAction(await server.readSession(room.code),host,'resume');now+=56000;snap=await server.buildSnapshot(room,host.id);assert.equal(snap.fieldLead.status,'active');const civ=snap.civilians.find(c=>c.id===snap.fieldLead.id);
     for(const u of [host,mate])await patch(u,{checkpointIds:snap.checkpoints.map(c=>c.id)});
-    await patch(host,{x:civ.x,y:civ.y});await server.applyAction(room,host,'field-use',{kind:'lead'});await server.applyAction(room,host,'rescue',{civilianId:civ.id});snap=await server.buildSnapshot(room,host.id);const house=snap.rescueHouse;p=await store.getState(key(host));await patch(host,{x:house.x,y:house.y,civilianEscorts:{...p.civilianEscorts,[civ.id]:{x:house.x,y:house.y,path:[],updatedAt:now}}});room=await server.applyAction(room,host,'deliver');snap=await server.buildSnapshot(room,mate.id);assert.equal(snap.fieldLead.status,'rescued');assert(snap.securedCivilianIds.includes(civ.id));
+    await patch(host,{x:civ.x,y:civ.y});await server.applyAction(room,host,'field-use',{kind:'lead'});await server.applyAction(room,host,'rescue',{civilianId:civ.id});snap=await server.buildSnapshot(room,host.id);const house=snap.rescueHouse;p=await store.getState(key(host));await patch(host,{x:house.x,y:house.y,civilianEscorts:{...p.civilianEscorts,[civ.id]:{x:house.x,y:house.y,path:[],updatedAt:now}}});room=await server.applyAction(room,host,'deliver');snap=await server.buildSnapshot(room,mate.id);
+    if(snap.shelter){
+      assert.equal(snap.fieldLead.status,'active');
+      const event=snap.civilians.find(row=>row.id===civ.id).shelterHandoff;
+      now=room.startedAt+event.at+event.duration;
+      snap=await server.buildSnapshot(room,mate.id);
+    }
+    assert.equal(snap.fieldLead.status,'rescued');assert(snap.securedCivilianIds.includes(civ.id));
     const raw=await store.getState(`live_squad_session_${room.code}`);await store.setState(`live_squad_session_${room.code}`,{...raw,status:'failed',failureReason:'squad_wipe',completedAt:now});room=await server.readSession(room.code);snap=await server.buildSnapshot(room,host.id);assert.equal(snap.debrief.field.healed,40);assert.equal(snap.debrief.field.leadStatus,'rescued');
     room=await server.applyAction(room,host,'restart');p=await store.getState(key(host));assert.equal(p.fieldOps.collected,false);assert.equal(p.fieldOps.medkits,0);assert.equal(room.fieldLeadRescuedAt,null);
   }finally{Date.now=original;}
