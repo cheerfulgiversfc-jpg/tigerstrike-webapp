@@ -36,6 +36,11 @@ test('all 100 authoritative Co-op Story missions can finish their checkpoints, c
   let room=await server.createSession(host,{launchType:'shared-story',storyMissionLevel:level});room=await server.joinSession(room.code,mate);room=await server.applyAction(room,host,'start');
   let snap=await server.buildSnapshot(room,host.id);
   assert(snap.trailGates.length>0&&snap.fieldCrate,`Mission ${level}: gates and supplies are available`);
+  assert.equal(!!snap.shelter,snap.mission.rescueRequired>0,`Mission ${level}: shelter availability matches the rescue objective`);
+  if(snap.shelter){
+    const ground=require('./civilian-rescue').shelterGround(snap.shelter);
+    assert(!snap.waterZones.some(zone=>require('./water-terrain').overlaps(zone,ground,14)),`Mission ${level}: shelter and doorway are on dry ground`);
+  }
   const users=[host,mate],key=u=>`live_squad_player_${room.code}_${u.id}`;
   const patch=async(u,point,extra={})=>store.setState(key(u),{...await store.getState(key(u)),...point,...extra,lastSeenAt:Date.now()});
   // Resolved combat and civilian escort fixtures isolate the mission's actual

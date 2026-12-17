@@ -1,4 +1,4 @@
-(function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;if(root)root.TigerCivilianRescue=api;})(typeof globalThis!=='undefined'?globalThis:this,function(){
+(function(root,factory){const api=factory(typeof module==='object'&&module.exports?require('./water-terrain'):root.TigerWaterTerrain);if(typeof module==='object'&&module.exports)module.exports=api;if(root)root.TigerCivilianRescue=api;})(typeof globalThis!=='undefined'?globalThis:this,function(water){
   'use strict';
   const ARRIVAL_MS=2000,TAU=Math.PI*2;
   const valid=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y);
@@ -88,10 +88,44 @@
       injured:hurt,seatBlend:hurt?relief:0};
   }
   const SHELTER_WIDTH=192,SHELTER_DEPTH=118,SHELTER_OPENING=60;
-  function storyShelter(level,world){
-    if(Number(level)!==1||!world?.width||!world?.height)return null;
-    return {x:Math.round(world.width*.815),y:Math.round(world.height*.64),r:105,label:'Village Safe House',
-      w:SHELTER_WIDTH,h:SHELTER_DEPTH,opening:SHELTER_OPENING};
+  function shelterAt(anchor,label=anchor?.label||'Rescue Shelter'){
+    if(!valid(anchor))return null;
+    return {...point(anchor),r:105,label,w:SHELTER_WIDTH,h:SHELTER_DEPTH,opening:SHELTER_OPENING};
+  }
+  function shelterGround(site){
+    return {x:site.x-site.w/2-18,y:site.y-site.h-18,w:site.w+36,h:site.h+122};
+  }
+  function placeShelter(world,anchor,{waterZones=[],keepouts=[],structures=[],isClear}={}){
+    if(!valid(anchor)||!world)return null;
+    const {width,height}=world;
+    const offsets=[[0,0]];
+    // Search nearest the existing drop-off first, then widen for rivers and flood maps.
+    for(const range of [150,265,390,550,760,1040,1400]){
+      for(const [dx,dy] of [[0,-1],[-1,0],[1,0],[0,1],[-.71,-.71],[.71,-.71],[-.71,.71],[.71,.71]]){
+        offsets.push([dx*range,dy*range]);
+      }
+    }
+    for(const [dx,dy] of offsets){
+      const x=Math.round(Math.max(140,Math.min(width-140,anchor.x+dx)));
+      const y=Math.round(Math.max(200,Math.min(height-120,anchor.y+dy)));
+      const site=shelterAt({x,y},anchor.label),ground=shelterGround(site);
+      if(waterZones.some(zone=>water?.overlaps(zone,ground,14)))continue;
+      if(keepouts.some(p=>valid(p)&&Math.hypot(
+        Math.max(ground.x-p.x,0,p.x-ground.x-ground.w),Math.max(ground.y-p.y,0,p.y-ground.y-ground.h))<Math.max(48,Number(p.r)||0)))continue;
+      if(structures.some(r=>r&&ground.x<r.x+r.w+22&&ground.x+ground.w>r.x-22&&ground.y<r.y+r.h+22&&ground.y+ground.h>r.y-22))continue;
+      if(isClear&&!isClear(site))continue;
+      return site;
+    }
+    return null;
+  }
+  function storyShelter(level,world,options={}){
+    if(!Number.isInteger(level)||level<1||level>100||!world?.width||!world?.height)return null;
+    const chapter=Math.floor((level-1)/10);
+    const formats=[[.815,.64],[.84,.72],[.815,.64],[.82,.74],[.84,.72],[.82,.66],[.815,.64],[.82,.74],[.84,.72],[.82,.66]];
+    const [x,y]=formats[chapter];
+    const label=['Village Safe House','Village Safe House','Jungle Rescue Shelter','Village Rescue Shelter','Riverbank Rescue Shelter',
+      'Mountain Medical Shelter','Jungle Rescue Shelter','Field Rescue Shelter','Expedition Rescue Shelter','Temple Rescue Shelter'][chapter];
+    return placeShelter(world,{x:x*world.width,y:y*world.height,label},options);
   }
   function shelterWalls(site){
     const left=site.x-site.w/2,top=site.y-site.h,side=(site.w-site.opening)/2,t=8;
@@ -217,5 +251,5 @@
     if(c.following)return 'Stay together';
     return 'Help here!';
   }
-  return Object.freeze({VERSION:'18.16',ARRIVAL_MS,start,advance,arrival,arrivalFrame,assistPose,nearestAssist,supportPair,shelterFrame,storyShelter,shelterWalls,shelterInside,nearShelterDoor,shelterStep,shelterHandoff,shelterHandoffFrame,boardingProgress,transportDepartureFrame,status,reaction,reactionPose});
+  return Object.freeze({VERSION:'18.16',ARRIVAL_MS,start,advance,arrival,arrivalFrame,assistPose,nearestAssist,supportPair,shelterFrame,shelterAt,shelterGround,placeShelter,storyShelter,shelterWalls,shelterInside,nearShelterDoor,shelterStep,shelterHandoff,shelterHandoffFrame,boardingProgress,transportDepartureFrame,status,reaction,reactionPose});
 });

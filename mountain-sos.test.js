@@ -6,6 +6,7 @@ const E=require('./rescue-expedition');
 const W=require('./water-terrain');
 const scope=require('./api/_lib/rescue-profile-scope');
 const {createHarness}=require('./qa/coop-harness');
+const {finishShelterHandoffs}=require('./qa/shelter-handoff-harness');
 const roomKey=r=>`live_squad_session_${r.code}`;
 const playerKey=(r,u)=>`live_squad_player_${r.code}_${u.id}`;
 async function place(r,u,point,patch={}){await M.setState(playerKey(r,u),{...await M.getState(playerKey(r,u)),...point,...patch,lastSeenAt:Date.now()});}
@@ -57,7 +58,8 @@ for(const route of ['forest','ridge'])for(const count of [1,2]){
       }else{
         assert.equal(view.waterZones[0].bridges.length,1,'repair survives the stage transition');
         if(stage===2){
-          await place(room,host,view.rescueHouse);
+          const treatment=view.checkpoints.find(c=>c.id==='ms_treatment');
+          await place(room,host,treatment);
           await assert.rejects(()=>action(room,host,'expedition-interact'),/Bring the medic/);
           const h=createHarness({userId:host.id,snapshot:view});h.qa.render();
           assert.equal(h.element('squadRescueButton').dataset.squadAction,'rescue','medical task never hides the Rescue button before the party is found');
@@ -70,7 +72,8 @@ for(const route of ['forest','ridge'])for(const count of [1,2]){
           const crossing=view.checkpoints.find(c=>c.id==='ms_crossing');
           for(const u of party){await place(room,u,crossing);await S.updateOwnPresence(await S.readSession(code),u,{});}
           const owned=(await snap(room,host)).civilians;
-          for(const u of party)await place(room,u,view.rescueHouse,{civilianEscorts:Object.fromEntries(owned.filter(c=>c.followingUserId===u.id).map(c=>[c.id,{...view.rescueHouse,path:[],updatedAt:Date.now()}]))});
+          const treatment=view.checkpoints.find(c=>c.id==='ms_treatment');
+          for(const u of party)await place(room,u,treatment,{civilianEscorts:Object.fromEntries(owned.filter(c=>c.followingUserId===u.id).map(c=>[c.id,{...treatment,path:[],updatedAt:Date.now()}]))});
           await action(room,host,'expedition-interact');
           assert((await snap(room,host)).civilians.every(c=>c.hp===100),'treatment heals all three hikers');
         }
@@ -79,6 +82,7 @@ for(const route of ['forest','ridge'])for(const count of [1,2]){
           await place(room,u,view.rescueHouse,{civilianEscorts:Object.fromEntries(owned.filter(c=>c.followingUserId===u.id).map(c=>[c.id,{...view.rescueHouse,path:[],updatedAt:Date.now()}]))});
           await action(room,u,'deliver');
         }
+        assert.equal((await finishShelterHandoffs(room,4)).securedCivilianIds.length,4);
       }
       if(stage===3){
         for(const u of party)await place(room,u,view.extraction);
@@ -134,7 +138,8 @@ for(const route of ['forest','ridge'])for(const count of [1,2]){
         assert(frames[3].p.y<frames[2].p.y&&frames[3].o.rotorWash.strength===0);
         await h.qa.dispatchCommand('expedition-movie');await h.advance(1800);await h.advance(4000);
         await h.qa.dispatchCommand('expedition-skip');
-        assert.equal(h.stats().depth,0);assert(h.drawn.civilians.length>0&&h.drawn.soldiers.length>0);
+        assert.equal(h.stats().depth,0);assert(h.drawn.soldiers.length>0);
+        assert.equal(frames[1].o.passengers.filter(passenger=>!passenger.soldier).length,4);
         assert.equal((await S.claimReward(await S.readSession(code),host)).expedition.results.length,3);
       }
     }

@@ -1269,6 +1269,11 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       const next=snap.checkpoints.find(point=>!snap.checkpointCompletedIds.includes(point.id));
       if(next?.manual)return `Enter the marked circle and tap ${next.label}.`;
       const left=rescueRequired()-securedCivilianCount();
+      if(left>0&&snap.shelter){
+        const walking=snap.civilians.filter(c=>c.shelterHandoff&&!c.secured).length;
+        return walking?`${walking} walking to the medic • ${securedCivilianCount()}/${rescueRequired()} safe.`
+          :`Escort ${left} more to the lit doorway at the ${snap.shelter.label} and tap To Medic.`;
+      }
       if(left>0)return `Escort ${left} more survivor${left===1?'':'s'} to the ${snap.rescueHouse.label}. Use Take to House inside the marker.`;
       if(next)return `Reach the marked crossing with ${soloSquadMission()?'your soldier':'both soldiers'}.`;
       const threats=snap.tigers.filter(t=>!t.defeated).length;
@@ -1292,18 +1297,18 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       const ready = (snap.players || []).filter((player)=>(player.checkpointIds || []).includes(checkpoint?.id)).length;
       return `Search objective: Both players inspect ${checkpoint?.label || "the next location"} (${ready}/2 ready • ${(snap.checkpointCompletedIds || []).length}/${checkpointRequired()} locations searched).`;
     }
+    if(!snap.shelter&&rescueRequired() > 0 && (snap.rescuedIds || []).length < rescueRequired()) return `Objective 1: ${missionMeta().objective || "Escort the civilians"} (${snap.rescuedIds.length}/${rescueRequired()} now following).`;
+    if(checkpointRequired() > 0 && (snap.checkpointCompletedIds || []).length < checkpointRequired()&&(!snap.shelter||(snap.rescuedIds||[]).length>=rescueRequired())){
+      const checkpoint = (snap.checkpoints || []).find((row)=>!(snap.checkpointCompletedIds || []).includes(row.id));
+      const ready = (snap.players || []).filter((player)=>(player.checkpointIds || []).includes(checkpoint?.id)).length;
+      return `Moving objective: Both players escort the group to ${checkpoint?.label || "the next route checkpoint"} (${ready}/2 ready • ${(snap.checkpointCompletedIds || []).length}/${checkpointRequired()} checkpoints complete).`;
+    }
     if(snap.shelter&&securedCivilianCount()<rescueRequired()){
       const walking=snap.civilians.filter(c=>c.shelterHandoff&&!c.secured).length;
       if(walking)return `${walking} walking to the medic • ${securedCivilianCount()}/${rescueRequired()} safe.`;
       if(followingCiviliansForLocal().length)return 'Escort your civilians to the lit shelter doorway and tap To Medic.';
       if(snap.civilians.some(c=>c.following))return 'Your teammate is escorting civilians to the shelter. Cover the route or pick up another civilian.';
-      return 'Find the villagers and escort them to the Village Safe House.';
-    }
-    if(rescueRequired() > 0 && (snap.rescuedIds || []).length < rescueRequired()) return `Objective 1: ${missionMeta().objective || "Escort the civilians"} (${snap.rescuedIds.length}/${rescueRequired()} now following).`;
-    if(checkpointRequired() > 0 && (snap.checkpointCompletedIds || []).length < checkpointRequired()){
-      const checkpoint = (snap.checkpoints || []).find((row)=>!(snap.checkpointCompletedIds || []).includes(row.id));
-      const ready = (snap.players || []).filter((player)=>(player.checkpointIds || []).includes(checkpoint?.id)).length;
-      return `Moving objective: Both players escort the group to ${checkpoint?.label || "the next route checkpoint"} (${ready}/2 ready • ${(snap.checkpointCompletedIds || []).length}/${checkpointRequired()} checkpoints complete).`;
+      return `Find civilians and escort them to the ${snap.shelter.label}.`;
     }
     if(rescueRequired() > 0 && securedCivilianCount() < rescueRequired()){
       const mineFollowing = followingCiviliansForLocal().length;
@@ -3871,7 +3876,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     else{const to=window.TigerFieldOperations?.destination(window.TigerFieldRadio?.guide(snap,viewerId()),snap.fieldLead,localSnapshotPlayer()?.fieldOps,snap.storyMissionLevel,snap.world)||window.TigerFieldRadio?.guide(snap,viewerId());if(to)window.TigerMissionRoutes.draw(ctx,window.TigerMissionRoutes.cached({level:snap.storyMissionLevel,world:snap.world,from:state.local||localSnapshotPlayer(),to,waterZones:snap.waterZones,selected:localSnapshotPlayer()?.routeChoice},`${snap.code}:${snap.startedAt}:${viewerId()}:${to.id||to.action}`));}
     const landingId=storyHelicopterPadId(snap);
     for(const item of snap.mapTruthLandmarks){
-      if(item.id===landingId||snap.shelter&&item.id==='safe_house')continue;
+      if(item.id===landingId||snap.shelter&&item.id==='safe_house'&&Number(snap.storyMissionLevel)===1)continue;
       if(snap.trailGates?.some(gate=>gate.id===item.id))continue;
       const checkpoint=checkpoints.find((row)=>String(row.id)===`truth_${item.id}`||String(row.label)===String(item.label));
       const done=checkpoint?doneIds.has(String(checkpoint.id)):false;
@@ -3919,7 +3924,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     if(snap.shelter){
       const advance=snap.paused||snap.status!=='active'?0:Math.max(0,now-Number(snap.serverNow||now));
       battlefield?.drawMissionShelter?.(ctx,snap.shelter,{view,viewer:focus,people:snap.civilians,
-        clock:snap.shelterClock+advance,now,uiScale,quiet:window.TigerSmoothPlay?.policy()?.battery});
+        clock:snap.shelterClock+advance,now,uiScale,quiet:window.TigerSmoothPlay?.policy()?.battery,boarding:!!snap.expedition?.boardingStartedAt});
     }
     drawSharedMissionTruth(ctx,snap,view,now,uiScale);
     for(const gate of snap.trailGates||[]){

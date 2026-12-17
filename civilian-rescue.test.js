@@ -159,7 +159,7 @@ test('a rescue signal follows an available rescuer, eases up and down, and stops
 
 test('Mission 1 shelter doors use the drawn gap and handoff waits until the civilian is in the treatment bay',()=>{
   const site=rescue.storyShelter(1,{width:4800,height:2800});
-  assert.equal(rescue.storyShelter(2,{width:4800,height:2800}),null);
+  assert.deepEqual(rescue.storyShelter(2,{width:4800,height:2800}),site);
   const from={x:site.x,y:site.y+64},inside={x:site.x,y:site.y-42};
   assert.equal(rescue.shelterStep(site,from,inside),inside);
   const side={x:site.x+60,y:inside.y};
@@ -195,6 +195,7 @@ test('Mission 1 handoff survives duplicate taps, a poll from the other phone and
     assert.equal(outcomes.filter(outcome=>outcome.status==='fulfilled').length,1);
     snap=await squad.buildSnapshot(await squad.readSession(room.code),mate.id);
     assert.deepEqual(snap.securedCivilianIds,[]);
+    assert.equal((await squad.readCoopProfile(host)).stats.rescues,0);
     const walker=snap.civilians.find(person=>person.id===civ.id);
     assert(walker.shelterHandoff&&!walker.following);
     const receiveAt=walker.shelterHandoff.at+walker.shelterHandoff.duration;
@@ -211,5 +212,10 @@ test('Mission 1 handoff survives duplicate taps, a poll from the other phone and
       assert.deepEqual(resumed.securedCivilianIds,[civ.id]);
       assert.deepEqual(resumed.civilians.find(person=>person.id===civ.id).shelterHandoff,walker.shelterHandoff);
     }
+    const earned=await squad.readCoopProfile(host);
+    assert.equal(earned.stats.rescues,1);
+    await squad.writeCoopProfile(earned,host);
+    assert.equal((await squad.readCoopProfile(host)).stats.rescues,1);
+    assert.equal((await squad.readCoopProfile(mate)).stats.rescues,0);
   }finally{Date.now=time;}
 });

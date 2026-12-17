@@ -5,7 +5,7 @@
 })(typeof globalThis!=="undefined"?globalThis:this,function(waterTerrain,chapterMaps,encounters,routes,fields,vehicleArt,missionTruth){
   "use strict";
 
-  const VERSION="18.47";
+  const VERSION="18.48";
   const TAU=Math.PI*2;
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,Number(value)||0));
   // World-space projection from light above and to the left.
@@ -1102,10 +1102,10 @@
     ctx.restore();
   }
 
-  function drawMissionShelter(ctx,site,{view,viewer,people=[],clock=0,now=0,uiScale=1,quiet=false}={}){
+  function drawMissionShelter(ctx,site,{view,viewer,people=[],clock=0,now=0,uiScale=1,quiet=false,boarding=false}={}){
     if(!site||view&&(site.x<view.x-145||site.x>view.x+view.w+145||site.y<view.y-150||site.y>view.y+view.h+215))return;
     const rescue=globalThis.TigerCivilianRescue;
-    const patients=people.filter(p=>p.shelterHandoff).map(person=>{
+    const patients=people.filter(p=>p.shelterHandoff&&!p.boardingAt&&(!boarding||!p.secured)).map(person=>{
       const event=person.shelterHandoff;
       const receivedAt=event.at+event.duration;
       const time=person.evac||person.secured?(clock<receivedAt?receivedAt+430:clock):Math.min(clock,receivedAt-1);
@@ -1113,6 +1113,13 @@
     });
     const active=patients.find(({frame})=>!frame.received);
     const recent=patients.filter(({frame})=>frame.received&&frame.relief<1).at(-1);
+    const occupiedSeats=new Map();
+    for(const patient of patients){
+      if(!patient.frame.received)continue;
+      const event=patient.person.shelterHandoff,seat=event.slot%4;
+      const prior=occupiedSeats.get(seat)?.person.shelterHandoff;
+      if(!prior||prior.at+prior.duration<event.at+event.duration)occupiedSeats.set(seat,patient);
+    }
     const inside=rescue.shelterInside(site,viewer);
     const nearDoor=rescue.nearShelterDoor(site,viewer)&&Math.hypot(site.x-viewer.x,site.y-viewer.y)<86;
     const reveal=inside||nearDoor||!!active||!!recent;
@@ -1174,8 +1181,9 @@
       ctx.fillStyle='#e3f5cb';ctx.fillRect(x+side*opening/2-2,y-9,4,21);
     }
     for(const dy of [28,43,58])line(ctx,'#bbefb7',3,[[x-9,y+dy+6],[x,y+dy],[x+9,y+dy+6]]);
-    for(const {person,frame} of patients){
-      if(!reveal&&frame.received)continue;
+    for(const patient of patients){
+      const {person,frame}=patient;
+      if(frame.received&&(!reveal||occupiedSeats.get(person.shelterHandoff.slot%4)!==patient))continue;
       drawCivilian(ctx,{...person,x:frame.x,y:frame.y,injured:person.shelterHandoff.injured,following:frame.blend>0,evac:false,secured:false},
         {now,scale:.9,face:frame.face,directional:true,blend:frame.blend,phase:frame.phase,
           seatBlend:frame.seatBlend,relief:frame.relief,noGround:frame.inside});

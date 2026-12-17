@@ -6,6 +6,7 @@ const scope=require('./api/_lib/rescue-profile-scope');
 const {holdMs}=require('./rescue-expedition');
 const W=require('./water-terrain');
 const {createHarness}=require('./qa/coop-harness');
+const {finishShelterHandoffs}=require('./qa/shelter-handoff-harness');
 
 const host={id:960771,first_name:'Captain'},guest={id:960772,first_name:'Partner'};
 const solo='expedition-solo',duo='expedition-squad';
@@ -55,7 +56,7 @@ async function escort(room,party){
     await place(room,user,snap.rescueHouse,{civilianEscorts:escorts});
     await action(room,user,'deliver');
   }
-  assert.equal((await snapshot(room)).securedCivilianIds.length,3);
+  assert.equal((await finishShelterHandoffs(room,3)).securedCivilianIds.length,3);
 }
 
 async function finish(room,party){

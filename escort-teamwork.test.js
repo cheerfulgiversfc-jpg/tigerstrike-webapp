@@ -69,7 +69,7 @@ test('handoffs require recipient acceptance; replay cannot duplicate followers o
   try{snap=await squad.buildSnapshot(await squad.readSession(s.code),host.id);}finally{Date.now=wallClock;}
   assert.equal(snap.securedCivilianIds.length,1);
   assert.equal((await squad.readCoopProfile(host)).stats.rescues,beforeHost.stats.rescues);
-  assert.equal((await squad.readCoopProfile(mate)).stats.rescues,beforeMate.stats.rescues);
+  assert.equal((await squad.readCoopProfile(mate)).stats.rescues,beforeMate.stats.rescues+1);
 });
 test('decline, expiry, distance and pauses never silently transfer ownership',async()=>{
   const {s,host,mate}=await room();

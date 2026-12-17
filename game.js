@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5356";
+const TS_BUILD = "5357";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -3406,7 +3406,7 @@ function missionDirector5StartEvacProblem(now=Date.now()){
   if(type === "unsafe_boat_dock" || type === "blocked_street_route"){
     route.blocked = true;
     route.blockedUntil = Math.max(route.blockedUntil || 0, route.problemUntil);
-    S.evacZone = { x:route.altX, y:route.altY, r:route.r };
+    if(!S._missionShelter)S.evacZone = { x:route.altX, y:route.altY, r:route.r };
   }
   if(type === "tiger_near_convoy"){
     const target = missionEvacZoneSafe(S);
@@ -11272,7 +11272,7 @@ function storyMissionLiveStepText(cfg, state=S){
     if(src._missionShelter){
       const walking=civilians.filter(c=>c.alive&&!c.evac&&c.shelterHandoff).length;
       if(walking)return `NEXT: civilians are walking to the medic (${civiliansSafe}/${civilians.length} safe).`;
-      return `NEXT: escort civilians to the lit Village Safe House doorway (${civiliansSafe}/${civilians.length} safe).`;
+      return `NEXT: escort civilians to the lit ${src.evacZone?.label||"rescue shelter"} doorway (${civiliansSafe}/${civilians.length} safe).`;
     }
     return `NEXT: rescue and escort ${civiliansPending} civilian${civiliansPending===1?"":"s"} to the green EVAC zone (${civiliansSafe}/${civilians.length} safe).`;
   }
@@ -18881,6 +18881,10 @@ function desiredWorldLayout(state=S){
   const mode = normalizeModeName(state?.mode || "Story");
   const mission = missionProgressForWorld(state);
   const chapterMap=globalThis.TigerChapterMaps?.forMission(mission);
+  const deployedWorld=state.world;
+  // A rotating screen should move the camera, not the river under the shelter.
+  if(mode==='Arcade'&&state._missionShelter&&deployedWorld?.mode===mode&&deployedWorld.mission===mission&&
+    Number.isFinite(deployedWorld.w)&&Number.isFinite(deployedWorld.h))return deployedWorld;
   if(mode==='Story'&&!window.__TUTORIAL_MODE__&&chapterMap){
     return {mode,mission,scale:chapterMap.world.width/WORLD_BASE_WIDTH,w:chapterMap.world.width,h:chapterMap.world.height};
   }
@@ -46056,7 +46060,8 @@ function civilianSmartRerouteTarget(c, anchor, now=Date.now()){
 
 // ===================== CIVILIANS FOLLOW-ONLY =====================
 function soloMissionShelter(state=S){
-  if(!state._missionShelter||state.mode!=='Story'||window.__TUTORIAL_MODE__)return null;
+  if(!state._missionShelter||state.mode==='Survival'||window.__TUTORIAL_MODE__)return null;
+  if(state._missionShelter!==true)return state._missionShelter;
   return window.TigerCivilianRescue.storyShelter(1,{width:worldWidth(state),height:worldHeight(state)});
 }
 function soloShelterClock(now){
@@ -46370,7 +46375,7 @@ function moveCivilianInsideEvac(c, coreRadiusOverride=null){
 function lockEvacuatedCivilianInSafeZone(c, state=S){
   const ez = state?.evacZone;
   if(!c || !ez || !Number.isFinite(ez.x) || !Number.isFinite(ez.y)) return;
-  if(c.shelterHandoff?.chair&&state._missionShelter){
+  if(c.shelterHandoff?.chair&&state._missionShelter&&!c.boardingAt){
     c.x=c.shelterHandoff.chair.x;c.y=c.shelterHandoff.chair.y;
     c.__drawX=c.x;c.__drawY=c.y;
     c.evac=true;c.safeZoneLocked=true;c.following=false;
@@ -46381,7 +46386,7 @@ function lockEvacuatedCivilianInSafeZone(c, state=S){
     c.rescueArrival=window.TigerCivilianRescue.arrival(c,{x:ez.x,y:ez.y+16},Date.now());
   }
   if(route.active && normalizeModeName(state.mode) !== "Survival"){
-    markCivilianBoarded(c, Date.now());
+    if(!state._missionShelter)markCivilianBoarded(c, Date.now());
   }
   const radius = Math.max(8, Math.min(24, (Number(ez.r || 70) - 18)));
   if(!c.safeZoneOffset || !Number.isFinite(c.safeZoneOffset.x) || !Number.isFinite(c.safeZoneOffset.y)){
@@ -51519,6 +51524,7 @@ function placeRealEvacRoute(def){
   return {
     x:target.x, y:target.y, r:70, startX:sx, startY:sy, midX:mid.x, midY:mid.y,
     altX:alternate.x, altY:alternate.y,
+    shoreX:base.shoreX, shoreY:base.shoreY,
     vehicleX:Number.isFinite(base.vehicleX) ? base.vehicleX : target.x,
     vehicleY:Number.isFinite(base.vehicleY) ? base.vehicleY : target.y,
     vehicleAngle:Number.isFinite(base.vehicleAngle) ? base.vehicleAngle : 0
@@ -51556,7 +51562,29 @@ function initializeRealEvacRoute(){
     noticeAt:Date.now() + 1200,
     lastTickAt:Date.now()
   });
-  S.evacZone = { x:route.x, y:route.y, r:route.r };
+  const pickup={x:route.x,y:route.y,r:route.r};
+  if(S.civilians.some(c=>c.alive)){
+    ensureMapObstacleCache();
+    const world={width:worldWidth(S),height:worldHeight(S)};
+    const rally=def.key==='boat'&&Number.isFinite(placement.shoreX)?{x:placement.shoreX,y:placement.shoreY}:pickup;
+    const level=missionMapTruthSpec(S)?.level;
+    const structures=[];
+    if(S.mode==="Arcade"){
+      for(let x=606;x<world.width;x+=1200)structures.push({x:x-66,y:0,w:132,h:world.height});
+      for(let y=536;y<world.height;y+=1100)structures.push({x:0,y:y-66,w:world.width,h:132});
+    }
+    const safety={waterZones:__mapWaterZones,structures,keepouts:[{...pickup,r:def.key==='helicopter'?185:145},S.me,
+      ...S.mapInteractables,...S.rescueSites]};
+    const rescue=window.TigerCivilianRescue;
+    const shelter=(level&&rescue.storyShelter(level,world,safety))||rescue.placeShelter(world,rally,safety);
+    if(shelter){
+      S._missionShelter=shelter;
+      S.evacZone={x:shelter.x,y:shelter.y+30,r:72,label:shelter.label};
+      setEventText(`Escort civilians to the lit ${shelter.label} doorway for medical care.`,5.5);
+      return true;
+    }
+  }
+  S.evacZone = pickup;
   setEventText(`${route.icon} Evac route set: ${route.label}. ${route.instruction}`, 5.5);
   return true;
 }
@@ -51568,13 +51596,16 @@ function realEvacRouteBlockedByWorld(route, now=Date.now()){
   if((we.type === "flooded_route" || we.type === "ambush_convoy") && dist(route.midX, route.midY, we.x || 0, we.y || 0) <= (Number(we.r || 0) + 92)) return true;
   return false;
 }
+function civilianPickupPoint(route){
+  return S._missionShelter?{x:route.blocked?route.altX:route.x,y:route.blocked?route.altY:route.y,r:route.r}:missionEvacZoneSafe(S);
+}
 function realEvacRouteThreatNearBoarding(route){
   if(!route?.active) return null;
-  const target = missionEvacZoneSafe(S);
+  const target = civilianPickupPoint(route);
   return (S.tigers || []).find((t)=>t && t.alive && dist(t.x, t.y, target.x, target.y) <= Math.max(135, target.r + 82)) || null;
 }
 function evacRouteBoardingSlot(c, route=ensureEvacRouteState(S)){
-  const target = missionEvacZoneSafe(S);
+  const target = civilianPickupPoint(route);
   const angle = Number.isFinite(route.vehicleAngle) ? route.vehicleAngle : 0;
   const ux = Math.cos(angle || 0);
   const uy = Math.sin(angle || 0);
@@ -51634,7 +51665,7 @@ function realEvacRouteTick(now=Date.now()){
     route.problemNoticeAt = 0;
     if(route.blocked && !realEvacRouteBlockedByWorld(route, now)){
       route.blocked = false;
-      S.evacZone = { x:route.x, y:route.y, r:route.r };
+      if(!S._missionShelter)S.evacZone = { x:route.x, y:route.y, r:route.r };
     }
     setEventText(`${route.icon} ${clearedLabel} cleared. Boarding route restored.`, 3.4);
   }
@@ -51646,15 +51677,15 @@ function realEvacRouteTick(now=Date.now()){
     route.departing = false;
     route.departStartedAt = 0;
     route.departUntil = 0;
-    S.evacZone = { x:route.altX, y:route.altY, r:route.r };
+    if(!S._missionShelter)S.evacZone = { x:route.altX, y:route.altY, r:route.r };
     const label = route.problemLabel || `${route.label} blocked`;
     setEventText(`🚧 ${label}. Alternate exit marked!`, 5);
     toast(`${label}: follow alternate exit`);
   } else if(route.blocked && now >= route.blockedUntil && !shouldBlock){
     route.blocked = false;
-    S.evacZone = { x:route.x, y:route.y, r:route.r };
+    if(!S._missionShelter)S.evacZone = { x:route.x, y:route.y, r:route.r };
     setEventText(`${route.icon} ${route.label} reopened. Primary route restored.`, 4);
-  } else if(now >= route.noticeAt){
+  } else if(now >= route.noticeAt&&(!S._missionShelter||S.civilians.every(c=>!c.alive||c.evac))){
     route.noticeAt = now + 16000;
     setEventText(`${route.icon} Evac route: ${route.blocked ? "alternate exit" : route.label}.`, 2.4);
   }
@@ -51680,8 +51711,11 @@ function realEvacRouteTick(now=Date.now()){
       }
     }
   }
+  const shelterTime=S._missionShelter?soloShelterClock(now):0;
   for(const c of (S.civilians || [])){
     if(c?.alive && c.evac){
+      const handoff=c.shelterHandoff;
+      if(handoff&&!c.boardingAt&&(route.boardingPaused||route.blocked||shelterTime<handoff.at+handoff.duration+1400))continue;
       if(!route.boardingPaused && !route.blocked) markCivilianBoarded(c, now);
       else c.evacRouteKey = route.key;
       const slot = evacRouteBoardingSlot(c, route);
@@ -56703,7 +56737,7 @@ function drawRealEvacRoute(now=Date.now()){
   const route = ensureEvacRouteState(S);
   if(!route.active) return;
   const lite = frameLagTier() >= 3 || frameBudgetExceeded(0.88);
-  const target = missionEvacZoneSafe(S);
+  const target = civilianPickupPoint(route);
   const problemActive = !!route.problemType && now < Number(route.problemUntil || 0);
   const problemLabel = route.problemLabel || missionDirector5EvacProblemLabel(route.problemType);
   const dangerColor = problemActive ? "rgba(251,191,36,.98)" : "rgba(251,113,133,.98)";

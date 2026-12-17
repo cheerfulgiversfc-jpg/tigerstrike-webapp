@@ -6,6 +6,7 @@ const scope=require('./api/_lib/rescue-profile-scope');
 const config=require('./rescue-expedition');
 const water=require('./water-terrain');
 const {createHarness}=require('./qa/coop-harness');
+const {finishShelterHandoffs}=require('./qa/shelter-handoff-harness');
 
 const captain={id:960881,first_name:'Flood Captain'};
 const partner={id:960882,first_name:'Flood Partner'};
@@ -60,7 +61,7 @@ async function deliver(room){
     await patch(room,user,{...snapshot.rescueHouse,civilianEscorts:Object.fromEntries(followers.map(c=>[c.id,{...snapshot.rescueHouse,path:[],updatedAt:Date.now()}]))});
     await action(room,user,'deliver');
   }
-  assert.equal((await snap(room)).securedCivilianIds.length,4);
+  assert.equal((await finishShelterHandoffs(room,4)).securedCivilianIds.length,4);
 }
 
 async function clear(room){
