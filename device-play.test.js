@@ -14,10 +14,10 @@ test('confirmed Squad rolls update position even while a controller or joystick 
 test('a compact iPhone launch reserves playable canvas height even when mission help pushes the field down',()=>{
  for(const height of [360,400,464,568]){
   const dock=190,stageTop=432;
-  const stage=layout.soloStageHeight(height,stageTop,dock);
+  const stage=layout.battlefieldHeight(height,stageTop,dock);
   assert(stage-dock>=180);
   if(height>=386)assert(stage<=height-12);
-  assert(layout.soloStageHeight(height,stageTop,0)>=180);
+  assert(layout.battlefieldHeight(height,stageTop,0)>=180);
  }
  const source=fs.readFileSync('game.js','utf8');
  assert(source.includes('canvas.parentElement.after(root)'),'mission help cannot consume the docked canvas height');
@@ -45,4 +45,37 @@ test('first Story mission supplies load real inventory rounds and preserve stock
  assert.equal(S.ammoReserve['9MM_RUBBER'],0);
  S.storyLastMission=1;S.mode='Survival';
  assert.equal(c.ensureFirstStoryMissionAmmo(),false);
+});
+
+test('compact Squad allocates a visible arena and separate dock at iPhone dimensions',()=>{
+ const code=fs.readFileSync('squad-coop.js','utf8');
+ const start=code.indexOf('  function focusSquadBattlefield()');
+ const end=code.indexOf('  function drawCheckpointRoute(',start);
+ const classes=new Set(['compactSquadField']),styles={};
+ const field={
+  style:{setProperty:(k,v)=>{styles[k]=v;},get height(){return styles.height;},set height(v){styles.height=v;}},
+  classList:{contains:name=>classes.has(name),toggle(name,on){if(on)classes.add(name);else classes.delete(name);}},
+  getBoundingClientRect(){const top=359-overlay.scrollTop,height=Number.parseInt(styles.height)||160;return {top,height,bottom:top+height};}
+ };
+ const overlay={scrollTop:0,getBoundingClientRect:()=>({top:0,bottom:height})};
+ let height=392,applied=0,menuOpen=false;
+ const canvas={getBoundingClientRect:()=>({width:284,height:field.getBoundingClientRect().height-(classes.has('squadSideDock')?0:Number.parseInt(styles['--squad-dock-height'])||0)})};
+ const ctx={state:{open:true},$:id=>({squadBattlefield:field,liveSquadOverlay:overlay,squadArena:canvas})[id],
+  window:{innerWidth:320,innerHeight:464,TigerDevicePlay:{...device,viewportHeight:()=>height},
+   TigerTouchLayout:{battlefieldHeight:layout.battlefieldHeight,applyCoop:()=>applied++}},
+  document:{querySelector:()=>menuOpen,classList:{},body:{classList:{contains:()=>true}}},
+  clamp:(n,a,b)=>Math.max(a,Math.min(b,n))};
+ vm.runInNewContext(code.slice(start,end),ctx);
+ ctx.focusSquadBattlefield();
+ assert.equal(field.getBoundingClientRect().top,6);
+ assert.equal(field.getBoundingClientRect().bottom,382);
+ assert.equal(canvas.getBoundingClientRect().height,208);
+ assert(applied>0);
+ height=302;ctx.window.innerWidth=568;ctx.window.innerHeight=320;
+ ctx.focusSquadBattlefield();
+ assert(classes.has('squadSideDock'));
+ assert.equal(canvas.getBoundingClientRect().height,286);
+ menuOpen=true;overlay.scrollTop=0;
+ ctx.focusSquadBattlefield();
+ assert.equal(overlay.scrollTop,0,'opening gear keeps the menu in view');
 });

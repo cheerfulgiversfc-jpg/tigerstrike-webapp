@@ -41,7 +41,7 @@
   if(root.classList?.contains('mapStage')){
    let vitals=document.getElementById('soloFieldVitals');
    if(!vitals){
-    vitals=document.createElement('div');vitals.id='soloFieldVitals';vitals.className='soloFieldVitals';root.appendChild(vitals);
+    vitals=document.createElement('div');vitals.id='soloFieldVitals';vitals.className='fieldVitals';root.appendChild(vitals);
    }
    vitals.hidden=!navigation.active;
    const status=`HP ${count(navigation.hp)} · Armor ${count(navigation.armor)}`;

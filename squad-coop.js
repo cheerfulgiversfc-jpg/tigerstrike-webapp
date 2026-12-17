@@ -592,6 +592,7 @@
     set("squadCivHud", survival ? `${wavesCleared} wave${wavesCleared === 1 ? "" : "s"} cleared` : (captureRequired() > 0 ? `${captureProgress()}/${captureRequired()} captured` : (rescueRequired() > 0 ? `${securedCivilianCount()}/${rescueRequired()} safe` : "No escort objective")));
     set("squadMissionHud", snap.paused ? "PAUSED" : (survival ? (regroupSeconds > 0 ? `WAVE ${wave} CLEAR • ${regroupSeconds}s` : `WAVE ${wave}`) : `${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,"0")}`));
     set("squadLivesHud", `${Math.round(state.local?.armor||0)} armor · ${Math.round(state.local?.hp||0)} HP · Life ${Math.round(state.local?.livesRemaining??localSnapshotPlayer()?.livesRemaining??0)}`);
+    set("squadFieldVitals", `HP ${Math.round(state.local?.hp||0)} · Armor ${Math.round(state.local?.armor||0)}`);
     set("squadDangerNotice", dangerText());
     const connection = $("squadConnection");
     if(connection) connection.textContent = playerConnectionText();
@@ -751,6 +752,7 @@
     if(!host)return;
     const snap=state.snapshot;
     const enabled=window.TigerTouchLayout?.simple?.()&&snap?.status==='active';
+    host.parentElement?.classList?.toggle('compactSquadField',!!enabled);
     if(!enabled){ui.mount(host,null);return;}
     const button=ui.buttonAction,action=ui.action;
     const rescueButton=$('squadRescueButton'),kind=rescueButton?.dataset.squadAction;
@@ -775,7 +777,10 @@
       armor:button('squadArmorButton','Armor','🛡',{key:'armor',detail:`${squadSupplyCount('armor')} left`}),
       menu:action('menu','Menu','☰',()=>{
         const panel=document.querySelector('.squadArenaPanel .squadHowTo');
-        if(panel){panel.open=!panel.open;(panel.open?panel:$('squadArena'))?.scrollIntoView?.({block:'start'});}
+        if(!panel)return;
+        panel.open=!panel.open;
+        if(panel.open)panel.scrollIntoView({block:'start'});
+        else focusSquadBattlefield();
       }),
       more:[
         {label:'Weapons',items:[
@@ -1089,16 +1094,9 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       ${survival && snap.mission.survivalExtractAvailable ? `<div class="squadConnection">✅ Extraction unlocked. Both players may bank the current reward, or stay out of the circle until the next wave begins.</div>` : ""}
       <div class="squadStatus" id="squadStatus">${esc(state.message)}</div>
       <div class="squadMapLegend"><span><i class="you"></i>You</span><span><i class="team"></i>Teammate</span><span>${captureRequired() > 0 ? "🔬 Capture target" : "👤 Civilian"}</span><span>🐅 Tiger</span></div>
+      <div id="squadBattlefield" class="squadBattlefield">
       <canvas id="squadArena" width="1200" height="760" aria-label="${esc(missionName())} battlefield with a player-following camera"></canvas>
-      ${snap.expedition?.report?`<section id="squadExpeditionReport">${window.TigerRescueExpeditionHub.reportHtml(snap.expedition.report,snap.expedition.reward)}</section>`:''}
-      <div id="squadDebrief">${squadDebriefHtml(snap)}</div>
-      <div class="squadBanner ${["complete","failed"].includes(snap.status) ? "show" : ""}" id="squadResultBanner">
-        <div class="squadBannerTitle">${snap.status === "complete" ? (snap.expedition?"🛟 Expedition Stage Complete":"🏆 Squad Extracted!") : (snap.failureReason === "squad_wipe" ? "💀 Squad Wiped" : (snap.failureReason === "teammate_left" ? "🔄 Teammate Left" : "⏱️ Operation Failed"))}</div>
-        <div class="squadBannerText">${snap.status === "complete" && snap.expedition ? (expedition.isFinal(snap.expedition.id,snap.expedition.stage)?`${snap.expedition.id==='wildlife-corridor'?`Protected reserve secured · ${snap.expedition.cargo.length} recorded transport animals released. Workers remain safe at the shelter.`:`Evacuated by ${snap.expedition.helicopter?'helicopter':'boat'}: ${esc(snap.civilians.filter(c=>c.secured).map(c=>c.name).join(", "))}.`}`:(snap.expedition.stage===2?esc(expedition.definition(snap.expedition.id).routes[snap.expedition.route].checkpointResult||expedition.definition(snap.expedition.id).routes[snap.expedition.route].result):"The captain can save and choose how to play the next stage.")) : snap.status === "complete" ? `${sharedStoryActive() ? (Number(state.storyMissionLevel || 1) >= 100 ? "Story Mission 100 completed together. Both players can claim the final reward—the full Shared Story campaign is complete." : `Story Mission ${Number(state.storyMissionLevel || 1)} completed together. Story Mission ${Number(state.storyMissionLevel || 1) + 1} unlocks when each player claims the result.`) : `${snap.memberCount > 1 ? "Both players cleared" : "You cleared"} ${esc(selectedOperation().title)}. Every participating player can claim one personal reward.`}` : (snap.failureReason === "squad_wipe" ? `${snap.memberCount > 1 ? "Both soldiers used their field life" : "Your soldier used the field life"} and went down. The squad leader can restart this mission.` : (snap.failureReason === "teammate_left" ? "Your teammate left during the mission. The squad code is still yours. Invite them back or add another player, then restart together." : (snap.failureReason==="required_capture_lost"?"The marked tiger was killed. Restart and use Rubber rounds, then Capture.":`Time expired. The squad leader can restart ${esc(missionName())}.`)))}</div>
-        ${snap.status==='complete'&&departureSceneLabel(snap)?`<div class="squadTransportMovie"><canvas id="squadExpeditionBoat" width="560" height="232" aria-label="${departureSceneLabel(snap)}"></canvas><div class="squadRow"><button class="squadBtn" data-squad-command="expedition-movie">Watch again</button><button class="squadBtn" data-squad-command="expedition-skip">Skip scene</button></div></div>`:''}
-        ${!snap.expedition && snap.status === "complete" && (snap.capturedIds || []).length ? `<div class="squadTransportMovie"><div class="squadSmall">🚛 Wildlife Recovery • ${(snap.capturedIds || []).length} cage${(snap.capturedIds || []).length===1?"":"s"}</div><canvas id="squadTransportCanvas" width="520" height="210" aria-label="Co-op wildlife transport movie"></canvas><button type="button" class="squadBtn" data-squad-command="transport-skip">Skip Movie</button></div>` : ""}
-        <section id="squadLaunchFeedback" hidden></section><div class="squadResultActions" id="squadResultActions">${completionActionsHtml()}</div>
-      </div>
+      <span class="fieldVitals" id="squadFieldVitals">HP ${Math.round(mine?.hp||0)} · Armor ${Math.round(mine?.armor||0)}</span>
       <div class="squadControls ${["complete","failed"].includes(snap.status) ? "resultOpen" : ""}">
         <div class="squadJoystick ${controlsDisabled ? "disabled" : ""}" id="squadJoystick" aria-label="Movement joystick">
           <div class="squadJoystickRing"><div class="squadJoystickKnob" id="squadJoystickKnob"></div></div><span>Move</span>
@@ -1115,6 +1113,16 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
           <button type="button" class="squadActionBtn" id="squadRollButton" data-squad-command="action" data-squad-action="roll">↯ Roll</button>
           <button type="button" class="squadActionBtn rescue" id="squadRescueToolButton" data-squad-command="tool-use">Rescue Tool</button>
         </div>
+      </div>
+      </div>
+      ${snap.expedition?.report?`<section id="squadExpeditionReport">${window.TigerRescueExpeditionHub.reportHtml(snap.expedition.report,snap.expedition.reward)}</section>`:''}
+      <div id="squadDebrief">${squadDebriefHtml(snap)}</div>
+      <div class="squadBanner ${["complete","failed"].includes(snap.status) ? "show" : ""}" id="squadResultBanner">
+        <div class="squadBannerTitle">${snap.status === "complete" ? (snap.expedition?"🛟 Expedition Stage Complete":"🏆 Squad Extracted!") : (snap.failureReason === "squad_wipe" ? "💀 Squad Wiped" : (snap.failureReason === "teammate_left" ? "🔄 Teammate Left" : "⏱️ Operation Failed"))}</div>
+        <div class="squadBannerText">${snap.status === "complete" && snap.expedition ? (expedition.isFinal(snap.expedition.id,snap.expedition.stage)?`${snap.expedition.id==='wildlife-corridor'?`Protected reserve secured · ${snap.expedition.cargo.length} recorded transport animals released. Workers remain safe at the shelter.`:`Evacuated by ${snap.expedition.helicopter?'helicopter':'boat'}: ${esc(snap.civilians.filter(c=>c.secured).map(c=>c.name).join(", "))}.`}`:(snap.expedition.stage===2?esc(expedition.definition(snap.expedition.id).routes[snap.expedition.route].checkpointResult||expedition.definition(snap.expedition.id).routes[snap.expedition.route].result):"The captain can save and choose how to play the next stage.")) : snap.status === "complete" ? `${sharedStoryActive() ? (Number(state.storyMissionLevel || 1) >= 100 ? "Story Mission 100 completed together. Both players can claim the final reward—the full Shared Story campaign is complete." : `Story Mission ${Number(state.storyMissionLevel || 1)} completed together. Story Mission ${Number(state.storyMissionLevel || 1) + 1} unlocks when each player claims the result.`) : `${snap.memberCount > 1 ? "Both players cleared" : "You cleared"} ${esc(selectedOperation().title)}. Every participating player can claim one personal reward.`}` : (snap.failureReason === "squad_wipe" ? `${snap.memberCount > 1 ? "Both soldiers used their field life" : "Your soldier used the field life"} and went down. The squad leader can restart this mission.` : (snap.failureReason === "teammate_left" ? "Your teammate left during the mission. The squad code is still yours. Invite them back or add another player, then restart together." : (snap.failureReason==="required_capture_lost"?"The marked tiger was killed. Restart and use Rubber rounds, then Capture.":`Time expired. The squad leader can restart ${esc(missionName())}.`)))}</div>
+        ${snap.status==='complete'&&departureSceneLabel(snap)?`<div class="squadTransportMovie"><canvas id="squadExpeditionBoat" width="560" height="232" aria-label="${departureSceneLabel(snap)}"></canvas><div class="squadRow"><button class="squadBtn" data-squad-command="expedition-movie">Watch again</button><button class="squadBtn" data-squad-command="expedition-skip">Skip scene</button></div></div>`:''}
+        ${!snap.expedition && snap.status === "complete" && (snap.capturedIds || []).length ? `<div class="squadTransportMovie"><div class="squadSmall">🚛 Wildlife Recovery • ${(snap.capturedIds || []).length} cage${(snap.capturedIds || []).length===1?"":"s"}</div><canvas id="squadTransportCanvas" width="520" height="210" aria-label="Co-op wildlife transport movie"></canvas><button type="button" class="squadBtn" data-squad-command="transport-skip">Skip Movie</button></div>` : ""}
+        <section id="squadLaunchFeedback" hidden></section><div class="squadResultActions" id="squadResultActions">${completionActionsHtml()}</div>
       </div>
       <div class="squadSmall" style="margin-top:8px">Hold and drag the joystick to move your soldier. Rescue civilians, then use Take to House inside the Rescue House circle. Each player has one automatic field life. ${postCampaignActive() ? "Every currently connected crisis player must finish inside extraction; the operation scales safely between one and two players." : (expeditionActive()?(soloSquadMission()?"Enter the marked extraction circle.":"Both players must finish inside extraction."):soloSquadMission()?"Reach the rescue boat after all objectives are complete.":"Both players must finish inside extraction.")}</div>
     </div>`;
@@ -1384,17 +1392,22 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     bindMoveButtons();
     skinSquadControls();
     window.TigerTouchLayout?.applyCoop();
-    body.querySelectorAll?.('details').forEach(d=>d.addEventListener('toggle',()=>window.TigerTouchLayout?.refresh()));
+    body.querySelectorAll?.('details').forEach(d=>d.addEventListener('toggle',()=>{
+      window.TigerTouchLayout?.refresh();
+      if(d.classList.contains('squadHowTo')&&!d.open)focusSquadBattlefield();
+    }));
     bindLobbyInput();
     window.TigerEliteArmory?.renderPortraits(document);mountExpeditionPortraits(body);
     window.TigerCommanderCelebration?.mount($('squadResultBanner'),{confirmed:state.snapshot?.status==='complete',runKey:`${state.snapshot?.code}:${state.snapshot?.startedAt}`,animate:state.commanderVictoryRun===`${state.snapshot?.code}:${state.snapshot?.startedAt}`,players:state.snapshot?.players||[]});
     window.TigerPlayerHub?.mountFirstFeedback($('squadLaunchFeedback'),{eligible:sharedStoryActive()&&Number(state.snapshot?.storyMissionLevel)===1&&state.snapshot?.status==='complete'&&localSnapshotPlayer()?.rewardClaimed&&window.TigerMasteryRewards?.progress(state.profile?.missionDebriefs,'coop').clears===1,open:onSaved=>window.openPlayerReport?.('feedback',{onSaved})});
     if(state.snapshot?.status === "active"){
+      const arena=$('squadArena');
+      if(arena&&$('squadBattlefield')?.classList?.contains?.('compactSquadField'))sizeArenaCanvas(arena);
       ensureFrame();
-      if(expeditionActive()&&window.matchMedia('(max-width:640px)').matches&&body.dataset.expeditionRun!==String(state.snapshot.startedAt)){
-        body.dataset.expeditionRun=String(state.snapshot.startedAt);
-        window.requestAnimationFrame(()=>$('squadArena')?.scrollIntoView?.({block:'start'}));
-      }
+      window.requestAnimationFrame(()=>{
+        if($('squadBattlefield')?.classList?.contains?.('compactSquadField'))focusSquadBattlefield();
+        else if(expeditionActive()&&window.matchMedia('(max-width:640px)').matches)$('squadArena')?.scrollIntoView?.({block:'start'});
+      });
     }
     else {
       drawArena();
@@ -3124,21 +3137,39 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     }
   }
 
+  function focusSquadBattlefield(){
+    const field=$('squadBattlefield'),overlay=$('liveSquadOverlay');
+    if(!state.open||!field?.classList.contains('compactSquadField')||!overlay)return;
+    if(document.querySelector('.squadArenaPanel .squadHowTo[open]'))return;
+    sizeArenaCanvas($('squadArena'));
+    const viewport=overlay.getBoundingClientRect(),rect=field.getBoundingClientRect();
+    if(rect.top<viewport.top+4||rect.bottom>viewport.bottom-4){
+      overlay.scrollTop=Math.max(0,overlay.scrollTop+rect.top-viewport.top-6);
+    }
+  }
+
   function sizeArenaCanvas(canvas){
     let rect=canvas.getBoundingClientRect();
+    const overlay=$('liveSquadOverlay'),field=$('squadBattlefield'),docked=document.body?.classList?.contains?.('battleControlsDocked');
     if(!document.querySelector?.('.squadArenaPanel .squadHowTo[open]')){
-      const top=rect.top+Number(document.getElementById('liveSquadOverlay')?.scrollTop||0);
-      const docked=document.body?.classList?.contains?.('battleControlsDocked');
-      const height=Number(window.visualViewport?.height||window.innerHeight||768);
-      const landscape=window.TigerTouchLayout?.simple?.()&&state.snapshot?.status==='active'&&!docked&&
-        window.innerWidth>window.innerHeight&&height<550;
-      const available=Math.max(160,landscape?height-26:height-top-12-(docked&&height>600?180:0));
-      if(Math.abs(rect.height-available)>1){canvas.style.setProperty?.('height',`${available}px`,'important');rect=canvas.getBoundingClientRect();window.TigerTouchLayout?.applyCoop();}
-      if(landscape&&!canvas.__compactLandscape){
-        canvas.scrollIntoView?.({block:'end'});
+      const height=window.TigerDevicePlay?.viewportHeight?.()||window.visualViewport?.height||window.innerHeight||768;
+      if(field?.classList.contains('compactSquadField')){
+        const viewportTop=overlay.getBoundingClientRect().top;
+        const top=Math.max(0,field.getBoundingClientRect().top-viewportTop+overlay.scrollTop);
+        const sideways=window.innerWidth>window.innerHeight&&height<550;
+        const dockHeight=docked&&!sideways?clamp(Math.round(height*.42),168,190):0;
+        const available=window.TigerTouchLayout?.battlefieldHeight?.(height,sideways?height:top,dockHeight)||height-16;
+        field.classList.toggle('squadSideDock',!!(docked&&sideways));
+        field.classList.toggle('battlefieldUsesViewport',top+available>height-4);
+        if(dockHeight)field.style.setProperty('--squad-dock-height',`${dockHeight}px`);
+        if(Math.abs(field.getBoundingClientRect().height-available)>1)field.style.height=`${available}px`;
+        rect=canvas.getBoundingClientRect();
         window.TigerTouchLayout?.applyCoop();
+      }else{
+        const top=rect.top+Number(overlay?.scrollTop||0);
+        const available=Math.max(160,height-top-12-(docked&&height>600?180:0));
+        if(Math.abs(rect.height-available)>1){canvas.style.setProperty?.('height',`${available}px`,'important');rect=canvas.getBoundingClientRect();window.TigerTouchLayout?.applyCoop();}
       }
-      canvas.__compactLandscape=!!landscape;
     }
 
     const size=window.TigerDevicePlay?.cameraSize(rect.width,rect.height,window.innerHeight>window.innerWidth)||{width:1200,height:760};
@@ -4133,7 +4164,17 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
   document.addEventListener('visibilitychange',()=>{if(document.hidden)clearPresentationInput();});
   window.addEventListener("keydown",(event)=>{ if(!state.open||state.equipmentOpen||isTypingTarget(event.target))return;if(document.getElementById('rescueExpeditionDialog')?.open||document.getElementById('rescuePartnersDialog')?.open||document.getElementById('waitingPracticeDialog')?.open||document.getElementById('rescueCardDialog')?.open||document.getElementById('playerLaunchHub')?.open||document.getElementById('rescueEventBoard')?.open||document.getElementById('personalRescueHQ')?.open||document.getElementById('eliteArmory')?.open||document.getElementById('touchLayoutDialog')?.open||document.getElementById('fieldOperationsDialog')?.open)return;if(document.getElementById('combatComfortDialog')?.open||document.getElementById('smoothPlayDialog')?.open||document.getElementById('missionRouteDialog')?.open)return;const key=String(event.key||"").toLowerCase();if(["arrowup","arrowdown","arrowleft","arrowright","w","a","s","d"].includes(key)){event.preventDefault();state.keys.add(key);} });
   window.addEventListener("keyup",(event)=>{ if(isTypingTarget(event.target))return;state.keys.delete(String(event.key||"").toLowerCase()); });
-  window.addEventListener('resize',()=>{clearPresentationInput();window.TigerTouchLayout?.refresh();if(state.open)drawArena();});
+  let squadLandscape=window.innerWidth>window.innerHeight;
+  function resizeSquadField(){
+    clearPresentationInput();
+    const landscape=window.innerWidth>window.innerHeight,changed=landscape!==squadLandscape;
+    squadLandscape=landscape;
+    if(!state.open)return;
+    drawArena();
+    if(changed)window.requestAnimationFrame(focusSquadBattlefield);
+  }
+  window.addEventListener('resize',resizeSquadField);
+  window.visualViewport?.addEventListener('resize',resizeSquadField);
   window.openLiveSquadOps=open;
   window.openLiveSquadStoryMission=(storyMissionLevel=1)=>open({ storyMissionLevel });
   window.openLiveSquadPostCampaignCrisis=(postCampaignOperation)=>open({ launchType:postCampaignOperation?.launchType, postCampaignOperation });

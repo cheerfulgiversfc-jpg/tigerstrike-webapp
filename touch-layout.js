@@ -44,7 +44,7 @@ function bindPress(button){
 }
 function nodes(mode){if(typeof document==='undefined')return[];const names={squadAttackButton:'Attack',squadAmmoModeButton:'Ammo type',squadCaptureButton:'Capture',squadRescueButton:'Rescue',squadReviveButton:'Revive',squadMedButton:'Med',squadArmorButton:'Armor',squadRescueToolButton:'Rescue tool'};const ids=mode==='coop'?['squadJoystick',...Array.from(document.querySelectorAll('.squadActions button')).map(b=>b.id)]:['touchStickShell',...Array.from(document.querySelectorAll(mode==='combat'?'#combatTouchCluster .touchBtn':'#mapTouchCluster .touchBtn')).map(b=>b.id),...(mode==='field'?['touchCacheBtn','touchSquadWheelBtn']:[])];return ids.map((id,i)=>{const el=document.getElementById(id);return el?{id,stick:i===0,label:i===0?'Move':(names[id]||el.querySelector('.touchBtnLabel')?.textContent||el.querySelector('.touchBtnMini')?.textContent||el.textContent||id).trim().replace(/\s+/g,' ').slice(0,36),el}:null;}).filter(Boolean).sort((a,b)=>{const rank=id=>/Joystick|StickShell/.test(id)?0:/Attack/.test(id)?1:/AmmoMode|FieldAmmo/.test(id)?2:/Capture/.test(id)?3:/RescueButton/.test(id)?4:/Med/.test(id)?5:/Armor/.test(id)?6:/Roll/.test(id)?7:/Secondary|RescueTool/.test(id)?8:9;return rank(a.id)-rank(b.id);});}
 let lastSolo='',lastCoop='';
-function soloStageHeight(viewHeight,stageTop,dockHeight=0){
+function battlefieldHeight(viewHeight,stageTop,dockHeight=0){
  const minimum=180+dockHeight;
  const available=viewHeight-stageTop-12;
  return Math.round(available>=minimum?available:Math.max(minimum,viewHeight-16));
@@ -73,8 +73,8 @@ function applySolo(){
   const compactDockHeight=clamp(Math.round(vh*.42),168,190);
   if(docked&&compact)stage.style.setProperty('--solo-dock-height',`${compactDockHeight}px`);
   const dockHeight=docked&&!sideways?(compact?compactDockHeight:Math.max(204,root.offsetHeight)):0;
-  const height=soloStageHeight(vh,sideways?vh:docTop,dockHeight);
-  stage.classList.toggle('soloFieldUsesViewport',docTop+height>vh-4);
+  const height=battlefieldHeight(vh,sideways?vh:docTop,dockHeight);
+  stage.classList.toggle('battlefieldUsesViewport',docTop+height>vh-4);
   if(Math.abs(stage.getBoundingClientRect().height-height)>1)stage.style.setProperty('height',`${height}px`,'important');
   const canvas=document.getElementById('cv'),size=`${canvas?.clientWidth}:${canvas?.clientHeight}`;
   if(size!==soloCameraSize){
@@ -96,24 +96,19 @@ function applySolo(){
  for(const p of plan(nodes(mode),rect.width,rect.height,s,mode)){for(const [k,v]of Object.entries({left:p.x,top:p.y,width:p.w,height:p.h})){p.el.style.setProperty(k,`${v}px`,'important');}p.el.style.setProperty('right','auto','important');p.el.style.setProperty('bottom','auto','important');}
 }
 function applyCoop(){if(typeof document==='undefined')return;const root=document.querySelector('.squadControls');if(!root)return;const s=read(),mobile=globalThis.matchMedia?.('(min-width:0px)').matches;document.body.classList.toggle('customCoopControls',!!mobile);if(!mobile){root.style.removeProperty('height');for(const item of nodes('coop'))for(const key of ['left','top','right','bottom','width','height'])item.el.style.removeProperty(key);return;}document.documentElement.style.setProperty('--control-opacity',s.opacity/100);document.documentElement.style.setProperty('--control-gap',`${s.gap}px`);document.documentElement.style.setProperty('--control-stick',`${s.joystick}px`);if(root.classList?.contains('compactTouch')){
- const arena=document.getElementById('squadArena')?.getBoundingClientRect();
  const docked=document.body.classList.contains('battleControlsDocked');
- const vh=globalThis.visualViewport?.height||innerHeight,top=Math.max(8,arena?.top??8);
- const w=docked?root.getBoundingClientRect().width:arena?.width||innerWidth-32;
- const h=docked?190:Math.min(arena?.bottom??vh-8,vh-8)-top;
- root.classList.toggle('compactOffBattlefield',!docked&&h<148);
- const key=['simple',Math.round(w),Math.round(h),Math.round(top),Math.round(arena?.left||0),revision,docked,innerWidth>innerHeight].join(':');
- if(key===lastCoop&&root.dataset.layoutApplied==='compact')return;
- lastCoop=key;root.dataset.layoutApplied='compact';
- if(!docked){
-  root.style.setProperty('left',`${Math.max(8,arena?.left||16)}px`,'important');
-  root.style.setProperty('right','auto','important');
-  root.style.setProperty('top',`${top}px`,'important');
-  root.style.setProperty('bottom','auto','important');
-  root.style.setProperty('width',`${w}px`,'important');
-  root.style.setProperty('height',`${Math.max(0,h)}px`,'important');
- }else for(const key of ['top','bottom','left','right','width','height'])root.style.removeProperty(key);
- if(h>=148)globalThis.TigerCompactControls?.apply(root,document.getElementById('squadJoystick'),w,h,s,docked);
+ if(root.dataset.layoutApplied!=='compact'){
+  for(const name of ['top','bottom','left','right','width','height'])root.style.removeProperty(name);
+  root.classList.remove('compactOffBattlefield');
+  root.dataset.layoutApplied='compact';
+  lastCoop='';
+ }
+ const {width,height}=root.getBoundingClientRect();
+ const w=Math.round(width),h=Math.round(height);
+ const key=['simple',w,h,revision,docked,innerWidth>innerHeight].join(':');
+ if(key===lastCoop||w<=0||h<=0)return;
+ lastCoop=key;
+ globalThis.TigerCompactControls?.apply(root,document.getElementById('squadJoystick'),w,h,s,docked);
  return;
 }if(document.body.classList.contains('battleControlsDocked')){root.style.removeProperty('height');for(const item of nodes('coop'))item.el.style.order=String(slotFor(item.id));for(const item of nodes('coop'))for(const key of ['left','top','right','bottom','width','height'])item.el.style.removeProperty(key);return;}const arena=document.getElementById('squadArena')?.getBoundingClientRect(),w=Math.max(240,Math.min(innerWidth-32,arena?.width||innerWidth-32)),h=Math.max(180,Math.min(innerHeight-130,arena?Math.min(arena.height,innerHeight-arena.top-8):innerHeight*.68)),items=nodes('coop'),key=[w,h,revision,items.map(i=>i.id).join(',')].join(':');if(key===lastCoop&&root.dataset.layoutApplied==='1'&&items.every(i=>i.el.style.getPropertyValue('left')))return;lastCoop=key;root.dataset.layoutApplied='1';root.style.setProperty('left',`${Math.max(8,arena?.left||16)}px`,'important');root.style.setProperty('right','auto','important');root.style.setProperty('width',`${w}px`,'important');root.style.setProperty('height',`${h}px`,'important');for(const p of plan(items,w,h,s,'coop')){for(const [k,v]of Object.entries({left:p.x,top:p.y,width:p.w,height:p.h}))p.el.style.setProperty(k,`${v}px`,'important');p.el.style.setProperty('right','auto','important');p.el.style.setProperty('bottom','auto','important');}}
 function refresh(){lastSolo=lastCoop='';applySolo();applyCoop();}
@@ -199,5 +194,5 @@ if(typeof window!=='undefined'){
   scrollQueued=true;window.requestAnimationFrame(()=>{scrollQueued=false;applyCoop();});
  },{capture:true,passive:true});
 }
-return Object.freeze({KEY,normalize,plan,slotFor,overlaps,bindPress,simple:()=>read().simple,soloStageHeight,focusSoloField,applySolo,applyCoop,open,refresh});
+return Object.freeze({KEY,normalize,plan,slotFor,overlaps,bindPress,simple:()=>read().simple,battlefieldHeight,focusSoloField,applySolo,applyCoop,open,refresh});
 });

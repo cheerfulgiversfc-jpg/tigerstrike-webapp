@@ -78,5 +78,20 @@ body.customTouchControls.soloBattleDocked .mapStage.soloSideDock{flex-direction:
 body.customTouchControls.soloBattleDocked .mapStage.soloSideDock #cv{width:0;min-width:0;height:100%}
 body.customTouchControls.soloBattleDocked .mapStage.soloSideDock .touchOverlay.compactTouch{width:clamp(170px,35vw,238px)!important;height:100%!important;min-height:0!important}
 body.customTouchControls.soloBattleDocked .mapStage .touchOverlay.compactTouch .touchStickShell{grid-area:auto;align-self:auto}
-.soloFieldVitals{display:none}
-.soloFieldUsesViewport .soloFieldVitals:not([hidden]){position:absolute;display:block;top:8px;left:8px;z-index:5;pointer-events:none;padding:4px 7px;border:1px solid #87aaac;border-radius:7px;background:#061622e8;color:#eef9ff;font:800 11px/1.2 system-ui}
+.fieldVitals{display:none}
+.battlefieldUsesViewport .fieldVitals:not([hidden]){position:absolute;display:block;top:8px;left:8px;z-index:5;pointer-events:none;padding:4px 7px;border:1px solid #87aaac;border-radius:7px;background:#061622e8;color:#eef9ff;font:800 11px/1.2 system-ui}
+
+/* Keep compact Squad controls within the same field as the canvas. */
+.squadArenaPanel>.squadBattlefield{grid-column:1/-1;min-width:0}
+.compactSquadField{position:relative;display:flex;flex-direction:column;min-height:180px}
+.squadBattlefield.compactSquadField #squadArena{width:100%;height:0!important;min-height:0!important;min-width:0;flex:1 1 0;aspect-ratio:auto}
+body.customCoopControls .compactSquadField .squadControls.compactTouch{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;min-height:0!important;padding:0;margin:0!important;max-width:none}
+body.customCoopControls.battleControlsDocked .compactSquadField .squadControls.compactTouch{position:relative!important;inset:auto!important;flex:none;height:var(--squad-dock-height,190px)!important}
+body.battleControlsDocked .compactSquadField.squadSideDock{flex-direction:row}
+body.battleControlsDocked .compactSquadField.squadSideDock #squadArena{width:0!important;height:100%!important}
+body.customCoopControls.battleControlsDocked .compactSquadField.squadSideDock .squadControls.compactTouch{width:clamp(168px,35vw,238px)!important;height:100%!important}
+body.customCoopControls .compactSquadField .squadJoystick{position:absolute!important;min-height:0!important;margin:0;gap:0}
+body.customCoopControls .compactSquadField .squadJoystickRing{min-height:0!important;min-width:0!important;flex:none}
+body.customCoopControls .compactSquadField .squadJoystick>span{display:none}
+.compactSquadField .compactTouchButton{overflow-wrap:normal;font-size:10px}
+.squadArenaPanel:has(.squadHowTo[open]) .compactSquadField .squadControls.compactTouch{display:none!important}
