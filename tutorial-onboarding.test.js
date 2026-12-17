@@ -6,6 +6,7 @@ const game = fs.readFileSync("game.js", "utf8");
 const html = fs.readFileSync("index.html", "utf8");
 const tutorial = fs.readFileSync("tutorial.js", "utf8");
 const field = fs.readFileSync("field-systems.js", "utf8");
+const touchLayout = fs.readFileSync("touch-layout.js", "utf8");
 
 test("brand-new players receive one explicit tutorial choice", () => {
   for(const id of ["tutorialWelcomeOverlay", "tutorialWelcomePlay", "tutorialWelcomeSkip"]){
@@ -40,15 +41,31 @@ test("training reflects current controls and capture rules", () => {
   assert(field.includes('markTigerTutorialAction?.("secondary"'));
 });
 
-test("coach card follows camera-aware targets without blocking their controls", () => {
+test("desktop coach still follows camera-aware targets", () => {
   assert(game.includes("window.tutorialWorldToScreenPoint"));
   assert(tutorial.includes("function tutorialTargetRect(step)"));
   assert(tutorial.includes("function canvasClientPoint(x, y)"));
   assert(tutorial.includes("const aboveTop"));
   assert(tutorial.includes("const belowTop"));
-  assert(html.includes("max-height:min(31vh, 250px)"));
   assert(html.includes("pointer-events:none"));
   assert(html.indexOf('id="tutorialArrow"') < html.indexOf('src="./tutorial.js'));
+});
+
+test("phone training reserves a separate viewport row for the map and controls", () => {
+  assert(tutorial.includes("(max-width:760px), (orientation:landscape) and (max-height:550px)"));
+  assert(html.includes("inset:var(--tutorial-field-top) env(safe-area-inset-right)"));
+  assert(html.includes("height:calc(var(--play-vh,100dvh) - var(--tutorial-field-top) - var(--tutorial-field-bottom-gap))"));
+  assert(html.includes("body.tutorialPhone #tutorialOverlay{background:none}"));
+  assert(html.includes('id="tutorialLessonLink"'));
+  assert(touchLayout.includes("if(training)stage.style.removeProperty('height')"));
+  assert(tutorial.includes('classList.remove("tutorialPhone")'));
+});
+
+test("rotating the training viewport keeps world coordinates and mission objectives", () => {
+  const clampCamera = game.slice(game.indexOf("function clampCameraAfterViewportResize"), game.indexOf("function clampWorldToCanvas"));
+  assert(clampCamera.includes("cameraClampCenter"));
+  assert(!/S\.(me|target|evacZone|civilians|tigers)|__TUTORIAL_MODE__/.test(clampCamera));
+  assert(game.includes("try{ clampCameraAfterViewportResize(); }"));
 });
 
 test("tutorial interactables render without private map-helper errors", () => {

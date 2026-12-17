@@ -14,15 +14,26 @@
   const welcomePlayBtn = document.getElementById("tutorialWelcomePlay");
   const welcomeSkipBtn = document.getElementById("tutorialWelcomeSkip");
   const FIRST_LAUNCH_TUTORIAL_KEY = "ts_tutorial_onboarding_v1";
+  const phoneLayout = window.matchMedia("(max-width:760px), (orientation:landscape) and (max-height:550px)");
+  const phoneLessonLinks = {
+    shop:{ label:"Shop", overlay:"shopOverlay", open:() => window.openShop?.() },
+    squad_shop:{ label:"Shop", overlay:"shopOverlay", open:() => window.openShop?.() },
+    inventory:{ label:"Inventory", overlay:"invOverlay", open:() => window.openInventory?.() },
+    cosmetics:{ label:"Inventory", overlay:"invOverlay", open:() => window.openInventory?.() },
+    world_map:{ label:"World Map", overlay:"worldMapCampaignOverlay", open:() => window.openWorldMapCampaign?.() }
+  };
+  const lessonLink = document.getElementById("tutorialLessonLink");
   let highlightedEl = null;
   let welcomeReturn = null;
+  let phoneViewport = "";
 
   function byId(id){ return document.getElementById(id); }
   function visibleEl(id){
     const el = byId(id);
     if(!el) return null;
     if(el.getClientRects().length === 0) return null;
-    if(window.getComputedStyle(el).display === "none") return null;
+    const style = window.getComputedStyle(el);
+    if(style.display === "none" || style.visibility === "hidden") return null;
     return el;
   }
   function visibleSelector(selector){
@@ -266,8 +277,8 @@
     const S = getS();
 
     if(S){
-      const targetDx = Number(S?.target?.x || 0) - Number(T.stepStartTargetX || 0);
-      const targetDy = Number(S?.target?.y || 0) - Number(T.stepStartTargetY || 0);
+      const targetDx = S.target ? Number(S.target.x) - T.stepStartTargetX : 0;
+      const targetDy = S.target ? Number(S.target.y) - T.stepStartTargetY : 0;
       const vx = Number(S?.me?._moveVx || 0);
       const vy = Number(S?.me?._moveVy || 0);
       if(T.mapClicked || T.stepActionSeen || Math.hypot(targetDx, targetDy) >= 8 || Math.hypot(vx, vy) >= 0.15){
@@ -386,30 +397,25 @@
   }
   function setCardPlacement(step){
     if(!cardEl) return;
-    const key = (typeof step === "string") ? step : (step?.key || "");
-    const mobile = !!window.matchMedia?.("(max-width:760px)")?.matches;
-    const baseTop = mobile ? 8 : 18;
-    const margin = mobile ? 8 : 12;
-    if(window.innerWidth>window.innerHeight&&window.innerHeight<550&&document.querySelector('.touchOverlay.compactTouch')){
-      const target=tutorialTargetRect(step);
-      cardEl.style.width='min(48vw, 260px)';
-      cardEl.style.left='50%';
-      cardEl.style.transform='translateX(-50%)';
-      cardEl.style.maxHeight='min(52dvh, 180px)';
-      const height=cardEl.getBoundingClientRect().height;
-      const belowTarget=target&&target.left<window.innerWidth*.72&&target.right>window.innerWidth*.28&&target.top<height+8;
-      cardEl.style.top=belowTarget?'auto':'8px';
-      cardEl.style.bottom=belowTarget?'8px':'auto';
+    if(phoneLayout.matches){
+      document.body.classList.add("tutorialPhone");
+      const height = window.TigerDevicePlay?.viewportHeight() || window.innerHeight;
+      const footprint = [window.innerWidth, height, cardEl.getBoundingClientRect().bottom].join(":");
+      if(phoneViewport !== footprint){
+        phoneViewport = footprint;
+        window.TigerTouchLayout?.applySolo();
+      }
       return;
     }
-    cardEl.style.width='';
-    const maxH = key === "squad_shop"
-      ? (mobile ? "min(30vh, 240px)" : "min(34vh, 290px)")
-      : (mobile ? "min(31vh, 250px)" : "min(36vh, 320px)");
+    document.body.classList.remove("tutorialPhone");
+    phoneViewport = "";
+    const key = (typeof step === "string") ? step : (step?.key || "");
+    const baseTop = 18;
+    const margin = 12;
 
     cardEl.style.left = "50%";
     cardEl.style.transform = "translateX(-50%)";
-    cardEl.style.maxHeight = mobile&&window.TigerTutorial?.practiceKind?"min(26vh, 210px)":maxH;
+    cardEl.style.maxHeight = key === "squad_shop" ? "min(34vh, 290px)" : "min(36vh, 320px)";
     cardEl.style.bottom = "auto";
     cardEl.style.top = `${baseTop}px`;
 
@@ -425,7 +431,7 @@
     cardEl.style.top = `${baseTop}px`;
     cardEl.style.bottom = "auto";
     const measured = cardEl.getBoundingClientRect();
-    const cardH = Math.max(180, measured.height || (mobile ? 240 : 260));
+    const cardH = Math.max(180, measured.height || 260);
     cardEl.style.visibility = priorVisibility;
     cardEl.style.top = priorTop;
     cardEl.style.bottom = priorBottom;
@@ -1044,6 +1050,10 @@
     if(!arrow) return;
     if(!el){ arrow.style.display = "none"; return; }
     const r = el.getBoundingClientRect();
+    if(phoneLayout.matches && (!r.width || r.bottom <= cardEl.getBoundingClientRect().bottom || r.y >= (window.TigerDevicePlay?.viewportHeight() || window.innerHeight))){
+      hideArrow();
+      return;
+    }
     arrow.style.display = "block";
     arrow.style.left = (r.left + r.width / 2) + "px";
     arrow.style.top = (r.top - 18) + "px";
@@ -1053,6 +1063,11 @@
     if(!arrow) return;
     const point = canvasClientPoint(x, y);
     if(!point){ arrow.style.display = "none"; return; }
+    const frame = byId("cv").getBoundingClientRect();
+    if(phoneLayout.matches && (point.x < frame.left || point.x > frame.right || point.y < frame.top || point.y > frame.bottom)){
+      hideArrow();
+      return;
+    }
     arrow.style.display = "block";
     arrow.style.left = point.x + "px";
     arrow.style.top = (point.y - 22) + "px";
@@ -1097,6 +1112,8 @@
 
   function close(){
     overlay.style.display = "none";
+    document.body.classList.remove("tutorialPhone");
+    phoneViewport = "";
     hideArrow();
     clearStepHighlight();
     clearInterval(window.__tutTimer);
@@ -1107,7 +1124,11 @@
   }
 
   function positionTutorialArrow(step, S=getS()){
-    if(step.arrow === "cv"){
+    if(phoneLayout.matches && !lessonLink.hidden){
+      hideArrow();
+    } else if(phoneLayout.matches && step.key === "mission_hud"){
+      showArrowAtEl(byId("soloFieldVitals"));
+    } else if(step.arrow === "cv"){
       showArrowAtEl(byId("cv"));
     } else if(step.arrow === "evacZone"){
       showArrowAtCanvasPoint(S?.evacZone?.x, S?.evacZone?.y);
@@ -1124,12 +1145,19 @@
     }
   }
 
+  function updateLessonLink(step){
+    const lesson = phoneLessonLinks[step.key];
+    lessonLink.hidden = !lesson || overlayVisible(lesson.overlay);
+    if(lesson) lessonLink.textContent = "Open " + lesson.label;
+  }
+
   function render(){
     const T = window.TigerTutorial;
     const steps = getStepList();
     const step = steps[T.step];
     const S = getS();
     if(T.renderedKey !== step.key){
+      if(phoneLayout.matches) document.body.classList.remove("compactMenuOpen");
       window.applyMobileMenuState?.(!["shop","squad_shop","inventory","cosmetics","world_map","mode_separation"].includes(step.key));
       markStepStart(step);
     }
@@ -1153,12 +1181,16 @@
     T.currentKey = step.key;
     titleEl.innerText = step.title;
     stepEl.innerText = `${T.practiceKind?"Practice":"Step"} ${T.step + 1} / ${steps.length}`;
-    skipBtn.innerText=T.practiceKind?"End Practice":"Skip Tutorial";
+    const skipLabel = T.practiceKind ? "End practice" : "Skip tutorial";
+    skipBtn.setAttribute("aria-label", skipLabel);
+    skipBtn.innerText = "Skip";
     textEl.innerText = text;
     let arrange=byId('tutorialArrangeControls');
     if(!arrange){arrange=document.createElement('button');arrange.id='tutorialArrangeControls';arrange.type='button';arrange.textContent='Open Controls';arrange.style.cssText='pointer-events:auto;min-height:44px;margin:8px 0';textEl.after(arrange);bindReliablePress(arrange,()=>window.openHudCustomizer?.());}
     arrange.hidden=step.key!=='controls_layout';
+    updateLessonLink(step);
     hintEl.innerText = hint;
+    byId("tutorialBody").scrollTop = 0;
     nextBtn.innerText = step.finish ? "Finish" : "Next";
     setCardPlacement(step);
 
@@ -1171,6 +1203,7 @@
       if(!window.TigerTutorial.isRunning) return;
       updateProgressFlags();
       if(step.key === "weaken_tiger") updateWeakenTigerHint();
+      updateLessonLink(step);
       setCardPlacement(step);
       positionTutorialArrow(step, getS());
       if(["lock_target","engage_tiger","combat_buttons","attack_tiger","weaken_tiger","capture_window","weapon_switch","ammo_warnings","resolve_tiger"].includes(step.key)){
@@ -1311,7 +1344,7 @@
     T.lastShieldUntil = 0;
     T.stepStartedAt = 0;
     T.renderedKey = null;
-    clearStepHighlight();
+    close();
 
     try{ window.closeWorldMapCampaign?.(); }catch(e){}
     try{ window.closeShop?.(); }catch(e){}
@@ -1329,7 +1362,6 @@
       }, 60);
     }
 
-    close();
     try{ window.toast?.(practice ? "Practice ended. Your real supplies and progress are restored." : completed ? "Tutorial complete ✅" : "Tutorial ended. You can replay it from Base HQ Training."); }catch(e){}
   }
 
@@ -1429,6 +1461,8 @@
   bindReliablePress(byId('recruitPlayFriend'),()=>chooseRecruitPath('friend'));
   bindReliablePress(byId('recruitPractice'),()=>chooseRecruitPath('practice'));
   window.showRecruitPracticeMenu=showRecruitPracticeMenu;
+
+  bindReliablePress(lessonLink, () => phoneLessonLinks[window.TigerTutorial?.currentKey]?.open());
 
   bindReliablePress(nextBtn, () => {
     const T = window.TigerTutorial;

@@ -55,9 +55,9 @@ test("co-op characters are detailed and living tigers have no oval target ring",
 });
 
 test("V11.4 uses one cache key for every gameplay module", () => {
-  assert(game.includes('const TS_BUILD = "5360"'));
+  assert(game.includes('const TS_BUILD = "5361"'));
   for(const file of ["game.js", "living-world.js", "squad-motion.js", "shared-battlefield-renderer.js", "squad-coop.js", "field-systems.js", "ammo-modes.js", "tutorial.js"]){
-    assert(html.includes(`${file}?v=${file==="squad-coop.js" ? "5359-small-screen-squad-r2" : file==="game.js" ? "5360-small-screen-modes" : file==="shared-battlefield-renderer.js" ? "5357-field-rescue-shelters" : file==="vehicle-art.js" ? "5350-vehicle-motion-all-modes" : file === "mission-map-truth.js" ? "5355-gates-crates-all-modes" : file === "tutorial.js" ? "5321-simple-controls" : file === "field-radio.js" ? "5356-village-safe-house" : "5288-rescue-partners"}`), `stale cache key for ${file}`);
+    assert(html.includes(`${file}?v=${file==="squad-coop.js" ? "5359-small-screen-squad-r2" : file==="game.js" ? "5361-small-screen-training" : file==="shared-battlefield-renderer.js" ? "5357-field-rescue-shelters" : file==="vehicle-art.js" ? "5350-vehicle-motion-all-modes" : file === "mission-map-truth.js" ? "5355-gates-crates-all-modes" : file === "tutorial.js" ? "5361-small-screen-training" : file === "field-radio.js" ? "5356-village-safe-house" : "5288-rescue-partners"}`), `stale cache key for ${file}`);
   }
 });
 

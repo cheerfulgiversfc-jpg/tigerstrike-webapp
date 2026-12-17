@@ -51,6 +51,7 @@ function battlefieldHeight(viewHeight,stageTop,dockHeight=0){
 }
 function focusSoloField(){
  applySolo();
+ if(document.body.classList.contains('tutorialPhone'))return;
  const stage=document.querySelector('.mapStage');
  if(!stage)return;
  const vh=globalThis.TigerDevicePlay?.viewportHeight?.()||innerHeight;
@@ -73,9 +74,11 @@ function applySolo(){
   const compactDockHeight=clamp(Math.round(vh*.42),168,190);
   if(docked&&compact)stage.style.setProperty('--solo-dock-height',`${compactDockHeight}px`);
   const dockHeight=docked&&!sideways?(compact?compactDockHeight:Math.max(204,root.offsetHeight)):0;
+  const training=document.body.classList.contains('tutorialPhone');
   const height=battlefieldHeight(vh,sideways?vh:docTop,dockHeight);
-  stage.classList.toggle('battlefieldUsesViewport',docTop+height>vh-4);
-  if(Math.abs(stage.getBoundingClientRect().height-height)>1)stage.style.setProperty('height',`${height}px`,'important');
+  stage.classList.toggle('battlefieldUsesViewport',training||docTop+height>vh-4);
+  if(training)stage.style.removeProperty('height');
+  else if(Math.abs(stage.getBoundingClientRect().height-height)>1)stage.style.setProperty('height',`${height}px`,'important');
   const canvas=document.getElementById('cv'),size=`${canvas?.clientWidth}:${canvas?.clientHeight}`;
   if(size!==soloCameraSize){
    soloCameraSize=size;

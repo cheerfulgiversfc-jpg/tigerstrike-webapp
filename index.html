@@ -8,7 +8,7 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <title>Tiger Strike 🐅 — V18.51 (Small-Screen Arcade &amp; Survival)</title>
+  <title>Tiger Strike 🐅 — V18.52 (Small-Screen Training)</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="stylesheet" href="./squad-coop.css?v=5288-rescue-partners">
   <link rel="stylesheet" href="./touch-layout.css?v=5321-simple-controls">
@@ -2427,6 +2427,102 @@
   #tutorialBody{padding:12px}
 }
 
+/* Phone training keeps the instructions and play area in separate rows. */
+body.tutorialPhone{
+  --tutorial-coach-top:max(4px,env(safe-area-inset-top));
+  --tutorial-coach-height:110px;
+  --tutorial-field-top:calc(var(--tutorial-coach-top) + var(--tutorial-coach-height) + 4px);
+  --tutorial-field-bottom-gap:max(8px,env(safe-area-inset-bottom));
+}
+@media (orientation:landscape) and (max-height:550px){
+  body.tutorialPhone{--tutorial-coach-height:100px}
+}
+html:has(body.tutorialPhone){overflow:hidden}
+body.tutorialPhone .wrap{visibility:hidden}
+body.tutorialPhone .mapStage{
+  position:fixed;
+  inset:var(--tutorial-field-top) env(safe-area-inset-right) auto env(safe-area-inset-left);
+  height:calc(var(--play-vh,100dvh) - var(--tutorial-field-top) - var(--tutorial-field-bottom-gap)) !important;
+  visibility:visible;
+  z-index:10;
+}
+body.tutorialPhone .toast{pointer-events:none}
+body.tutorialPhone #tutorialOverlay{background:none}
+body.tutorialPhone #tutorialCard{
+  inset:var(--tutorial-coach-top) max(4px,env(safe-area-inset-right)) auto max(4px,env(safe-area-inset-left)) !important;
+  transform:none !important;
+  width:auto !important;
+  height:var(--tutorial-coach-height);
+  max-height:none !important;
+  box-sizing:border-box;
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto auto;
+  grid-template-rows:auto minmax(0,1fr);
+  column-gap:5px;
+  padding:4px 6px;
+  border-radius:10px;
+  transition:none;
+}
+body.tutorialPhone #tutorialTop,body.tutorialPhone #tutorialBtns{display:contents}
+body.tutorialPhone #tutorialTop>div{align-self:center;min-width:0}
+body.tutorialPhone #tutorialTitle{font-size:13px;line-height:1.1;overflow-wrap:anywhere}
+body.tutorialPhone #tutorialStep{font-size:11px;line-height:1.1;margin:2px 0 0}
+body.tutorialPhone #tutorialNext,body.tutorialPhone #tutorialSkip{
+  grid-row:1;
+  margin:0;
+  min-width:44px;
+  min-height:44px;
+  padding:4px 8px;
+  font-size:13px;
+}
+body.tutorialPhone #tutorialSkip{grid-column:2}
+body.tutorialPhone #tutorialNext{grid-column:3}
+body.tutorialPhone #tutorialBody{
+  grid-row:2;
+  grid-column:1/-1;
+  display:flex;
+  flex-direction:column;
+  align-items:flex-start;
+  gap:5px;
+  padding:3px 0;
+  touch-action:pan-y;
+  overscroll-behavior:contain;
+}
+body.tutorialPhone #tutorialHint{
+  order:-1;
+  margin:0;
+  font:700 13px/1.2 system-ui;
+  color:#e3f3ff;
+}
+body.tutorialPhone #tutorialHint:empty{display:none}
+body.tutorialPhone #tutorialText{font-size:13px;line-height:1.25}
+body.tutorialPhone #tutorialBody:has(button:not([hidden])){
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  grid-template-rows:minmax(44px,auto) auto;
+  align-items:start;
+}
+body.tutorialPhone #tutorialBody:has(button:not([hidden])) #tutorialText{grid-row:2;grid-column:1/-1}
+#tutorialLessonLink{display:none}
+body.tutorialPhone #tutorialLessonLink:not([hidden]),
+body.tutorialPhone #tutorialArrangeControls:not([hidden]){
+  display:block;
+  grid-row:1;
+  grid-column:2;
+  margin:0 !important;
+  min-height:44px;
+  padding:5px 7px;
+  font-size:12px;
+}
+body.tutorialPhone :is(#shopOverlay,#invOverlay,#worldMapCampaignOverlay){
+  top:var(--tutorial-field-top);
+  bottom:auto;
+  height:calc(var(--play-vh,100dvh) - var(--tutorial-field-top) - var(--tutorial-field-bottom-gap));
+  box-sizing:border-box;
+  padding:4px;
+}
+body.tutorialPhone :is(#shopOverlay,#invOverlay,#worldMapCampaignOverlay) .modal{max-height:100%}
+
 /* Tutorial Arrow */
 #tutorialArrow{
   position:fixed;
@@ -2608,8 +2704,9 @@
 <div class="wrap">
   <div class="top">
     <div>
-      <div class="title">Tiger Strike 🐅 <span class="tag">V18.51</span> <span class="tag">Small-Screen Arcade &amp; Survival</span></div>
+      <div class="title">Tiger Strike 🐅 <span class="tag">V18.52</span> <span class="tag">Small-Screen Training</span></div>
       <div class="sub">
+        V18.52 — Tutorial instructions have their own space above the map on smaller phones. Rotate while training and keep the map, joystick and buttons in view.<br>
         V18.51 — The Arcade timer and Survival wave stay visible on small phones. The Survival countdown, supply choices and Shop fit together in portrait and landscape.<br>
         V18.50 — Co-op opens directly on the battlefield on small phones. Overlay controls stay within the map, and Docked controls fit beside it in landscape. Rotating keeps the same active mission.<br>
         V18.49 — Solo missions open on the battlefield with the joystick and action buttons in view on small screens. First-time Story Mission 1 deployments include Rubber rounds and tranquilizer darts.<br>
@@ -3701,6 +3798,7 @@
     <div id="tutorialBody">
       <div id="tutorialText"></div>
       <div id="tutorialHint"></div>
+      <button id="tutorialLessonLink" class="ghost" type="button" hidden></button>
     </div>
     <div id="tutorialBtns">
       <button id="tutorialNext" class="good" type="button">Next</button>
@@ -3810,7 +3908,7 @@
   <script src="./combat-interface.js?v=5360-small-screen-modes"></script>
   <script src="./device-play.js?v=5358-small-screen-launch"></script>
   <script src="./compact-controls.js?v=5321-simple-controls"></script>
-  <script src="./touch-layout.js?v=5359-small-screen-squad"></script>
+  <script src="./touch-layout.js?v=5361-small-screen-training"></script>
   <script src="./elite-catalog.js?v=5288-rescue-partners"></script>
   <script src="./wildlife-tranq.js?v=5288-rescue-partners"></script>
   <script src="./showcase-scene.js?v=5350-vehicle-motion-all-modes"></script>
@@ -3835,10 +3933,10 @@
   <link rel="stylesheet" href="./rescue-command.css?v=5299">
   <script src="./rescue-command.js?v=5350-vehicle-motion-all-modes"></script>
   <script src="./rescue-expedition-hub.js?v=5301"></script>
-  <script src="./game.js?v=5360-small-screen-modes"></script>
+  <script src="./game.js?v=5361-small-screen-training"></script>
   <script src="./story-cinematics.js?v=5311-battlefield-lighting"></script>
   <script src="./field-systems.js?v=5288-rescue-partners"></script>
-  <script src="./tutorial.js?v=5321-simple-controls"></script>
+  <script src="./tutorial.js?v=5361-small-screen-training"></script>
   <script src="./squad-motion.js?v=5288-rescue-partners"></script>
   <script src="./character-voice.js?v=5288-rescue-partners"></script>
   <script src="./elite-armory.js?v=5288-rescue-partners"></script>

@@ -79,7 +79,7 @@ test("government path visibly changes the same headquarters identity",()=>{
 
 test("game integration makes sanctuary persistent, useful, and reachable",()=>{
   assert(html.includes("sanctuary.js?v=5288-rescue-partners"));
-  assert(html.indexOf("sanctuary.js?v=5288-rescue-partners")<html.indexOf("game.js?v=5360-small-screen-modes"));
+  assert(html.indexOf("sanctuary.js?v=5288-rescue-partners")<html.indexOf("game.js?v=5361-small-screen-training"));
   assert(game.includes('"cosmeticCollection","sanctuary","achievements"'));
   assert(game.includes("recordSanctuaryCapture(tiger, source)"));
   assert(game.includes("advanceSanctuaryAfterMission(S._missionRunId, missionStats)"));
@@ -99,8 +99,8 @@ test("Shared Story keeps a separate server-backed sanctuary and read-only leader
 });
 
 test("V11.4 cache key reaches every gameplay asset",()=>{
-  assert(html.includes("V18.51 (Small-Screen Arcade &amp; Survival)"));
+  assert(html.includes("V18.52 (Small-Screen Training)"));
   for(const file of ["extraction-geometry.js","ammo-modes.js","government-policy.js","tiger-intelligence.js","living-world.js","mission-map-truth.js","post-campaign.js","sanctuary.js","game.js","story-cinematics.js","field-systems.js","tutorial.js","squad-motion.js","shared-battlefield-renderer.js","vehicle-art.js","wildlife-corridor.js","squad-coop.js","extraction-qa.js","squad-coop.css"]){
-    assert(html.includes(`${file}?v=${file==="squad-coop.js" ? "5359-small-screen-squad-r2" : file==="game.js" ? "5360-small-screen-modes" : file==="shared-battlefield-renderer.js" ? "5357-field-rescue-shelters" : file==="vehicle-art.js" ? "5350-vehicle-motion-all-modes" : file === "mission-map-truth.js" ? "5355-gates-crates-all-modes" : file === "wildlife-corridor.js" ? "5337-vehicle-ground-contact" : file === "story-cinematics.js" ? "5311-battlefield-lighting" : file === "tutorial.js" ? "5321-simple-controls" : file === "field-radio.js" ? "5356-village-safe-house" : "5288-rescue-partners"}`),`stale cache key for ${file}`);
+    assert(html.includes(`${file}?v=${file==="squad-coop.js" ? "5359-small-screen-squad-r2" : file==="game.js" ? "5361-small-screen-training" : file==="shared-battlefield-renderer.js" ? "5357-field-rescue-shelters" : file==="vehicle-art.js" ? "5350-vehicle-motion-all-modes" : file === "mission-map-truth.js" ? "5355-gates-crates-all-modes" : file === "wildlife-corridor.js" ? "5337-vehicle-ground-contact" : file === "story-cinematics.js" ? "5311-battlefield-lighting" : file === "tutorial.js" ? "5361-small-screen-training" : file === "field-radio.js" ? "5356-village-safe-house" : "5288-rescue-partners"}`),`stale cache key for ${file}`);
   }
 });

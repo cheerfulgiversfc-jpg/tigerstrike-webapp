@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5360";
+const TS_BUILD = "5361";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -22319,69 +22319,14 @@ function resetHudCustomizer(){
   save();
   toast("HUD controls reset to default.");
 }
-function scalePointXY(obj, sx, sy, xKey="x", yKey="y"){
-  if(!obj || typeof obj !== "object") return;
-  const x = Number(obj[xKey]);
-  const y = Number(obj[yKey]);
-  if(Number.isFinite(x)) obj[xKey] = x * sx;
-  if(Number.isFinite(y)) obj[yKey] = y * sy;
-}
-function scaleWorldForViewportResize(oldW, oldH, newW, newH){
-  if(!S || typeof S !== "object") return;
-  if(!(oldW > 0 && oldH > 0 && newW > 0 && newH > 0)) return;
-  if(oldW === newW && oldH === newH) return;
+function clampCameraAfterViewportResize(){
   ensureWorldLayout(S);
-  if(!window.__TUTORIAL_MODE__){
-    const cam = cameraClampCenter(S?.camera?.x, S?.camera?.y, S);
-    if(!S.camera || typeof S.camera !== "object") S.camera = { x:cam.x, y:cam.y };
-    else {
-      S.camera.x = cam.x;
-      S.camera.y = cam.y;
-    }
-    return;
+  const cam = cameraClampCenter(S?.camera?.x, S?.camera?.y, S);
+  if(!S.camera || typeof S.camera !== "object") S.camera = { x:cam.x, y:cam.y };
+  else {
+    S.camera.x = cam.x;
+    S.camera.y = cam.y;
   }
-  const sx = newW / oldW;
-  const sy = newH / oldH;
-  const sr = Math.sqrt(Math.max(0.01, sx * sy));
-
-  scalePointXY(S.me, sx, sy);
-  scalePointXY(S.target, sx, sy);
-  scalePointXY(S.evacZone, sx, sy);
-  if(S.evacZone && Number.isFinite(S.evacZone.r)) S.evacZone.r = S.evacZone.r * sr;
-
-  for(const arrName of ["civilians","tigers","pickups","carcasses","captureCages","trapsPlaced","rescueSites","mapInteractables"]){
-    const arr = S[arrName];
-    if(!Array.isArray(arr)) continue;
-    for(const item of arr){
-      scalePointXY(item, sx, sy);
-      if(Number.isFinite(item?.r)) item.r = item.r * sr;
-      if(arrName === "supportUnits"){
-        scalePointXY(item, sx, sy, "homeX", "homeY");
-      }
-    }
-  }
-
-  if(Array.isArray(S.supportUnits)){
-    for(const unit of S.supportUnits){
-      scalePointXY(unit, sx, sy);
-      scalePointXY(unit, sx, sy, "homeX", "homeY");
-    }
-  }
-
-  if(Number.isFinite(S.respawnTargetX)) S.respawnTargetX *= sx;
-  if(Number.isFinite(S.respawnTargetY)) S.respawnTargetY *= sy;
-  if(Number.isFinite(S.rollAnimFromX)) S.rollAnimFromX *= sx;
-  if(Number.isFinite(S.rollAnimFromY)) S.rollAnimFromY *= sy;
-  if(Number.isFinite(S.rollAnimToX)) S.rollAnimToX *= sx;
-  if(Number.isFinite(S.rollAnimToY)) S.rollAnimToY *= sy;
-
-  const tw = ensureMissionTwistState(S);
-  const dynObjective = ensureDynamicObjectiveState(S);
-  scalePointXY(dynObjective, sx, sy, "markerX", "markerY");
-  scalePointXY(tw.bridge, sx, sy);
-  tw.bridge.r = clamp((Number(tw.bridge.r) || 68) * sr, 24, 180);
-  scalePointXY(tw.hostage, sx, sy);
-  tw.hostage.r = clamp((Number(tw.hostage.r) || 48) * sr, 20, 140);
 }
 function clampWorldToCanvas(){
   if(!S || typeof S !== "object") return;
@@ -22819,16 +22764,17 @@ function sanitizeRuntimeState(){
   }
 }
 function resizeCanvasForViewport(){
-  const prevW = Number(cv.width || 0) || 960;
-  const prevH = Number(cv.height || 0) || 540;
   const rect=cv.getBoundingClientRect();
   const size=window.TigerDevicePlay?.cameraSize(rect?.width||960,rect?.height||540,window.innerHeight>window.innerWidth);
   const mobile = isMobileViewport();
   cv.width = size?.width || (mobile ? (isLandscapeViewport()?860:720):960);
   cv.height = size?.height || (mobile ? mobileCanvasHeight():540);
-  try{ scaleWorldForViewportResize(prevW, prevH, cv.width, cv.height); }catch(e){}
-  try{ sanitizeRuntimeState(); }catch(e){}
-  try{ clampWorldToCanvas(); }catch(e){}
+  // Rotation changes the camera viewport. The training world and its objectives stay put.
+  try{ clampCameraAfterViewportResize(); }catch(e){}
+  if(!window.__TUTORIAL_MODE__){
+    try{ sanitizeRuntimeState(); }catch(e){}
+    try{ clampWorldToCanvas(); }catch(e){}
+  }
   invalidateMapCache();
 }
 const STAMINA_COST_SCAN = 8;
@@ -39005,6 +38951,7 @@ window.enterTutorialMode = function () {
       effectR: 0
     }
   ];
+  clampWorldToCanvas();
 };
 
 window.exitTutorialMode = function () {
@@ -66089,8 +66036,10 @@ function refreshSceneAfterForeground(){
     }
   }catch(e){}
   try{ resizeCanvasForViewport(); }catch(e){}
-  try{ sanitizeRuntimeState(); }catch(e){}
-  try{ clampWorldToCanvas(); }catch(e){}
+  if(!window.__TUTORIAL_MODE__){
+    try{ sanitizeRuntimeState(); }catch(e){}
+    try{ clampWorldToCanvas(); }catch(e){}
+  }
   try{ invalidateMapCache(); }catch(e){}
   try{ stabilityMasterTick("foreground"); }catch(e){}
 }
