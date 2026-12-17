@@ -44,7 +44,7 @@
     vitals=document.createElement('div');vitals.id='soloFieldVitals';vitals.className='fieldVitals';root.appendChild(vitals);
    }
    vitals.hidden=!navigation.active;
-   const status=`HP ${count(navigation.hp)} · Armor ${count(navigation.armor)}`;
+   const status=`HP ${count(navigation.hp)} · Armor ${count(navigation.armor)}${navigation.modeStatus?` · ${navigation.modeStatus}`:""}`;
    if(vitals.textContent!==status)vitals.textContent=status;
    let bar=document.getElementById('combatReadoutBar');
    if(!bar){bar=document.createElement('div');bar.id='combatReadoutBar';root.parentElement.insertBefore(bar,root);}

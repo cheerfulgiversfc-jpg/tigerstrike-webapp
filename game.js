@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5359";
+const TS_BUILD = "5360";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -47998,9 +47998,12 @@ function renderSurvivalSupplyBreak(){
   }
   window.TigerActionModes?.renderUpgrade(document.getElementById('survivalFieldUpgradePanel'),S,claimSurvivalFieldUpgrade);
   if(preview) preview.innerText = `Next: ${survivalTigerCountForWave(nextWave)} tigers • Danger ${survivalDangerLabelForWave(nextWave)} • ${survivalTigerBaseHpForWave(nextWave)} base HP`;
-  if(status) status.innerText = S.survivalSupplyClaimed
-    ? `Selected: ${survivalSupplyLabel(S.survivalSupplyChoice, clearedWave)}. You may visit the Shop while the timer is frozen.`
-    : "Pick one supply. If time expires, Ammunition is selected automatically.";
+  if(status){
+    const upgradePending=(window.TigerActionModes?.available(S)||0)>0;
+    status.innerText = upgradePending ? "Choose a field upgrade below to resume the countdown." : S.survivalSupplyClaimed
+      ? `Selected: ${survivalSupplyLabel(S.survivalSupplyChoice, clearedWave)}. The timer pauses in Shop.`
+      : "Pick one supply. Ammunition is selected automatically if time expires.";
+  }
   for(const [id, key] of [
     ["survivalAmmoSupplyBtn","ammo"],
     ["survivalMedicalSupplyBtn","medical"],
@@ -49794,7 +49797,11 @@ function renderCombatControls(){
   window.TigerCombatInterface?.attackCount(fieldAttack,attackLoaded,attackReserve);
   window.TigerCombatInterface?.attackCount(document.getElementById('touchAttackBtn'),attackLoaded,attackReserve);
   const feedbackTarget=activeTiger()||lockedTiger();
-  window.TigerCombatInterface?.renderReadout(document.querySelector('.mapStage'),'soloAmmoReadout',{weapon:attackGun.name||'Attack weapon',mode:attackMode,loaded:attackLoaded,reserve:attackReserve,capacity:S.mag?.weaponId===attackGun.id?S.mag.cap:0},window.TigerCombatInterface.targetLabel(feedbackTarget,feedbackTarget?dist(S.me.x,S.me.y,feedbackTarget.x,feedbackTarget.y):0,equippedWeaponRange()),{runId:S._missionRunId,hp:S.hp,armor:S.armor,active:!S.paused&&!baseHqActive()&&!startupLoadingGuardActive()&&!S.missionEnded});
+  const fieldActive=!S.paused&&!baseHqActive()&&!startupLoadingGuardActive()&&!S.missionEnded&&!missionBlockingOverlayVisible();
+  let fieldModeStatus="";
+  if(fieldActive&&S.mode==="Arcade")fieldModeStatus=`${arcadeMissionTimeLeftSec()}s left`;
+  if(fieldActive&&S.mode==="Survival")fieldModeStatus=`Wave ${Math.max(1,Number(S.survivalWave)||1)}`;
+  window.TigerCombatInterface?.renderReadout(document.querySelector('.mapStage'),'soloAmmoReadout',{weapon:attackGun.name||'Attack weapon',mode:attackMode,loaded:attackLoaded,reserve:attackReserve,capacity:S.mag?.weaponId===attackGun.id?S.mag.cap:0},window.TigerCombatInterface.targetLabel(feedbackTarget,feedbackTarget?dist(S.me.x,S.me.y,feedbackTarget.x,feedbackTarget.y):0,equippedWeaponRange()),{runId:S._missionRunId,hp:S.hp,armor:S.armor,active:fieldActive,modeStatus:fieldModeStatus});
   const ammoModeReserve = weaponSupportsAmmoMode(ammoWeapon) ? compatibleAmmoReserveForWeapon(ammoWeapon, ammoMode) : 0;
   const ammoDesktop = document.getElementById("combatAmmoModeBtn");
   if(ammoDesktop){

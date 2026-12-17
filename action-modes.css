@@ -1,2 +1,19 @@
 .actionModeStatus{font:750 11px/1.4 system-ui;color:#bde8ff;padding:3px 0;overflow-wrap:anywhere}.actionUpgradePanel{padding:12px;border:1px solid #5d8ca6;border-radius:12px;background:#0a2231;margin:10px 0}.actionUpgradeChoices{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}.actionUpgradeChoices button{flex:1 1 180px;min-height:54px;text-align:left;white-space:normal;line-height:1.4}.actionUpgradeChoices span{font-size:12px;color:#adc8da;margin-right:10px}
 @media(max-width:600px){.actionUpgradeChoices button{flex-basis:100%}.actionUpgradePanel{padding:9px}.actionModeStatus{font-size:10px}}
+
+@media (max-width:440px), (orientation:landscape) and (max-height:500px){
+  #survivalSupplyOverlay .modalTop{padding:8px 12px}
+  #survivalSupplyOverlay .survivalSupplyBody{padding:10px 12px;min-height:0}
+  #survivalSupplyOverlay #survivalSupplyCountdown{display:none}
+  #survivalSupplyOverlay #survivalCountdownStage{margin:0 0 8px;padding:9px 6px}
+  #survivalSupplyOverlay #survivalCountdownNumber{font-size:clamp(48px,16vw,76px)}
+  #survivalSupplyOverlay #survivalCountdownLabel{font-size:11px;margin-top:8px}
+  #survivalSupplyChoices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+  #survivalSupplyChoices button{width:100%;min-height:44px;padding:4px;font-size:11px}
+  #survivalSupplyStatus,#survivalSupplyPreview{margin-top:6px;font-size:11px;line-height:1.3}
+}
+@media (orientation:landscape) and (max-height:500px){
+  #survivalSupplyOverlay .survivalSupplyBody{display:grid;grid-template-columns:minmax(140px,1fr) minmax(0,1.6fr);gap:6px 10px;align-items:start;align-content:start}
+  #survivalSupplyOverlay #survivalCountdownStage{margin:0}
+  .survivalSupplyBody #survivalSupplyPreview,.survivalSupplyBody #survivalFieldUpgradePanel{grid-column:1/-1}
+}

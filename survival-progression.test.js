@@ -86,13 +86,23 @@ test("preparation break has a large visible countdown and final warning", () => 
   assert(game.includes("seconds !== __lastSurvivalCountdownSecond"));
 });
 
+test("phone wave preparation keeps supplies and Shop next to the countdown", () => {
+  const prep=html.slice(html.indexOf('id="survivalSupplyOverlay"'),html.indexOf("<!-- Game Over -->"));
+  const css=fs.readFileSync("action-modes.css","utf8");
+  for(const button of ["survivalAmmoSupplyBtn","survivalMedicalSupplyBtn","survivalArmorSupplyBtn","openSurvivalBreakShop"]){
+    const position=prep.indexOf(button);
+    assert(position>prep.indexOf('id="survivalCountdownStage"')&&position<prep.indexOf('id="survivalFieldUpgradePanel"'));
+  }
+  assert.match(css,/#survivalSupplyChoices button\{[^}]*min-height:44px/);
+  assert.match(css,/orientation:landscape[^}]*survivalSupplyBody\{[^}]*display:grid/);
+});
 test("Survival remains lethal-only with no capture shortcut", () => {
   assert(game.includes('if(S.mode === "Survival") return interactionFeedback("Survival is kill-only: Real ammunition only, with no capture option."'));
   assert(game.includes("Real ammunition only • No Rubber • No Capture"));
 });
 
 test("V11.4 cache bust reaches Telegram clients", () => {
-  assert(game.includes('const TS_BUILD = "5359"'));
+  assert(game.includes('const TS_BUILD = "5360"'));
   assert(html.includes("V13.0"));
-  assert(html.includes("game.js?v=5359-small-screen-squad"));
+  assert(html.includes("game.js?v=5360-small-screen-modes"));
 });
