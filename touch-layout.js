@@ -44,13 +44,44 @@ function bindPress(button){
 }
 function nodes(mode){if(typeof document==='undefined')return[];const names={squadAttackButton:'Attack',squadAmmoModeButton:'Ammo type',squadCaptureButton:'Capture',squadRescueButton:'Rescue',squadReviveButton:'Revive',squadMedButton:'Med',squadArmorButton:'Armor',squadRescueToolButton:'Rescue tool'};const ids=mode==='coop'?['squadJoystick',...Array.from(document.querySelectorAll('.squadActions button')).map(b=>b.id)]:['touchStickShell',...Array.from(document.querySelectorAll(mode==='combat'?'#combatTouchCluster .touchBtn':'#mapTouchCluster .touchBtn')).map(b=>b.id),...(mode==='field'?['touchCacheBtn','touchSquadWheelBtn']:[])];return ids.map((id,i)=>{const el=document.getElementById(id);return el?{id,stick:i===0,label:i===0?'Move':(names[id]||el.querySelector('.touchBtnLabel')?.textContent||el.querySelector('.touchBtnMini')?.textContent||el.textContent||id).trim().replace(/\s+/g,' ').slice(0,36),el}:null;}).filter(Boolean).sort((a,b)=>{const rank=id=>/Joystick|StickShell/.test(id)?0:/Attack/.test(id)?1:/AmmoMode|FieldAmmo/.test(id)?2:/Capture/.test(id)?3:/RescueButton/.test(id)?4:/Med/.test(id)?5:/Armor/.test(id)?6:/Roll/.test(id)?7:/Secondary|RescueTool/.test(id)?8:9;return rank(a.id)-rank(b.id);});}
 let lastSolo='',lastCoop='';
-function applySolo(){if(typeof document==='undefined')return;const root=document.querySelector('.touchOverlay');if(!root)return;const mobile=globalThis.matchMedia?.('(min-width:0px)').matches;document.body.classList.toggle('customTouchControls',!!mobile);if(!mobile){for(const item of [...nodes('field'),...nodes('combat')])for(const key of ['left','top','right','bottom','width','height'])item.el.style.removeProperty(key);return;}const stage=root.parentElement;if(stage){const docTop=Math.max(0,stage.getBoundingClientRect().top+(globalThis.scrollY||0));
- const docked=document.body.classList.contains('soloBattleDocked'),vh=globalThis.visualViewport?.height||innerHeight;
- const field=root.classList.contains('compactTouch')&&!docked&&innerWidth>innerHeight&&vh<550;
- const height=Math.max(180,field?vh-32:vh-docTop-40);
- if(Math.abs(stage.getBoundingClientRect().height-height)>1){stage.style.setProperty('height',`${height}px`,'important');globalThis.resizeCanvasForViewport?.();}
- if(field&&!stage.__compactLandscape&&!root.hidden)stage.scrollIntoView?.({block:'end'});
- stage.__compactLandscape=field;}
+function soloStageHeight(viewHeight,stageTop,dockHeight=0){
+ const minimum=180+dockHeight;
+ const available=viewHeight-stageTop-12;
+ return Math.round(available>=minimum?available:Math.max(minimum,viewHeight-16));
+}
+function focusSoloField(){
+ applySolo();
+ const stage=document.querySelector('.mapStage');
+ if(!stage)return;
+ const vh=globalThis.TigerDevicePlay?.viewportHeight?.()||innerHeight;
+ const rect=stage.getBoundingClientRect();
+ if(rect.top<0||rect.bottom>vh-4)globalThis.scrollTo(0,Math.max(0,(globalThis.scrollY||0)+rect.top));
+}
+let soloCameraSize="";
+function applySolo(){
+ if(typeof document==='undefined')return;
+ const root=document.querySelector('.touchOverlay');
+ if(!root)return;
+ document.body.classList.add('customTouchControls');
+ const stage=root.parentElement;
+ if(stage){
+  const docTop=Math.max(0,stage.getBoundingClientRect().top+(globalThis.scrollY||0));
+  const docked=document.body.classList.contains('soloBattleDocked'),compact=root.classList.contains('compactTouch');
+  const vh=globalThis.TigerDevicePlay?.viewportHeight?.()||globalThis.visualViewport?.height||innerHeight;
+  const sideways=compact&&innerWidth>innerHeight&&vh<550;
+  stage.classList.toggle('soloSideDock',docked&&sideways);
+  const compactDockHeight=clamp(Math.round(vh*.42),168,190);
+  if(docked&&compact)stage.style.setProperty('--solo-dock-height',`${compactDockHeight}px`);
+  const dockHeight=docked&&!sideways?(compact?compactDockHeight:Math.max(204,root.offsetHeight)):0;
+  const height=soloStageHeight(vh,sideways?vh:docTop,dockHeight);
+  stage.classList.toggle('soloFieldUsesViewport',docTop+height>vh-4);
+  if(Math.abs(stage.getBoundingClientRect().height-height)>1)stage.style.setProperty('height',`${height}px`,'important');
+  const canvas=document.getElementById('cv'),size=`${canvas?.clientWidth}:${canvas?.clientHeight}`;
+  if(size!==soloCameraSize){
+   soloCameraSize=size;
+   globalThis.resizeCanvasForViewport?.();
+  }
+ }
  const s=read();document.documentElement.style.setProperty('--control-opacity',s.opacity/100);document.documentElement.style.setProperty('--control-gap',`${s.gap}px`);document.documentElement.style.setProperty('--control-stick',`${s.joystick}px`);
  const combat=document.getElementById('combatTouchCluster'),mode=combat&&(combat.style.display==='grid'||globalThis.getComputedStyle?.(combat).display==='grid')?'combat':'field',rect=root.getBoundingClientRect(),key=[mode,Math.round(rect.width),Math.round(rect.height),revision,document.body.classList.contains('soloBattleDocked')].join(':');if(root.classList.contains('compactTouch')){
   const docked=document.body.classList.contains('soloBattleDocked');
@@ -159,5 +190,5 @@ if(typeof window!=='undefined'){
   scrollQueued=true;window.requestAnimationFrame(()=>{scrollQueued=false;applyCoop();});
  },{capture:true,passive:true});
 }
-return Object.freeze({KEY,normalize,plan,slotFor,overlaps,bindPress,simple:()=>read().simple,applySolo,applyCoop,open,refresh});
+return Object.freeze({KEY,normalize,plan,slotFor,overlaps,bindPress,simple:()=>read().simple,soloStageHeight,focusSoloField,applySolo,applyCoop,open,refresh});
 });

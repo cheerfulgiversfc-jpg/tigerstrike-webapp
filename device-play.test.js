@@ -10,3 +10,39 @@ test('real Squad tiger hits drain armor before HP, roll is server-validated and 
 test('the production damage helper sends only armor overflow to health and retains fire behavior',()=>{const src=fs.readFileSync('api/_lib/squad-session.js','utf8'),a=src.indexOf('function damagePlayer('),b=src.indexOf('\nfunction ',a+1),ctx={clamp:(n,a,b)=>Math.max(a,Math.min(b,n))};vm.runInNewContext(src.slice(a,b),ctx);const p={hp:100,maxHp:100,armor:5};ctx.damagePlayer(p,12);assert.equal(p.armor,0);assert.equal(p.hp,93);const q={hp:100,maxHp:100,armor:100};ctx.damagePlayer(q,12);assert.equal(q.hp,100);assert.equal(q.armor,88);});
 test('controller firing routes through the actual Squad sync/action API once and never touches Solo supplies',async()=>{const {createHarness,crowdedSnapshot}=require('./qa/coop-harness'),h=createHarness({snapshot:crowdedSnapshot()});h.ctx.TigerDevicePlay=device;h.ctx.S.funds=777;const pad={axes:[0,0,0,0],buttons:Array(16).fill({pressed:false})};pad.buttons[7]={pressed:true};h.ctx.navigator.getGamepads=()=>[pad];h.ctx.TigerLiveSquad.pollController();await new Promise(setImmediate);assert(h.requests.some(r=>r.action==='sync'));assert.equal(h.requests.filter(r=>r.action==='attack').length,1);h.ctx.TigerLiveSquad.pollController();await new Promise(setImmediate);assert.equal(h.requests.filter(r=>r.action==='attack').length,1);assert.equal(h.ctx.S.funds,777);});
 test('confirmed Squad rolls update position even while a controller or joystick remains held',()=>{const {createHarness,crowdedSnapshot}=require('./qa/coop-harness'),snapshot=crowdedSnapshot(),h=createHarness({snapshot});h.qa.state.controller={x:1,y:0};h.qa.state.joystick={active:true,x:1,y:0};const mine=snapshot.players[0],next={...snapshot,players:snapshot.players.map(p=>p.userId===mine.userId?{...p,x:p.x+80,lastRollAt:100001}:p)};h.qa.applySnapshot(next);assert.equal(h.qa.state.local.x,mine.x+80);assert.equal(h.qa.state.local.lastRollAt,100001);});
+
+test('a compact iPhone launch reserves playable canvas height even when mission help pushes the field down',()=>{
+ for(const height of [360,400,464,568]){
+  const dock=190,stageTop=432;
+  const stage=layout.soloStageHeight(height,stageTop,dock);
+  assert(stage-dock>=180);
+  if(height>=386)assert(stage<=height-12);
+  assert(layout.soloStageHeight(height,stageTop,0)>=180);
+ }
+ const source=fs.readFileSync('game.js','utf8');
+ assert(source.includes('canvas.parentElement.after(root)'),'mission help cannot consume the docked canvas height');
+ const css=fs.readFileSync('device-play.css','utf8');
+ assert.match(css,/soloBattleDocked \.mapStage #cv\{[^}]*flex:1 1 0/);
+});
+test('first Story mission supplies load real inventory rounds and preserve stock already owned',()=>{
+ const {create,fn}=require('./qa/solo-objective-harness'),{c,S}=create(1);
+ S.ownedWeapons=['W_9MM_JUNK','W_TRQ_PISTOL_MK1'];S.ammoReserve={'9MM_RUBBER':0,'9MM_STD':7,TRANQ_DARTS:0};
+ S.mag={weaponId:'W_9MM_JUNK',loaded:7,ammoId:''};
+ let reloads=0;
+ Object.assign(c,{worldMapMaxUnlockedStoryLevel:s=>s.storyLastMission,getAmmo:id=>id?{id}:null,autoReloadIfNeeded(){reloads++;}});
+ vm.runInContext(fn('ensureFirstStoryMissionAmmo'),c);
+ assert(c.ensureFirstStoryMissionAmmo());
+ assert.equal(S.mag.loaded,0);
+ assert.equal(reloads,1);
+ assert.equal(S.ammoReserve['9MM_RUBBER'],42);
+ assert.equal(S.ammoReserve['9MM_STD'],7);
+ assert.equal(S.ammoReserve.TRANQ_DARTS,4);
+ S.ammoReserve['9MM_RUBBER']=90;
+ c.ensureFirstStoryMissionAmmo();
+ assert.equal(S.ammoReserve['9MM_RUBBER'],90);
+ S.storyLastMission=2;S.ammoReserve['9MM_RUBBER']=0;
+ assert.equal(c.ensureFirstStoryMissionAmmo(),false);
+ assert.equal(S.ammoReserve['9MM_RUBBER'],0);
+ S.storyLastMission=1;S.mode='Survival';
+ assert.equal(c.ensureFirstStoryMissionAmmo(),false);
+});

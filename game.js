@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5357";
+const TS_BUILD = "5358";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -22821,7 +22821,7 @@ function sanitizeRuntimeState(){
 function resizeCanvasForViewport(){
   const prevW = Number(cv.width || 0) || 960;
   const prevH = Number(cv.height || 0) || 540;
-  const rect=cv.parentElement?.getBoundingClientRect();
+  const rect=cv.getBoundingClientRect();
   const size=window.TigerDevicePlay?.cameraSize(rect?.width||960,rect?.height||540,window.innerHeight>window.innerWidth);
   const mobile = isMobileViewport();
   cv.width = size?.width || (mobile ? (isLandscapeViewport()?860:720):960);
@@ -24109,6 +24109,19 @@ function storyMissionSupplyMinimums(){
     rubberAmmo:Math.max(0, Math.floor(Number(sanctuary.rubberAmmoMinimum || 0))),
     tranqAmmo:Math.max(0, Math.floor(Number(sanctuary.tranqAmmoMinimum || 0)))
   };
+}
+function ensureFirstStoryMissionAmmo(){
+  if(window.__TUTORIAL_MODE__||S.mode!=="Story"||normalizeStoryVariant(S.storyVariant)!==STORY_VARIANTS.CAMPAIGN||
+    storyMissionLevelForState(S)!==1||worldMapMaxUnlockedStoryLevel(S)>1)return false;
+  const supplies=[["W_9MM_JUNK","9MM_RUBBER",42],["W_TRQ_PISTOL_MK1","TRANQ_DARTS",4]];
+  for(const [weaponId,ammoId,minimum] of supplies){
+    if(!S.ownedWeapons.includes(weaponId))continue;
+    const loaded=S.mag.weaponId===weaponId&&S.mag.ammoId===ammoId?Number(S.mag.loaded||0):0;
+    S.ammoReserve[ammoId]=Math.max(Number(S.ammoReserve[ammoId]||0),minimum-loaded);
+  }
+  if(!getAmmo(S.mag.ammoId)){S.mag.loaded=0;S.mag.ammoId="";}
+  autoReloadIfNeeded(false);
+  return true;
 }
 function storyAttackerDamageMul(){
   if(S.mode !== "Story") return 1;
@@ -43277,8 +43290,10 @@ function deploy(opts={}){
 
   const w=equippedWeapon();
   syncEquippedMagCap({ refill:false });
-  if(S.mag.loaded <= 0) S.mag.loaded = clamp(S.mag.loaded || Math.max(1, Math.floor(S.mag.cap * 0.6)), 0, S.mag.cap);
-  if(S.mag.loaded===0) autoReloadIfNeeded(true);
+  if(!ensureFirstStoryMissionAmmo()){
+    if(S.mag.loaded <= 0) S.mag.loaded = clamp(S.mag.loaded || Math.max(1, Math.floor(S.mag.cap * 0.6)), 0, S.mag.cap);
+    if(S.mag.loaded===0) autoReloadIfNeeded(true);
+  }
 
   if(S.mode==="Story"){
     const mission = storyMissionForState(S);
@@ -49779,7 +49794,7 @@ function renderCombatControls(){
   window.TigerCombatInterface?.attackCount(fieldAttack,attackLoaded,attackReserve);
   window.TigerCombatInterface?.attackCount(document.getElementById('touchAttackBtn'),attackLoaded,attackReserve);
   const feedbackTarget=activeTiger()||lockedTiger();
-  window.TigerCombatInterface?.renderReadout(document.querySelector('.mapStage'),'soloAmmoReadout',{weapon:attackGun.name||'Attack weapon',mode:attackMode,loaded:attackLoaded,reserve:attackReserve,capacity:S.mag?.weaponId===attackGun.id?S.mag.cap:0},window.TigerCombatInterface.targetLabel(feedbackTarget,feedbackTarget?dist(S.me.x,S.me.y,feedbackTarget.x,feedbackTarget.y):0,equippedWeaponRange()),{runId:S._missionRunId,active:!S.paused&&!baseHqActive()&&!startupLoadingGuardActive()&&!S.missionEnded});
+  window.TigerCombatInterface?.renderReadout(document.querySelector('.mapStage'),'soloAmmoReadout',{weapon:attackGun.name||'Attack weapon',mode:attackMode,loaded:attackLoaded,reserve:attackReserve,capacity:S.mag?.weaponId===attackGun.id?S.mag.cap:0},window.TigerCombatInterface.targetLabel(feedbackTarget,feedbackTarget?dist(S.me.x,S.me.y,feedbackTarget.x,feedbackTarget.y):0,equippedWeaponRange()),{runId:S._missionRunId,hp:S.hp,armor:S.armor,active:!S.paused&&!baseHqActive()&&!startupLoadingGuardActive()&&!S.missionEnded});
   const ammoModeReserve = weaponSupportsAmmoMode(ammoWeapon) ? compatibleAmmoReserveForWeapon(ammoWeapon, ammoMode) : 0;
   const ammoDesktop = document.getElementById("combatAmmoModeBtn");
   if(ammoDesktop){
@@ -49962,7 +49977,7 @@ function renderPlayerExperience(){
     if(!canvas)return;
     root=document.createElement('div');root.id='missionExperience';root.className='missionExperience';
     root.innerHTML='<button type="button" id="nextObjectiveButton" onclick="highlightNextObjective()"></button><div id="fieldCaptureHint" role="status"></div><details class="soloFieldRadio"><summary>📻 Field Radio & Soldier Commands</summary><div class="radioCommands"><button type="button" onclick="soloFieldRadio(\'REGROUP\')">Follow / Regroup</button><button type="button" onclick="soloFieldRadio(\'RESCUE\')">Rescue civilians</button><button type="button" onclick="soloFieldRadio(\'HOLD\')">Hold / Defend</button><button type="button" onclick="soloFieldRadio(\'ATTACK_TARGET\')">Focus locked target</button><button type="button" id="soloRadioMute" onclick="soloFieldRadio(\'mute\')">Mute radio alerts</button></div><div id="soloRadioStatus" role="status"></div><div id="soloRadioEscort"></div></details>';
-    canvas.parentNode.insertBefore(root,canvas);
+    canvas.parentElement.after(root);
   }
   const hidden=baseHqActive()||S.missionEnded||S.gameOver||window.TigerTutorial?.isRunning;
   root.hidden=!!hidden;

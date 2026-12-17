@@ -34,8 +34,22 @@
  let viewportRun=null;
  function renderReadout(root,id,model,target,navigation={}){
   if(!root||typeof document==='undefined')return;
-  if(navigation.active&&navigation.runId&&viewportRun!==navigation.runId){viewportRun=navigation.runId;globalThis.scrollTo?.({top:0,left:0,behavior:'instant'});globalThis.requestAnimationFrame?.(()=>globalThis.TigerTouchLayout?.refresh());}
-  if(root.classList?.contains('mapStage')){let bar=document.getElementById('combatReadoutBar');if(!bar){bar=document.createElement('div');bar.id='combatReadoutBar';root.parentElement.insertBefore(bar,root);}root=bar;}
+  if(navigation.active&&navigation.runId&&viewportRun!==navigation.runId){
+   viewportRun=navigation.runId;
+   globalThis.requestAnimationFrame?.(()=>globalThis.TigerTouchLayout?.focusSoloField?.());
+  }
+  if(root.classList?.contains('mapStage')){
+   let vitals=document.getElementById('soloFieldVitals');
+   if(!vitals){
+    vitals=document.createElement('div');vitals.id='soloFieldVitals';vitals.className='soloFieldVitals';root.appendChild(vitals);
+   }
+   vitals.hidden=!navigation.active;
+   const status=`HP ${count(navigation.hp)} · Armor ${count(navigation.armor)}`;
+   if(vitals.textContent!==status)vitals.textContent=status;
+   let bar=document.getElementById('combatReadoutBar');
+   if(!bar){bar=document.createElement('div');bar.id='combatReadoutBar';root.parentElement.insertBefore(bar,root);}
+   root=bar;
+  }
   let node=document.getElementById(id);if(!node){node=document.createElement('div');node.id=id;node.className='combatAmmoReadout';node.setAttribute('role','status');root.appendChild(node);}
   const text=summary(model);if(node.textContent!==text)node.textContent=text;
   let hint=document.getElementById(id+'Target');if(!hint){hint=document.createElement('div');hint.id=id+'Target';hint.className='combatTargetReadout';root.appendChild(hint);}if(hint.textContent!==target)hint.textContent=target;
