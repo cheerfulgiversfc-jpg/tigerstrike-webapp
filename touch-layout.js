@@ -182,8 +182,17 @@ function open({mode='field',onClose=()=>{}}={}){
  d.querySelector('[data-editor="reset"]').onclick=()=>{draft.positions[tab]={};if(draft.sharedCore){draft.corePositions={};for(const mode of MODES)for(const id of Object.keys(draft.positions[mode]))if(slotFor(id)>=0&&slotFor(id)<8)delete draft.positions[mode][id];}paint();notice.textContent='Positions reset for this tab. Save Controls to apply.';};d.querySelector('[data-editor="cancel"]').onclick=()=>d.close();d.querySelector('[data-editor="save"]').onclick=()=>{if(draft.sharedCore)for(const [id,position]of Object.entries(draft.positions[tab])){const slot=slotFor(id);if(slot>=0&&slot<8)draft.corePositions['slot_'+slot]=position;}const next=normalize(draft);try{localStorage.setItem(KEY,JSON.stringify(next));}catch(e){notice.textContent='Could not save on this device. Free storage and try again.';return;}settings=next;revision++;refresh();globalThis.dispatchEvent?.(new Event('touch-layout-saved'));d.close();};d.addEventListener('close',()=>{d.remove();onClose();},{once:true});globalThis.dispatchEvent?.(new Event('mission-route-open'));d.showModal();paint();
 }
 if(typeof window!=='undefined'){
- window.addEventListener('resize',refresh);
- window.visualViewport?.addEventListener?.('resize',refresh);
+ let landscape=innerWidth>innerHeight;
+ function resizeControls(){
+  const next=innerWidth>innerHeight;
+  const field=document.querySelector('.mapStage')?.getBoundingClientRect();
+  const keepField=landscape!==next&&document.getElementById('soloFieldVitals')?.hidden===false&&field?.top<innerHeight&&field.bottom>0;
+  landscape=next;
+  refresh();
+  if(keepField)window.requestAnimationFrame(focusSoloField);
+ }
+ window.addEventListener('resize',resizeControls);
+ window.visualViewport?.addEventListener?.('resize',resizeControls);
  let scrollQueued=false;
  document.addEventListener?.('scroll',e=>{
   if(e.target?.id!=='liveSquadOverlay'||scrollQueued)return;
