@@ -1401,13 +1401,13 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     window.TigerCommanderCelebration?.mount($('squadResultBanner'),{confirmed:state.snapshot?.status==='complete',runKey:`${state.snapshot?.code}:${state.snapshot?.startedAt}`,animate:state.commanderVictoryRun===`${state.snapshot?.code}:${state.snapshot?.startedAt}`,players:state.snapshot?.players||[]});
     window.TigerPlayerHub?.mountFirstFeedback($('squadLaunchFeedback'),{eligible:sharedStoryActive()&&Number(state.snapshot?.storyMissionLevel)===1&&state.snapshot?.status==='complete'&&localSnapshotPlayer()?.rewardClaimed&&window.TigerMasteryRewards?.progress(state.profile?.missionDebriefs,'coop').clears===1,open:onSaved=>window.openPlayerReport?.('feedback',{onSaved})});
     if(state.snapshot?.status === "active"){
-      const arena=$('squadArena');
-      if(arena&&$('squadBattlefield')?.classList?.contains?.('compactSquadField'))sizeArenaCanvas(arena);
+      if($('squadBattlefield')?.classList?.contains?.('compactSquadField')){
+        focusSquadBattlefield();
+        window.requestAnimationFrame(focusSquadBattlefield);
+      }else if(expeditionActive()&&window.matchMedia('(max-width:640px)').matches){
+        window.requestAnimationFrame(()=>$('squadArena')?.scrollIntoView?.({block:'start'}));
+      }
       ensureFrame();
-      window.requestAnimationFrame(()=>{
-        if($('squadBattlefield')?.classList?.contains?.('compactSquadField'))focusSquadBattlefield();
-        else if(expeditionActive()&&window.matchMedia('(max-width:640px)').matches)$('squadArena')?.scrollIntoView?.({block:'start'});
-      });
     }
     else {
       drawArena();
@@ -4171,7 +4171,10 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     squadLandscape=landscape;
     if(!state.open)return;
     drawArena();
-    if(changed)window.requestAnimationFrame(focusSquadBattlefield);
+    if(changed){
+      focusSquadBattlefield();
+      window.requestAnimationFrame(focusSquadBattlefield);
+    }
   }
   window.addEventListener('resize',resizeSquadField);
   window.visualViewport?.addEventListener('resize',resizeSquadField);
