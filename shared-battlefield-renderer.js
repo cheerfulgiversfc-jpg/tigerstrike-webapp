@@ -5,7 +5,7 @@
 })(typeof globalThis!=="undefined"?globalThis:this,function(waterTerrain,chapterMaps,encounters,routes,fields,vehicleArt,missionTruth){
   "use strict";
 
-  const VERSION="18.48";
+  const VERSION="18.53";
   const TAU=Math.PI*2;
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,Number(value)||0));
   // World-space projection from light above and to the left.
@@ -583,7 +583,7 @@
     for(const side of [-1,1])line(ctx,animal?'#c78d42':(options.uniformPalette?.body||'#687d53'),animal?4:5,[[side*(animal?20:9),0],[side*((animal?20:9)+strength*10),2+Math.sin(phase+side)*strength*4]]);
     ctx.restore();ctx.save();ctx.beginPath();ctx.rect(x-130*scale,y-140*scale,260*scale,140*scale);ctx.clip();
     canopyActor(ctx,x,y,scale,0,animal?79:44,{tiger:animal,protect:true});
-    const drawn=paint(ctx,{...entity,y:y+(animal?5:15)*scale+Math.sin(phase)*.6},{...options,swimming:false,walking:false,running:false,pouncing:false,assist:null,escort:null,blend:0,noGround:true});ctx.restore();
+    const drawn=paint(ctx,{...entity,y:y+(animal?5:15)*scale+Math.sin(phase)*.6},{...options,swimming:false,walking:false,running:false,pouncing:false,assist:null,escort:null,gearPose:null,blend:0,noGround:true});ctx.restore();
     return {...drawn,x,y,labelY:y-(animal?63:43)*scale,barY:y+28*scale};
   }
   // Smooth world yaw on the shortest arc. Foot travel and weapon aim remain
@@ -623,6 +623,50 @@
     line(ctx,dark,2,[[-10,-6],[-13,-10],[-14,-21]]);
   }
 
+  function drawWeaponRig(ctx,box,style,finish,trim,detail,handling){
+    if(finish==='wildlife_tranq'&&style!=='shotgun'&&style!=='sidearm'){
+      drawWildlifeRifle(ctx,0,0);
+      return;
+    }
+    const shuffle=handling?.slide||0,loose=handling?.item||0;
+    const steel=ctx.createLinearGradient(0,-7,0,4);
+    steel.addColorStop(0,'#879ba0');steel.addColorStop(.26,'#536970');steel.addColorStop(.6,'#273841');steel.addColorStop(1,'#14212a');
+    if(style==='shotgun'){
+      box(-11,-5,12,5,'#293435',1.5);box(-12,-6,3,7,'#141f23',1);
+      box(-1,-6,17,8,steel,1.5);box(14,-5,23,3,'#a4b6b4',.8);
+      box(14,-2,20,3,'#3d5258',1);box(35,-6,4,5,'#202b32',1);
+      const pumpX=15-shuffle*6;
+      box(pumpX,-2,12,6,'#273234',1.5);line(ctx,'#8c9c96',.9,[[pumpX+1,0],[pumpX+10,0]]);
+      for(let i=2;i<=8;i+=2)line(ctx,'#101d21',.8,[[pumpX+i,0],[pumpX+i,3]]);
+      box(3,-4,7,2.5,'#111f25',.6);line(ctx,'#acbdb3',.75,[[4,-3.3],[9,-3.3]]);
+      box(3,1,5,5,'#26333b',1);
+    }else if(style==='sidearm'){
+      box(1,0,6,8,'#293b44',1);box(0,-6,15,6,steel,1.3);
+      box(11,-7,6,2,'#27343b',.8);line(ctx,'#c1d0c9',.8,[[2,-5],[14,-5]]);
+      box(13,-4,5,2.7,'#29343c',1);
+    }else{
+      box(-10,-5,8,5,'#293c44',1);line(ctx,trim,.7,[[-8,-3],[-3,-3]]);
+      box(-3,-6,25,7,steel,1);box(22,-5,9,3,'#a4b5b4',1);box(29,-6,3,5,'#192832',1);
+      box(5,1,4,6,'#273640',1);box(11,-9,8,3,'#1e2c32',1);box(16,-8,2,1,'#91cbd2',.5);
+      if(loose<.22){
+        box(9,1,5,7,'#455b62',1);line(ctx,'#a3b3aa',.75,[[10,2],[12,7]]);
+      }
+      if(detail){
+        for(const x of [2,6,10,14])line(ctx,'#a9b5ac',.55,[[x,-6],[x+1.5,-6]]);
+        box(2,-3,5,1.8,'#0a151b',.5);
+      }
+      if(style==='tranq'){
+        box(10,-9,17,3,'#92c9c2',1);box(12,-8,6,3,'#395e67',1);
+      }
+    }
+    const finishColor={guardian:'#35c4bc',recruit_finish:'#e99542',monsoon_finish:'#9de8bd'}[finish];
+    if(finishColor){
+      const length=style==='sidearm'?11:21;
+      box(1,-5,length,2.8,finishColor,1);line(ctx,'#f1e4b8',.8,[[3,-4],[length-1,-4]]);
+      if(finish==='guardian'&&style==='carbine')box(11,-9,10,3,'#8fe5d4',1);
+    }
+  }
+
   function drawSoldier(ctx,entity={},options={}){
     const crossing=!entity.downed&&drawRiverActor(ctx,entity,options,drawSoldier,'soldier');
     if(crossing)return crossing;
@@ -630,15 +674,18 @@
     const x=Number(entity.x)||0,y=Number(entity.y)||0;
     const blend=clamp(options.blend??(options.walking?1:0),0,1),phase=Number(options.phase)||0;
     const downed=!!entity.downed;
-    const interaction=options.interaction;
+    const handling=downed||options.shotKick>.05||options.lowerWeapon||options.riverPose?.swim>.3?null:options.gearPose;
+    const care=handling?.kind==='medkit'?handling:null;
+    const tendingGear=handling?.weight>.08;
+    const interaction=tendingGear?null:options.interaction;
     const grip=downed||options.shotKick>.05||!interaction?0:interaction.strength*(1-clamp(blend/.66,0,1));
     const face=grip>.08?Math.atan2(interaction.dy,interaction.dx):Number(entity.face)||0;
-    const reach=downed||options.shotKick>.05?0:clamp(options.assist?.reach,0,1)*(1-clamp(blend/.42,0,1));
+    const reach=downed||tendingGear||options.shotKick>.05?0:clamp(options.assist?.reach,0,1)*(1-clamp(blend/.42,0,1));
     const kneel=reach*12;
     const view=!downed&&actorDirection(ctx,entity,options,'soldier',reach>.08?Math.atan2(options.assist.dy,options.assist.dx):face);
     const facing=view?.mirror??(reach>.08&&Math.abs(options.assist.dx)>8?Math.sign(options.assist.dx):
       options.facing===-1?-1:options.facing===1?1:Math.cos(face)<0?-1:1);
-    const support=downed||reach>.08||grip>.08||options.shotKick>.05?0:clamp(options.escort?.weight,0,1);
+    const support=downed||tendingGear||reach>.08||grip>.08||options.shotKick>.05?0:clamp(options.escort?.weight,0,1);
     const supportSide=support&&options.escort.dx*facing<0?-1:1;
     const reaction=downed?0:clamp(options.reaction,0,1);
     const mine=!!options.mine,accent=downed?"#fb7185":(mine?"#67e8f9":"#c4b5fd");
@@ -709,6 +756,10 @@
     }
     box(-12,10,24,4,"#17232a");box(-2,10,4,4,trim,1);
     box(10,8,4,10,dark);box(-14,5,4,8,vest);
+    if(options.weaponId){
+      box(-13,5,8,8,'#284246',1.6);line(ctx,'#b6d8cc',.9,[[-12,6],[-6,6]]);
+      box(-10.5,7,2,4,'#dcece2',.5);box(-11.5,8,4,2,'#dcece2',.5);
+    }
     if(elite.expeditionUniform?.patch){box(-12,-10,6,7,trim,1);line(ctx,dark,1,[[-11,-8],[-9,-10],[-7,-8],[-9,-6],[-11,-8]]);}
     // Each earned outfit keeps its identity with a distinct cut or field attachment.
     if(tailoring==="rescue"||tailoring==="river"){
@@ -808,30 +859,54 @@
     const aimed=Math.atan2(Math.sin(face),view?Math.cos(face)*facing:Math.abs(Math.cos(face)))*(1-reach)+.88*reach;
     const aim=salute>0?.8:grip>.08?.99:options.lowerWeapon?.7+(options.riverPose?.paddle||0)*.12:aimed+(.81-aimed)*support;
     const recoil=clamp(options.shotKick,0,1)*2;
-    ctx.save();ctx.translate((view?.rear||0)*6,-5);ctx.rotate(aim+reaction*.14);ctx.translate(-recoil,0);
-    if(support<.25||supportSide>0){
-      line(ctx,dark,6,[[-9,-4],[-11,3],[3,3]]);
-      line(ctx,body,4,[[-9,-4],[-11,3],[3,3]]);
+    const style=handling?.style||globalThis.TigerVisibleGear?.weaponStyle(options.weaponId)||'carbine';
+    const lower=handling?.weight||0;
+    const tilt=aim+((care?1.05:style==='shotgun'?.52:.80)-aim)*lower;
+    const holdX=style==='sidearm'?11:style==='shotgun'?22:18;
+    const handX=holdX-11*(handling?.reach||0)-4*(handling?.slide||0);
+    const handY=-1+11*(handling?.reach||0);
+    ctx.save();ctx.translate((view?.rear||0)*6-(care?15:3)*lower,-5+5*lower);ctx.rotate(tilt+reaction*.14);ctx.translate(-recoil,0);
+    if(!care){
+      if(support<.25||supportSide>0){
+        line(ctx,dark,6,[[-9,-4],[-11,3],[3,3]]);
+        line(ctx,body,4,[[-9,-4],[-11,3],[3,3]]);
+      }
+      if(salute<=0&&reach<=.08&&grip<=.08&&(support<.25||supportSide<0)){
+        line(ctx,dark,6,[[9,-4],[14,2],[handX,handY]]);
+        line(ctx,body,4,[[9,-4],[14,2],[handX,handY]]);
+      }
+      box(-5,0,8,4,'#26353c');
     }
-    if(salute<=0&&reach<=.08&&grip<=.08&&(support<.25||supportSide<0)){
-      line(ctx,dark,6,[[9,-4],[14,2],[18,-1]]);
-      line(ctx,body,4,[[9,-4],[14,2],[18,-1]]);
+    drawWeaponRig(ctx,box,style,elite.weapon,trim,detail,handling);
+    if(!care&&salute<=0&&reach<=.08&&grip<=.08&&(support<.25||supportSide<0)){
+      box(handX-2,handY-2,5,4,'#23343a',1);
+      if(detail)line(ctx,'#9caf9f',.7,[[handX-1,handY-1],[handX+2,handY-1]]);
+      if(handling?.kind==='reload'&&handling.item>.15){
+        ctx.save();ctx.translate(handX,handY);ctx.rotate(-.38);
+        if(style==='shotgun'){
+          box(-1,0,8,3,'#c29654',.6);box(1,0,6,3,'#a54939',.6);
+        }else{
+          box(-2,1,5,9,'#263a43',1);line(ctx,'#b7c7bd',1,[[-1,2],[2,2]]);line(ctx,'#7c9295',.75,[[0,3],[1,8]]);
+        }
+        ctx.restore();
+      }
     }
-    box(-5,0,8,4,"#26353c");if(salute<=0&&reach<=.08&&grip<=.08)box(15,-3,5,4,"#26353c");
-    if(elite.weapon==='wildlife_tranq')drawWildlifeRifle(ctx,0,0);
-    else{
-    box(-3,-5,25,6,"#19272f");box(1,-5,17,2,"#63767d",1);
-    box(22,-4,9,3,"#8b999a",1);box(29,-5,3,5,"#1c2a31",1);
-    box(5,1,5,7,"#273640",1);box(11,-8,8,3,"#1d2c32",1);box(16,-7,2,1,"#90cbd2",.5);
-    box(-9,-4,7,4,dark,1);line(ctx,trim,.7,[[-7,-3],[-3,-3]]);
-    if(detail){for(const rx of [2,6,10,14])line(ctx,"#9aa7a0",.55,[[rx,-5.5],[rx+1.5,-5.5]]);box(2,-2,5,1.7,"#080f14",.5);line(ctx,"#8b9995",.5,[[1,0],[7,0]]);line(ctx,"#87988d",.6,[[8,2],[12,2],[12,4],[8,4]]);}
-    if(elite.weapon==='guardian'||elite.weapon==='recruit_finish'||elite.weapon==='monsoon_finish'){
-      box(0,-5,21,3,elite.weapon==='guardian'?'#35c4bc':elite.weapon==='monsoon_finish'?'#9de8bd':'#e99542',1);line(ctx,'#f1e4b8',1,[[4,-4],[18,-4]]);
-      if(elite.weapon==='guardian'){box(11,-9,10,3,'#8fe5d4',1);box(6,1,4,7,'#2f9f9b',1);}
-    }
-    }
-    if(detail&&salute<=0){line(ctx,'#4f5b4d',1,[[15,-1],[18,-1]]);line(ctx,'#8a977a',.55,[[15,0],[18,0]]);line(ctx,'#87977f',.7,[[-4,1],[-1,1]]);}
     ctx.restore();
+    // Keep the light medical pouch readable beside the uniform, even at phone scale.
+    if(care){
+      const kitX=-9+26*care.reach,kitY=8-16*care.reach;
+      const arm=[[-9,-8],[-13,1],[kitX-7,kitY+1]],other=[[9,-8],[17,1],[kitX+8,kitY+1]];
+      for(const points of [arm,other]){line(ctx,dark,7,points);line(ctx,body,4.5,points);}
+      box(kitX-9,kitY-6,19,13,'#173740',2.8);
+      box(kitX-8,kitY-5,17,10,'#edf4de',1.8);
+      box(kitX-1,kitY-4,3,8,'#27645c',.7);box(kitX-4,kitY-1.5,9,2.8,'#27645c',.7);
+      line(ctx,'#91b3a8',.9,[[kitX-7,kitY+4],[kitX+8,kitY+4]]);
+      if(care.open>.08){
+        box(kitX+2,kitY-5-7*care.open,8,4,'#f4f1db',1.4);
+        line(ctx,'#9fbdad',.8,[[kitX+4,kitY-4-7*care.open],[kitX+4,kitY-2-7*care.open]]);
+      }
+      box(kitX-9,kitY,4,3,'#26353c',1);box(kitX+7,kitY,5,3,'#26353c',1);
+    }
     if(reach>.08&&salute<=0){
       const hx=18+Math.min(17,Math.abs(options.assist.dx)*.35)*reach;
       const hy=-8+clamp(options.assist.dy/scale,-22,16)*reach;

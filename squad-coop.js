@@ -41,6 +41,7 @@
     profile:null,
     gearCatalog:[],
     walkVisual:new Map(),
+    gearVisual:new Map(),
     equipmentResumePending:false,
     equipmentResumeTimer:0,
     camera:{ x:0, y:0, ready:false, worldKey:"" },
@@ -475,6 +476,24 @@
     if(state.open&&snapshot.status==='active')document.getElementById('personalRescueHQ')?.close?.();
     const changedRun=state.snapshot?.startedAt !== snapshot.startedAt || state.snapshot?.code !== snapshot.code;
     if(changedRun){state.remoteDraw.clear();state.walkVisual.clear();state.civilianDraw=new Map();state.convoyDraw=null;state.storyLandingAt=null;}
+    if(changedRun||snapshot.status!=='active')state.gearVisual.clear();
+    if(snapshot.status==='active'){
+      const gear=window.TigerVisibleGear,priorPlayers=changedRun?[]:state.snapshot?.players||[];
+      for(const player of snapshot.players||[]){
+        const id=player.userId,weaponId=player.ammoStatus?.weaponId;
+        const prior=priorPlayers.find(p=>p.userId===id),previousId=prior?.ammoStatus?.weaponId;
+        const last=state.gearVisual.get(id);
+        let action=player.gearAction;
+        if(previousId&&weaponId&&previousId!==weaponId){
+          action=gear?.receipt('swap',snapshot.serverNow,weaponId,snapshot.startedAt,previousId);
+        }else if(last?.kind==='swap'&&(!action||action.at<last.at)&&player.lastAttackAt<last.at){
+          action=last;
+        }
+        const shown=gear?.accept(last,action,{now:snapshot.serverNow,catchUp:!!prior&&id!==viewerId()});
+        if(!shown||player.downed)state.gearVisual.delete(id);
+        else state.gearVisual.set(id,shown);
+      }
+    }
     if(changedRun||snapshot.paused||snapshot.expedition?.ferry?.active)clearPresentationInput();
     const receivedAt = performance.now();
     if(state.snapshot?.startedAt !== snapshot.startedAt || state.snapshot?.code !== snapshot.code)state.civilianDraw=new Map();
@@ -3100,7 +3119,19 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       const shotAge=renderNow-Number(p.lastAttackAt||0);
       const shotKick=impactPose?.kick??(shotAge>=0&&shotAge<140?Math.sin(shotAge/140*Math.PI):0);
       const assist=!aimTarget&&prior.blend<.45?window.TigerCivilianRescue?.nearestAssist?.(state.snapshot?.civilians,{...p,...draw},renderNow,c=>c.followingUserId===p.userId):null;
-      const drawn=window.TigerStrikeBattlefieldRenderer.drawSoldier(ctx,{...p,eliteAppearance:window.TigerWildlifeTranq?.presentation(p.eliteAppearance||{},{survival:!!state.snapshot?.mission?.survival,tranq:p.lastHitKind==='tranq'&&shotAge>=0&&shotAge<900,ammoMode:p.ammoMode})||p.eliteAppearance,x:draw.x,y:draw.y,face,role:p.role},{walking,moveX:prior.moveX,moveY:prior.moveY,blend:p.downed?0:prior.blend,phase:prior.phase,facing:aimTarget||impactPose?.face!=null?undefined:prior.facing,mine,uniformPalette:cloth,shotKick,aiming:!!aimTarget,assist,escort,swimming:coopSwimmingAt(draw.x,draw.y),now:renderNow,interaction:squadFieldInteraction(p,draw,renderNow),reaction:reactionPresentation?.pose('soldier',String(p.userId),Date.now(),window.TigerCombatFeel?.settings())||0});
+      const tranq=p.lastHitKind==='tranq'&&shotAge>=0&&shotAge<900;
+      const appearance=window.TigerWildlifeTranq?.presentation(p.eliteAppearance||{},
+        {survival:!!state.snapshot?.mission?.survival,tranq,ammoMode:p.ammoMode})||p.eliteAppearance;
+      const weaponId=tranq?'W_TRQ_RIFLE':p.ammoStatus?.weaponId;
+      const gearPose=window.TigerVisibleGear?.pose(state.gearVisual.get(p.userId),
+        {now:renderNow,run:state.snapshot.startedAt,weaponId});
+      const drawn=window.TigerStrikeBattlefieldRenderer.drawSoldier(ctx,{...p,eliteAppearance:appearance,x:draw.x,y:draw.y,face},{
+        walking,moveX:prior.moveX,moveY:prior.moveY,blend:p.downed?0:prior.blend,phase:prior.phase,
+        facing:aimTarget||impactPose?.face!=null?undefined:prior.facing,mine,uniformPalette:cloth,shotKick,
+        aiming:!!aimTarget,assist,escort,swimming:coopSwimmingAt(draw.x,draw.y),now:renderNow,
+        weaponId,gearPose,interaction:squadFieldInteraction(p,draw,renderNow),
+        reaction:reactionPresentation?.pose('soldier',String(p.userId),Date.now(),window.TigerCombatFeel?.settings())||0
+      });
       const recovery=respawnSeconds(p),downLabel=p.downed?(recovery>0?` • RESPAWN ${recovery}s`:" • DOWN"):"";ctx.fillStyle=drawn.accent;ctx.font="950 13px system-ui";ctx.textAlign="center";ctx.fillText(`${mine?"YOU":p.name}${downLabel}`,draw.x,drawn.labelY);
       drawMasteryIdentity(ctx,p,draw.x,drawn.labelY-16);
       ctx.fillStyle="rgba(2,6,23,.82)";roundRect(ctx,draw.x-28,drawn.barY,56,8,4);ctx.fill();ctx.fillStyle=p.downed?"#ef4444":"#22c55e";roundRect(ctx,draw.x-27,drawn.barY+1,54*clamp(Number(p.hp||0)/Math.max(1,Number(p.maxHp||1)),0,1),6,3);ctx.fill();ctx.fillStyle="#fef3c7";ctx.font="900 11px system-ui";ctx.fillText(`❤️ ${Math.round(p.livesRemaining||0)}`,draw.x,drawn.barY+22);

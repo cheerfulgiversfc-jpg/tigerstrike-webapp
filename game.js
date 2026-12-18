@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5361";
+const TS_BUILD = "5362";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -15,6 +15,19 @@ function wildlifeTranqPresentation(){return __wildlifeTranqPresentation||(__wild
 let __soloCombatReceipt=0;
 let __soloReactionPresentation=null;
 let __soloReactionRun=0;
+const soloGearActions=new WeakMap();
+function markSoloGear(kind,previousId=''){
+  if(!S._missionRunId&&!window.__TUTORIAL_MODE__)return;
+  const run=S._missionRunId||'training',weaponId=S.equippedWeaponId;
+  const receipt=window.TigerVisibleGear?.receipt(kind,Date.now(),weaponId,run,previousId);
+  if(receipt)soloGearActions.set(S,{receipt,shots:Number(S.stats?.shots||0)});
+}
+function localGearPose(now){
+  const action=soloGearActions.get(S);
+  if(!action||S.gameOver||S.missionEnded||S.rollAnimUntil>now)return null;
+  if(Number(S.stats?.shots||0)>action.shots+(action.receipt.kind==='reload'?1:0))return null;
+  return window.TigerVisibleGear?.pose(action.receipt,{now,run:S._missionRunId||'training',weaponId:S.equippedWeaponId});
+}
 function soloCombatReactions(){
   if(!__soloReactionPresentation)__soloReactionPresentation=window.TigerCombatReactions?.create();
   return __soloReactionPresentation;
@@ -72,6 +85,7 @@ function useSoloFieldAction(kind){
   S._fieldOps=result.state;
   S.hp=Math.min(100,S.hp+result.heal);
   S.armor=Math.min(S.armorCap||100,S.armor+result.armor);
+  if(kind==='medkit'&&result.heal>0)markSoloGear('medkit');
   save();
 }
 function openFieldActions(){
@@ -38256,6 +38270,7 @@ function useMedkit(opts={}){
       if(preferred) return interactionFeedback(`${medTierLabel(preferred)} medkits out of stock.`, { warn:true });
       return interactionFeedback("No usable medkits available.", { warn:true });
     }
+    markSoloGear('medkit');
     sfx("ui"); hapticImpact("light"); save(); renderHUD();
     renderCombatControls();
     if(document.getElementById("invOverlay").style.display==="flex") renderInventory();
@@ -38274,6 +38289,7 @@ function useMedkit(opts={}){
     if(S.hp>=100 && !allowFull) return interactionFeedback("HP already full. Save medkits for damage.", { battle:S.inBattle, warn:true });
     return interactionFeedback("No usable medkits available.", { battle:S.inBattle, warn:true });
   }
+  markSoloGear('medkit');
   sfx("ui"); hapticImpact("light"); save(); renderHUD();
   renderCombatControls();
   if(document.getElementById("invOverlay").style.display==="flex") renderInventory();
@@ -38638,6 +38654,7 @@ function autoReloadIfNeeded(force=false){
   S.mag.weaponId = w.id;
   S.mag.ammoId = ammoId;
   S.ammoReserve[ammoId] = reserve - take;
+  if(take>0)markSoloGear('reload');
   sfx("reload"); hapticImpact("light");
   return true;
 }
@@ -38708,6 +38725,7 @@ function equipWeapon(id, opts={}){
   if(!S.ownedWeapons.includes(id)) return;
   const w=getWeapon(id); if(!w) return;
   ensureWeaponAttachmentState(S);
+  const previousId=S.equippedWeaponId;
   S.equippedWeaponId=id;
   if(window.TigerTutorial?.isRunning && window.TigerTutorial.currentKey === "weapon_switch"){
     window.TigerTutorial.weaponSwitched = true;
@@ -38723,6 +38741,7 @@ function equipWeapon(id, opts={}){
   if(!opts.keepPreset) S.activeLoadoutPresetId = "";
   syncEquippedMagCap({ refill:false });
   if(S.mag.loaded===0) autoReloadIfNeeded(true);
+  if(!opts.system&&previousId!==id)markSoloGear('swap',previousId);
   sfx("ui"); hapticImpact("light");
   save();
   renderHUD();
@@ -59408,10 +59427,12 @@ function drawSoldierModelOnContext(ctx,entity,x,y,opts={}){
   const renderer=globalThis.TigerStrikeBattlefieldRenderer;
   if(!renderer?.drawSoldier) return;
   const blend=clamp(Number(opts.gait?.blend??opts.blend??premiumGaitBlend(entity,opts.topSpeed||2.8)),0,1);
+  const player=opts.role==='player';
   // Adapt only presentation: never write position, velocity, equipment or aim state.
   return renderer.drawSoldier(ctx,{...entity,x,y,face:opts.face??entity.face,role:opts.role||entity.role},{
     moveX:opts.gait?.moveX,moveY:opts.gait?.moveY,blend,phase:opts.gait?.phase??((Number(entity.step)||0)*3.25+Number(opts.phase||0)),facing:opts.gait?.facing,
     scale:opts.scale||1,mine:true,showMarker:opts.role==="player",assist:opts.assist,escort:opts.escort,
+    weaponId:player?S.equippedWeaponId:opts.weaponId,gearPose:player?localGearPose(Date.now()):null,
     interaction:opts.role==='player'&&!S.inBattle?soloFieldInteraction({x,y},Date.now()):null,
     eliteAppearance:opts.role==='player'?window.TigerWildlifeTranq.presentation(window.TigerEliteArmory?.appearance()||{},{survival:S.mode==='Survival',tranq:equippedWeapon().type==='tranq'||Date.now()<Number(S._wildlifeTranqPoseUntil||0),ammoMode:selectedAmmoModeForWeapon(equippedWeapon())}):undefined,uniformPalette:opts.uniformPalette,shotKick:opts.shotKick,aiming:opts.role==='player'&&S.inBattle,swimming:typeof fieldSwimmingAt==='function'&&fieldSwimmingAt(x,y),
     reaction:typeof soloCombatReactions==='function'?soloCombatReactions()?.pose('soldier',opts.role==='player'?'solo':`support:${entity.id}`,Date.now(),combatComfortSettings())||0:0

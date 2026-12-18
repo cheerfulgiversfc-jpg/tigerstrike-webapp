@@ -3,8 +3,8 @@
  const count=v=>Math.max(0,Math.floor(Number(v)||0));
  // Co-op's existing ammunition balance includes both ready and reserve rounds.
  // Refills are immediate: no new delay, ammo grant, or difficulty change.
- function magazine(profile={},player={},survival=false){
-  const mode=survival?'real':player.ammoMode==='rubber'?'rubber':'real',weaponId=profile.equippedWeaponId||'field_carbine',capacity=30,total=count(profile.ammo?.[mode]),saved=player.magazine;
+ function magazine(profile={},player={},survival=false,capacity=30){
+  const mode=survival?'real':player.ammoMode==='rubber'?'rubber':'real',weaponId=profile.equippedWeaponId||'field_carbine',total=count(profile.ammo?.[mode]),saved=player.magazine;
   const matches=saved?.weaponId===weaponId&&saved?.mode===mode;
   const loaded=Math.min(total,capacity,matches&&count(saved.loaded)>0?count(saved.loaded):capacity);
   return {version:1,weaponId,mode,capacity,loaded,reserve:total-loaded,total,automatic:true};

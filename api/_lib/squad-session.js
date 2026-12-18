@@ -30,6 +30,7 @@ const masteryRewards = require("../../mastery-rewards");
 const waterTerrain = require("../../water-terrain");
 const chapterMaps = require("../../chapter-maps");
 const combatFeel = require("../../combat-feel");
+const visibleGear = require("../../visible-gear");
 
 const SESSION_TTL_MS = 2 * 60 * 60 * 1000;
 const sessionTtlMs=session=>session?.expedition?30*24*60*60*1000:SESSION_TTL_MS;
@@ -1872,6 +1873,7 @@ function userIdOf(user){
 
 const COOP_GEAR_CATALOG = Object.freeze([
   Object.freeze({ id:"field_carbine", type:"weapon", name:"Field Carbine", icon:"🔫", price:0, damageMultiplier:1, description:"Reliable starter rifle for every Live Squad soldier." }),
+  Object.freeze({ id:"pump_shotgun", type:"weapon", name:"Pump Shotgun", icon:"🔫", price:1650, damageMultiplier:1, capacity:5, description:"Five-round alternative to the Field Carbine. Uses your squad’s Real and Rubber reserves and refills automatically." }),
   Object.freeze({ id:"ranger_rifle", type:"weapon", name:"Ranger Rifle", icon:"🎯", price:4200, damageMultiplier:1.16, description:"More stopping power while remaining quick to handle." }),
   Object.freeze({ id:"guardian_rifle", type:"weapon", name:"Guardian Rifle", icon:"🛡️", price:8800, damageMultiplier:1.34, description:"Heavy co-op rifle built for Alpha encounters." }),
   Object.freeze({ id:"real_rounds", type:"ammo-real", name:"Real Rounds ×40", icon:"🔴", price:320, amount:40, description:"Lethal ammunition. Kills block capture and create blood scent." }),
@@ -1880,6 +1882,10 @@ const COOP_GEAR_CATALOG = Object.freeze([
   Object.freeze({ id:"field_medkit", type:"medkit", name:"Field Medkit", icon:"❤️", price:750, amount:1, description:"Restores 50 health during a mission." }),
   Object.freeze({ id:"armor_plate", type:"armor", name:"Armor Plate", icon:"🛡️", price:850, amount:1, description:"Restores 50 armor during a mission." }),
 ]);
+
+function coopWeapon(profile){
+  return COOP_GEAR_CATALOG.find(item=>item.type==='weapon'&&item.id===profile.equippedWeaponId)||COOP_GEAR_CATALOG[0];
+}
 
 function shelterStatsKey(userId){return `live_squad_medic_rescues_${userIdOf(userId)}${rescueProfileScope.suffix()}`;}
 function coopProfileKey(userId){ return `live_squad_profile_v1_${userIdOf(userId)}${rescueProfileScope.suffix()}`; }
@@ -2035,6 +2041,7 @@ async function applyCoopEquipmentAction(session, user, action, payload={}){
       if(player.hp >= player.maxHp) throw new Error("Your health is already full.");
       profile.supplies.medkits -= 1;
       player.hp = Math.min(player.maxHp, player.hp + 50);
+      player.gearAction=visibleGear.receipt('medkit',nowMs(),'',session.startedAt);
     }else if(itemId === "armor_plate"){
       if(profile.supplies.armorPlates < 1) throw new Error("You have no co-op armor plates left.");
       if(player.armor >= 100) throw new Error("Your armor is already full.");
@@ -3876,7 +3883,12 @@ async function buildSnapshot(session, viewerId){
     readyVersion:session.readyVersion,readyRevision:session.readyRevision,
     readyCount:players.filter(p=>isReady(session,p,profiles.get(p.userId),markers.get(p.userId),at)).length,
     allReady:players.length===2&&players.every(p=>isReady(session,p,profiles.get(p.userId),markers.get(p.userId),at)),
-    players:players.map((p)=>({ ...p, ammoStatus:combatInterface.magazine(profiles.get(p.userId),p,session.launchType==='endless-survival'), partnerStyle:partnerStyles[String(p.userId)]||'', ready:isReady(session,p,profiles.get(p.userId),markers.get(p.userId),at), eliteAppearance:eliteIdentities.get(p.userId), masteryIdentity:masteryIdentities.get(p.userId), online:at - p.lastSeenAt <= 15000 })),
+    players:players.map(p=>{
+      const profile=profiles.get(p.userId);
+      return {...p, ammoStatus:combatInterface.magazine(profile,p,session.launchType==='endless-survival',coopWeapon(profile).capacity),
+        partnerStyle:partnerStyles[String(p.userId)]||'', ready:isReady(session,p,profile,markers.get(p.userId),at),
+        eliteAppearance:eliteIdentities.get(p.userId), masteryIdentity:masteryIdentities.get(p.userId), online:at-p.lastSeenAt<=15000};
+    }),
   };
 }
 
@@ -4242,6 +4254,9 @@ async function applyActionUnlocked(session, user, action, payload={}){
       current.fieldOps=result.state;
       current.hp=Math.min(current.maxHp,current.hp+result.heal);
       current.armor=Math.min(100,current.armor+result.armor);
+      if(payload.kind==='medkit'&&result.heal>0){
+        current.gearAction=visibleGear.receipt('medkit',now,'',latest.startedAt);
+      }
       if(await compareAndSetState(key,before,normalizePlayer(current,uid,slot)))return latest;
     }
     throw Error('Your field supplies changed. Try again.');
@@ -4430,7 +4445,7 @@ async function applyActionUnlocked(session, user, action, payload={}){
       p.hp = def.maxHp;
       p.maxHp = def.maxHp;
       p.armor = 100;
-      p.lastRollAt=0;p.rollInvulnUntil=0;p.magazine=null;
+      p.lastRollAt=0;p.rollInvulnUntil=0;p.magazine=null;p.gearAction=null;
       p.downed = false;
       p.livesRemaining = STARTING_LIVES;
       p.knockdowns = 0;
@@ -4575,6 +4590,7 @@ async function applyActionUnlocked(session, user, action, payload={}){
     const angle=Number.isFinite(Number(payload.face))?Number(payload.face):Number(player.face)||0;
     const mission=missionDefinition(session),{world}=mission;
     player.lastRollAt=now;player.rollInvulnUntil=now+650;player.pendingTigerAttack=null;
+    player.gearAction=null;
     const target={x:clamp(player.x+Math.cos(angle)*80,24,world.width-24),y:clamp(player.y+Math.sin(angle)*80,24,world.height-24)};
     const passage=civilianRescue.shelterStep(mission.shelter,player,target);
     const landed=await squadTrailGateStep(session,mission,player,passage,now);
@@ -4583,6 +4599,7 @@ async function applyActionUnlocked(session, user, action, payload={}){
   }else if(action === "ammo-mode"){
     if(session.launchType === "endless-survival") throw new Error("Endless Survival is kill-only and uses Real ammunition only.");
     player.ammoMode = ammoRules.normalizeAmmoMode(payload.ammoMode, "real") === "rubber" ? "rubber" : "real";
+    if(player.gearAction?.kind==='reload')player.gearAction=null;
     player.lastSeenAt = now;
     await writePlayer(session.code, player);
   }else if(action === "attack"){
@@ -4598,7 +4615,7 @@ async function applyActionUnlocked(session, user, action, payload={}){
     const ammoMode = session.launchType === "endless-survival" ? "real" : (player.ammoMode === "rubber" ? "rubber" : "real");
     const profile = await readCoopProfile(user);
     if(Number(profile.ammo[ammoMode] || 0) < 1) throw new Error(`You are out of ${ammoMode === "rubber" ? "Rubber" : "Real"} rounds. Open the co-op Shop to restock.`);
-    const weapon = COOP_GEAR_CATALOG.find((item)=>item.id === profile.equippedWeaponId && item.type === "weapon") || COOP_GEAR_CATALOG[0];
+    const weapon = coopWeapon(profile);
     const rawHit = Math.max(1, Math.round((def.damage + combo * 2) * Number(weapon.damageMultiplier || 1)));
     const hit = ammoMode === "rubber"
       ? Math.max(1, Math.round(rawHit * ammoRules.damageMultiplier("rubber")))
@@ -4639,8 +4656,11 @@ async function applyActionUnlocked(session, user, action, payload={}){
       if(previous)player.pursuits[target.id]=tigerPursuit.step({...target,hp:Math.max(0,target.hp-appliedHit),rubberSlowed:ammoMode==='rubber'||target.rubberSlowed},previous,players,sessionClockNow(session,now)-session.startedAt,{wallAt:now,allowStart:false,world:missionDefinition(session).world});
     }
     player.lastSeenAt = now;
-    const readyMagazine=combatInterface.magazine(profile,player,session.launchType==='endless-survival');
+    const readyMagazine=combatInterface.magazine(profile,player,session.launchType==='endless-survival',weapon.capacity);
     player.magazine={weaponId:readyMagazine.weaponId,mode:readyMagazine.mode,loaded:Math.max(0,readyMagazine.loaded-1)};
+    player.gearAction=readyMagazine.loaded===1&&readyMagazine.reserve>0
+      ?visibleGear.receipt('reload',now,weapon.id,session.startedAt,'',120)
+      :null;
     profile.ammo[ammoMode] -= 1;
     if(ammoMode === "real" && appliedHit >= Number(target.hp || 0)) profile.stats.kills += 1;
     await writeCoopProfile(profile, user);
@@ -4681,6 +4701,7 @@ async function applyActionUnlocked(session, user, action, payload={}){
     await writeCoopProfile(profile, user);
     player.lastHitTigerId=target.id;
     player.lastHitKind='tranq';
+    player.gearAction=null;
     recordCombatPresentation(session,player,target,'tranq',now,{captured:true});
     await writePlayer(session.code, player);
   }else if(action === "rescue"){
