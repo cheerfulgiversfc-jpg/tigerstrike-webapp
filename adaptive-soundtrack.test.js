@@ -63,8 +63,8 @@ test("music unlocks from a gesture and respects both audio controls", () => {
 });
 
 test("V11.4 cache key forces Telegram to load Living Sanctuary", () => {
-  assert(game.includes('const TS_BUILD = "5362"'));
-  assert(html.includes("game.js?v=5362-visible-gear"));
+  assert(game.includes('const TS_BUILD = "5363"'));
+  assert(html.includes("game.js?v=5363-field-gear"));
   assert(html.includes("tutorial.js?v=5361-small-screen-training"));
 });
 

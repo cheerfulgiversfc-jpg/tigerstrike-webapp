@@ -36,7 +36,15 @@ async function run(){
   motionRoom = await joinSession(motionRoom.code, observer);
   motionRoom = await applyAction(motionRoom, mover, "start");
   const beforeMotion = (await buildSnapshot(motionRoom, mover.id)).players.find((player)=>player.userId === mover.id);
-  await updateOwnPresence(motionRoom, mover, { x:beforeMotion.x + 800, y:beforeMotion.y, face:0, moving:true, moveX:1, moveY:0 });
+  const movementClock = Date.now;
+  const lastMoveAt = movementClock();
+  await writePlayerPatch(motionRoom.code, mover.id, { lastMoveAt });
+  Date.now=()=>lastMoveAt+100;
+  try{
+    await updateOwnPresence(motionRoom, mover, { x:beforeMotion.x + 800, y:beforeMotion.y, face:0, moving:true, moveX:1, moveY:0 });
+  }finally{
+    Date.now=movementClock;
+  }
   let afterMotion = (await buildSnapshot(await readSession(motionRoom.code), observer.id)).players.find((player)=>player.userId === mover.id);
   assert(afterMotion.x > beforeMotion.x, "an oversized but legitimate packet advances the remote soldier instead of freezing it");
   assert(afterMotion.x < beforeMotion.x + 300, "oversized packets remain speed-bounded and cannot teleport");

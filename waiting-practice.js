@@ -41,7 +41,7 @@
       R.drawTiger(c,{id:'practice-tiger',x:470,y:205,hp:100,hpMax:100},{now,scale:1.35,heading,facing:player.x<470?-1:1});
       R.drawSoldier(c,{x:player.x,y:player.y,face,eliteAppearance:gear.eliteAppearance||{}},
         {now,scale:1.6,mine:true,aiming:true,blend:gait?.blend,moveX:gait?.moveX,moveY:gait?.moveY,phase:gait?.phase,
-          shotKick:now<player.flashUntil?1:0,showMarker:false,uniformPalette:gear.uniformPalette});
+          shotKick:now<player.flashUntil?1:0,showMarker:false,uniformPalette:gear.uniformPalette,weaponId:gear.weaponId});
     }finally{R.endTerrainReactions(c);}
     if(now<player.flashUntil){c.strokeStyle=gear.ammoMode==='real'?'#ffab8e':gear.ammoMode==='tranq'?'#8ff0ea':'#ffe17d';c.lineWidth=3;c.beginPath();c.moveTo(player.x+Math.cos(face)*32,player.y-16);c.lineTo(player.aimX,player.aimY);c.stroke();}
     c.fillStyle='#081c2be8';c.fillRect(12,12,576,40);c.fillStyle='#eef8ef';c.font='bold 15px system-ui';c.fillText(`PRACTICE ONLY • ${player.shots} shots • ${player.hits} target hits`,24,37);c.font='13px system-ui';c.fillStyle='#fff2c4';c.fillText('Training tiger • unlimited practice',365,270);c.restore();}

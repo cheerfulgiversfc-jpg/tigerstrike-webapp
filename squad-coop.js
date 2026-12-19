@@ -1660,7 +1660,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     if(typeof (story?window.openSoloStoryMissionFromCoop:window.openBaseHQ)!=='function')throw Error('Solo setup is unavailable. Stay in this squad and try again.');
     const level=s.storyMissionLevel;await api('leave');stopPolling();window.TigerWaitingPractice?.close();resetRoomState();close();if(story)window.openSoloStoryMissionFromCoop(level);else window.openBaseHQ({home:true});
   }
-  function openWaitingPractice(){if(state.snapshot?.status!=='waiting')return;clearPresentationInput();const p=localSnapshotPlayer(),weapon=(state.gearCatalog||[]).find(w=>w.id===state.profile?.equippedWeaponId);window.TigerWaitingPractice?.open({status:waitingStatus,loadout:{weaponName:weapon?.name||'Equipped Co-op weapon',ammoMode:state.snapshot.mission?.survival?'real':p?.ammoMode,eliteAppearance:window.TigerWildlifeTranq?.presentation(p?.eliteAppearance||{},{ammoMode:p?.ammoMode,survival:!!state.snapshot.mission?.survival})||p?.eliteAppearance,uniformPalette:window.TigerMasteryRewards?.uniformPalette(p?.masteryIdentity?.uniform?.id)},ready:waitingReady,start,solo:waitingSolo,onClose:clearPresentationInput});}
+  function openWaitingPractice(){if(state.snapshot?.status!=='waiting')return;clearPresentationInput();const p=localSnapshotPlayer(),weapon=(state.gearCatalog||[]).find(w=>w.id===state.profile?.equippedWeaponId);window.TigerWaitingPractice?.open({status:waitingStatus,loadout:{weaponId:weapon?.id,weaponName:weapon?.name||'Equipped Co-op weapon',ammoMode:state.snapshot.mission?.survival?'real':p?.ammoMode,eliteAppearance:window.TigerWildlifeTranq?.presentation(p?.eliteAppearance||{},{ammoMode:p?.ammoMode,survival:!!state.snapshot.mission?.survival})||p?.eliteAppearance,uniformPalette:window.TigerMasteryRewards?.uniformPalette(p?.masteryIdentity?.uniform?.id)},ready:waitingReady,start,solo:waitingSolo,onClose:clearPresentationInput});}
 
   function playSoloStory(){
     if(state.snapshot) return;
@@ -4005,6 +4005,10 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     const visibleTigers=(snap.tigers||[snap.boss]).filter(t=>t&&inView(t,t.carcass?480:220));
     const aboard=!!snap.expedition?.ferry?.active;
     if(aboard)drawExpeditionFerry(ctx,snap,now);
+    for(const player of snap.players||[]){
+      const effect=player.rescueTool?.effect;
+      if(effect?.kind==='trap'&&inView(effect))window.TigerRescueTools?.drawEffect(ctx,effect,now);
+    }
     const rescue=window.TigerCivilianRescue;
     const civilianPoses=new Map();
     const combatTarget=nearestActiveTiger();
@@ -4071,6 +4075,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     if(Date.now()<rescueToolPreviewUntil){const mine=localSnapshotPlayer();window.TigerRescueTools?.drawPreview(ctx,window.TigerRescueTools?.preview(mine?.rescueTool,snap.players||[],snap.civilians||[],state.local||mine));}
     for(const player of (snap.players||[])){
       const effect=player.rescueTool?.effect;
+      if(effect?.kind==='trap')continue;
       window.TigerRescueTools?.drawEffect(ctx,effect?.kind==='flare'?{...effect,eliteAppearance:player.eliteAppearance,target:window.TigerFieldRadio?.guide(snap,player.userId)}:effect?{...effect,eliteAppearance:player.eliteAppearance}:effect,now);
     }
     wildlifePresentation?.draw(ctx,now,window.TigerCombatFeel?.settings()||{});

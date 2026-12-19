@@ -111,7 +111,7 @@
       const before=Number(pick.target.hp||0);pick.target.hp=clampLocal(before+48,0,max);healed=Math.round(pick.target.hp-before);
     }
     state.secondaryDroneUntil=now+3000;
-    state.secondaryDroneTarget={x:pick.target.x,y:pick.target.y,kind:pick.kind,name:pick.kind==='soldier'?'You':(pick.target.name||`Civilian ${pick.target.id}`),healed};
+    state.secondaryDroneTarget={x:pick.target.x,y:pick.target.y,origin:{x:state.me.x,y:state.me.y},kind:pick.kind,name:pick.kind==='soldier'?'You':(pick.target.name||`Civilian ${pick.target.id}`),healed};
     root.TigerCharacterVoice?.play('heal',{key:String(state._missionRunId)+now});
     return {ok:true,message:`Med Drone healed ${state.secondaryDroneTarget.name} +${healed} HP.`};
   }
@@ -155,6 +155,7 @@
     runtime.cooldownUntil=now+def.cooldown;
     runtime.activeUntil=Math.max(Number(runtime.activeUntil||0),now+900);
     runtime.lastEffect=effect.message;
+    if(runtime.id==='smoke'||runtime.id==='flare'||runtime.id==='med-drone')root.markSoloGear?.(runtime.id);
     try{root.markTigerTutorialAction?.("secondary",{id:runtime.id});}catch(e){}
     try{root.sfx?.("ui");root.hapticImpact?.("medium");}catch(e){}
     saveNow();

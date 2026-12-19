@@ -43,6 +43,39 @@ test('co-op smoke cancels a committed pounce and cannot be spammed or changed du
   await squad.updateOwnPresence(session,host,{});p=await store.getState(key);
   assert.equal(p.hp,p.maxHp);assert.equal(p.armor,100);assert.equal(p.pendingTigerAttack,null);
   assert.equal(p.rescueTool.charges,1);
+  assert.equal(p.gearAction.kind,'smoke');
+});
+test('both squad clients see one armed trap, one nonlethal catch and one spent charge',async()=>{
+  const {session,host,mate,key}=await roomWith('trap');
+  const snap=await squad.buildSnapshot(session,host.id);
+  const tiger=snap.tigers.find(t=>!t.defeated);
+  const player=await store.getState(key);
+  const pending=require('./tiger-encounters').beginAttack(tiger,{...player,x:tiger.x,y:tiger.y},
+    Date.now()-1600,false,`${session.code}:${session.startedAt}`);
+  await store.setState(key,{...player,x:tiger.x,y:tiger.y,pendingTigerAttack:pending});
+  await squad.applyAction(session,host,'tool-use');
+  const before=await squad.buildSnapshot(session,mate.id);
+  const owner=view=>view.players.find(p=>p.userId===host.id);
+  assert.equal(owner(before).gearAction.kind,'trap');
+  assert.equal(owner(before).rescueTool.charges,1);
+  assert.equal(owner(before).rescueTool.effect.caught,null);
+  await Promise.all([squad.updateOwnPresence(session,host,{}),squad.updateOwnPresence(session,mate,{})]);
+  const hostView=await squad.buildSnapshot(session,host.id);
+  const mateView=await squad.buildSnapshot(session,mate.id);
+  const caught=owner(hostView).rescueTool.effect.caught;
+  assert.equal(caught.tigerId,tiger.id);
+  assert.deepEqual(owner(mateView).rescueTool.effect.caught,caught);
+  const held=hostView.tigers.find(t=>t.id===caught.tigerId);
+  assert.equal(held.hp,tiger.hp);
+  assert.equal(held.pursuitPhase,'held');
+  assert.equal(held.attackWarnings.length,0);
+  assert.equal(owner(hostView).armor,100);
+  assert.equal(owner(hostView).rescueTool.charges,1);
+  await assert.rejects(()=>squad.applyAction(session,host,'tool-use'),/recharges/);
+  let paused=await squad.applyAction(session,host,'pause');
+  paused=await squad.applyAction(paused,host,'resume');
+  const resumed=await squad.buildSnapshot({...paused,startedAt:paused.startedAt+200},mate.id);
+  assert.deepEqual(owner(resumed).rescueTool.effect.caught,caught,'pause shifts the mission clock without rearming the trap');
 });
 test('co-op Med Drone heals a real nearby teammate and does not waste a charge with no target',async()=>{
   const {session,host,mate,key}=await roomWith('med-drone');
@@ -53,6 +86,8 @@ test('co-op Med Drone heals a real nearby teammate and does not waste a charge w
   await squad.applyAction(session,host,'tool-use');
   assert.equal((await store.getState(otherKey)).hp,88);
   const p=await store.getState(key);assert.equal(p.rescueTool.effect.healed,38);assert.equal(p.rescueTool.charges,1);
+  assert.equal(p.gearAction.kind,'med-drone');
+  assert.deepEqual(p.rescueTool.effect.origin,{x:p.x,y:p.y});
   await squad.joinSession(session.code,host);
   assert.equal((await store.getState(key)).rescueTool.charges,1,'reopening never refills tools');
 });

@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5362";
+const TS_BUILD = "5363";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -86,6 +86,7 @@ function useSoloFieldAction(kind){
   S.hp=Math.min(100,S.hp+result.heal);
   S.armor=Math.min(S.armorCap||100,S.armor+result.armor);
   if(kind==='medkit'&&result.heal>0)markSoloGear('medkit');
+  if(kind==='armor'&&result.armor>0)markSoloGear('armor');
   save();
 }
 function openFieldActions(){
@@ -38378,6 +38379,7 @@ function useArmorPlate(opts={}){
     }
     return 0;
   }
+  markSoloGear('armor');
   if(!skipSfx){
     sfx("ui");
     hapticImpact("light");
@@ -38468,10 +38470,12 @@ function placeTrap(){
     x: S.me.x,
     y: S.me.y,
     r: 80 * perkTrapScale() * arcadeBuildcraftMul("trapRadiusMul", 1) * liveOpsMissionModifierValue("trapRadiusMul", 1, S),
+    placedAt:Date.now(),
     ttl: 1800,
     used: false,
     removeAt: 0
   });
+  markSoloGear('trap');
 
   interactionFeedback(`🪤 Trap placed • next trap cooldown ${Math.round(escalatingItemCooldownMs(S.trapUsesThisMission) / 1000)}s.`, { success:true });
   sfx("trap"); hapticImpact("light");
@@ -38507,6 +38511,7 @@ function trapTick(){
     tgt._held = true;
 
     tr.used = true;
+    tr.triggeredAt=now;
     tr.removeAt = tgt.holdUntil;
     S.stats.trapsTriggered = (S.stats.trapsTriggered || 0) + 1;
     addContractTally("trapsTriggered", 1);
@@ -54876,16 +54881,6 @@ function drawMapSceneMobileFast(frameNow, worldW, worldH, viewW, viewH, themeKey
     }
   }
 
-  for(const tr of (S.trapsPlaced || [])){
-    ctx.globalAlpha = 0.72;
-    ctx.strokeStyle = "rgba(58,120,255,.55)";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(tr.x, tr.y, tr.r, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-  }
-
   if(!heavy && S.scanPing > 0){
     S.scanPing--;
     const t = currentTargetTiger();
@@ -55963,14 +55958,6 @@ function drawMapScene(){
     }
     ctx.textAlign = "start";
     ctx.globalAlpha = 1;
-  }
-
-  for(const tr of (S.trapsPlaced || [])){
-    ctx.globalAlpha=0.75;
-    ctx.strokeStyle="rgba(58,120,255,.55)";
-    ctx.lineWidth=2;
-    ctx.beginPath(); ctx.arc(tr.x,tr.y,tr.r,0,Math.PI*2); ctx.stroke();
-    ctx.globalAlpha=1;
   }
 
   if(S.scanPing>0){
@@ -65458,6 +65445,12 @@ function draw(){
         if(mapDrawOk && !brightSharedStoryMap && !frameBudgetExceeded(0.92)){
           safeTick("drawSceneGradeUnderlay", ()=>drawSceneCinematicGrade(Date.now(), "underlay"));
         }
+        if(S.trapsPlaced?.length)safeTick("drawFieldTraps",()=>{
+          const now=Date.now();
+          for(const trap of viewportCullEntities(S.trapsPlaced,{pad:140,max:MAX_PERSIST_TRAPS})){
+            window.TigerRescueTools?.drawTrap(ctx,trap,now);
+          }
+        });
         const richEntityDrawOk = safeTick("drawSceneEntities", drawEntities);
         let entityDrawOk = richEntityDrawOk;
         if(!richEntityDrawOk){

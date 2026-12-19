@@ -2047,6 +2047,7 @@ async function applyCoopEquipmentAction(session, user, action, payload={}){
       if(player.armor >= 100) throw new Error("Your armor is already full.");
       profile.supplies.armorPlates -= 1;
       player.armor = Math.min(100, player.armor + 50);
+      player.gearAction=visibleGear.receipt('armor',nowMs(),'',session.startedAt);
     }else throw new Error("That supply cannot be used in the field.");
     await writePlayer(session.code, player);
     return writeCoopProfile(profile, user);
@@ -3002,6 +3003,9 @@ function tigerSnapshots(session, players, at=nowMs(), includeTurn=false){
       position={...position,...moved};
     }
     if(!defeated&&windup&&Number.isFinite(windup.tigerX)&&Number.isFinite(windup.tigerY))position={x:windup.tigerX,y:windup.tigerY};
+    const caught=!defeated&&players.map(p=>p.rescueTool?.effect?.caught)
+      .find(c=>c?.tigerId===def.id&&c.until>at);
+    if(caught)position={x:caught.x,y:caught.y};
     const nearestPlayerDistance = players.filter((player)=>!player.downed).reduce((nearest, player)=>Math.min(nearest, distance(position, player)), Infinity);
     const nearestBloodDistance = killSites.reduce((nearest, site)=>Math.min(nearest, distance(position, site)), Infinity);
     let noiseScore = 0;
@@ -3033,7 +3037,7 @@ function tigerSnapshots(session, players, at=nowMs(), includeTurn=false){
       rubberSlowed,
       lastRubberHitAt:Math.max(0,...players.filter(p=>p.lastHitTigerId===def.id&&p.lastHitKind==='rubber').map(p=>Number(p.lastAttackAt||0))),
       hitUntil:Math.max(0,...players.filter(p=>p.lastHitTigerId===def.id).map(p=>Number(p.lastAttackAt||0)+320)),
-      attackWarnings:players.map(p=>p.pendingTigerAttack).filter(a=>a&&a.tigerId===def.id&&a.runId===`${session.code}:${session.startedAt}`&&at<a.resolveAt),
+      attackWarnings:caught?[]:players.map(p=>p.pendingTigerAttack).filter(a=>a&&a.tigerId===def.id&&a.runId===`${session.code}:${session.startedAt}`&&at<a.resolveAt),
       carcass:defeated && !captured,
       killedAt:defeated && !captured ? Math.max(0, Number(killSite?.killedAt || 0)) : 0,
       bloodScentRadius:defeated && !captured ? 360 : 0,
@@ -3051,8 +3055,9 @@ function tigerSnapshots(session, players, at=nowMs(), includeTurn=false){
       encounterSearching:!!position.searching,
       encounterInvestigationUntil:position.investigating?at+Math.max(0,reaction.until-elapsed):0,
       encounterSearchUntil:position.searching?at+Math.max(0,Math.min(reaction.until,breakAt+1200)-elapsed):0,
-      pursuitPhase:!defeated?pursuitFrame?.phase||'':'',
-      pursuitUntil:pursuitFrame?at+Math.max(0,pursuitFrame.phaseUntil-elapsed):0,
+      pursuitPhase:caught?'held':!defeated?pursuitFrame?.phase||'':'',
+      pursuitUntil:caught?caught.until:pursuitFrame?at+Math.max(0,pursuitFrame.phaseUntil-elapsed):0,
+      trappedUntil:caught?caught.until:0,
       pursuitBusy:!defeated&&!!pursuit&&pursuit.phase!=='rest',
       pursuitManaged:!!pursuit,
     };
@@ -3347,12 +3352,33 @@ function applyShelterHandoffs(player,events,clock,session){
   }
   return player;
 }
+function trapCatchKey(session,player){
+  return `live_squad_trap_catch_${session.code}_${player.userId}_${player.rescueTool.effect.placedAt}`;
+}
+async function resolveFieldTraps(session,players,threats,now){
+  let changed=false;
+  for(const player of players){
+    const trap=player.rescueTool?.effect;
+    if(trap?.kind!=='trap'||trap.until<=now||trap.caught)continue;
+    const tiger=threats.find(row=>!row.defeated&&row.faction!=='government'&&!row.trappedUntil&&distance(row,trap)<=trap.r);
+    if(!tiger)continue;
+    const catchEvent={tigerId:tiger.id,x:tiger.x,y:tiger.y,at:now,until:Math.min(trap.until,now+rescueTools.DEFS.trap.hold)};
+    const key=trapCatchKey(session,player);
+    trap.caught=await setStateIfAbsent(key,catchEvent)?catchEvent:await getState(key);
+    if(trap.caught){tiger.trappedUntil=trap.caught.until;changed=true;}
+  }
+  return changed;
+}
 async function memberPlayers(session){
   const [players,events]=await Promise.all([
     Promise.all(session.memberIds.map((uid,slot)=>readPlayer(session.code,uid,uid,slot))),
     shelterHandoffs(session),
   ]);
   const clock=shelterClock(session);
+  const now=nowMs();
+  await Promise.all(players.filter(p=>p.rescueTool?.effect?.kind==='trap'&&p.rescueTool.effect.until>now).map(async p=>{
+    p.rescueTool.effect.caught=await getState(trapCatchKey(session,p));
+  }));
   return players.map(player=>applyShelterHandoffs(player,events,clock,session));
 }
 // Confirmed handoffs use a separate durable counter so gear writes and reward
@@ -4030,12 +4056,16 @@ async function updateOwnPresence(session, user, patch={}){
   if(session.status === "active" && !player.downed){
     const players = await memberPlayers(session);
     let threats = tigerSnapshots(session, players, now);
+    if(await resolveFieldTraps(session,players,threats,now))threats=tigerSnapshots(session,players,now);
+    if(player.rescueTool?.effect?.kind==='trap'){
+      player.rescueTool.effect.caught=players.find(p=>p.userId===player.userId)?.rescueTool?.effect?.caught||null;
+    }
     if(session.pursuitVersion===1){
       const elapsed=Math.max(0,sessionClockNow(session,now)-session.startedAt),rows=players.map(p=>p.userId===player.userId?player:p);
       const civilians=civilianSnapshots(session,rows,rows.flatMap(p=>p.rescuedIds||[]),rows.flatMap(p=>p.securedCivilianIds||[]));
       let slots=threats.filter(t=>t.pursuitBusy).length,changed=false;
       for(const t of [...threats].sort((a,b)=>String(a.id).localeCompare(String(b.id)))){
-        if(t.defeated)continue;
+        if(t.defeated||t.trappedUntil>now)continue;
         const previous=tigerPursuit.latest(rows.map(p=>p.pursuits?.[t.id]),session.encounterRunAt);
         const short=tigerEncounters.activeReaction(rows.map(p=>p.encounterReactions?.[t.id]),session.encounterRunAt,elapsed);
         const next=tigerPursuit.step(t,previous,rows.map(p=>({...p,online:now-p.lastSeenAt<20000})),elapsed,{wallAt:now,runAt:session.encounterRunAt,stopDistance:70,allowStart:player.userId===session.hostId&&elapsed>=4000&&slots<2,shortResponse:!!short,survival:session.launchType==='endless-survival',requiredCapture:Number(mission.captureRequired||0)>0,civilians,world:mission.world,speedMul:waterTerrain.swimming(mission.waterZones,t.x,t.y)?.65:1,smokes:rows.map(p=>p.rescueTool?.effect).filter(e=>e?.kind==='smoke')});
@@ -4046,7 +4076,7 @@ async function updateOwnPresence(session, user, patch={}){
     if(session.packVersion===1){
       const elapsed=Math.max(0,sessionClockNow(session,now)-session.startedAt);
       const rows=players.map(p=>p.userId===player.userId?player:p);
-      const candidates=threats.filter(t=>!t.pursuitManaged).map(t=>({...t,encounterCooldownUntil:Math.max(0,...rows.map(p=>p.encounterReactions?.[t.id]).filter(r=>r?.runAt===session.encounterRunAt).map(r=>r.cooldownUntil))}));
+      const candidates=threats.filter(t=>!t.pursuitManaged&&t.trappedUntil<=now).map(t=>({...t,encounterCooldownUntil:Math.max(0,...rows.map(p=>p.encounterReactions?.[t.id]).filter(r=>r?.runAt===session.encounterRunAt).map(r=>r.cooldownUntil))}));
       const options={survival:session.launchType==='endless-survival',requiredCapture:Number(mission.captureRequired||0)>0,world:mission.world,civilians:civilianSnapshots(session,rows,rows.flatMap(p=>p.rescuedIds||[]),rows.flatMap(p=>p.securedCivilianIds||[]))};
       let plans=session.soundVersion===1?tigerEncounters.investigationPlans(candidates,rows.filter(p=>now-p.lastSeenAt<20000).map(p=>p.lastGunshotNoise||{x:p.lastNoiseX,y:p.lastNoiseY,at:p.lastNoiseAt,source:p.lastNoiseSource}),now,{...options,motionAt:elapsed,smokes:rows.map(p=>p.rescueTool?.effect).filter(e=>e?.kind==='smoke')}):[];
       if(!plans.length)plans=tigerEncounters.packPlans(candidates,rows,elapsed,options);
@@ -4055,7 +4085,7 @@ async function updateOwnPresence(session, user, patch={}){
       if(plans.length||broke)threats=tigerSnapshots(session,rows,now);
     }
     let threat = threats
-      .filter((t)=>!t.defeated)
+      .filter((t)=>!t.defeated&&t.trappedUntil<=now)
       .sort((a,b)=>distance(player,a)-distance(player,b))[0];
     const tigerKills = threats.filter((t)=>t.defeated && !t.captured).length;
     const aggressionPerKill = Number.isFinite(Number(mission.aggressionPerKill))
@@ -4079,7 +4109,7 @@ async function updateOwnPresence(session, user, patch={}){
       player.pendingTigerAttack=null;player.lastHazardAt=now;
     }else if(player.pendingTigerAttack){
       const pending=player.pendingTigerAttack;
-      const attacker=threats.find(t=>t.id===pending.tigerId);
+      const attacker=threats.find(t=>t.id===pending.tigerId&&t.trappedUntil<=now);
       const resolution=tigerEncounters.resolveAttack(pending,attacker,player,now,attackRun);
       if(resolution!=='warning'){
         attackHit=resolution==='hit'&&attacker&&distance(player,attacker)<=huntRange;
@@ -4256,6 +4286,9 @@ async function applyActionUnlocked(session, user, action, payload={}){
       current.armor=Math.min(100,current.armor+result.armor);
       if(payload.kind==='medkit'&&result.heal>0){
         current.gearAction=visibleGear.receipt('medkit',now,'',latest.startedAt);
+      }
+      if(payload.kind==='armor'&&result.armor>0){
+        current.gearAction=visibleGear.receipt('armor',now,'',latest.startedAt);
       }
       if(await compareAndSetState(key,before,normalizePlayer(current,uid,slot)))return latest;
     }
@@ -4555,11 +4588,15 @@ async function applyActionUnlocked(session, user, action, payload={}){
     let effect={x:player.x,y:player.y},message='',healTarget=null;
     if(tool.id==='smoke'){
       message='Smoke cover deployed for 8 seconds. Tiger pounces cannot hit soldiers inside the smoke.';
+    }else if(tool.id==='trap'){
+      if(waterTerrain.swimming(missionSceneWater(missionDefinition(session),session),player.x,player.y))throw Error('Place the Field Trap on dry ground.');
+      effect.r=rescueTools.DEFS.trap.radius;
+      message='Field Trap set. It will briefly hold the first tiger that enters its range.';
     }else if(tool.id==='med-drone'){
       healTarget=rescueTools.healingTarget(players,civilians,player);
       if(!healTarget)throw new Error('Nobody injured is within 360m. No Med Drone charge was used.');
       const target=healTarget.target,healed=Math.min(healTarget.kind==='soldier'?38:48,(target.maxHp||target.hpMax)-target.hp);
-      effect={x:target.x,y:target.y,name:target.name||'Soldier',healed,targetId:target.userId||target.id};
+      effect={x:target.x,y:target.y,origin:{x:player.x,y:player.y},name:target.name||'Soldier',healed,targetId:target.userId||target.id};
       message=`Med Drone: ${effect.name} +${healed} HP.`;
     }else{
       const target=fieldRadio.guide({players,civilians,tigers:derived.tigers,mission:missionDefinition(session),checkpoints:missionDefinition(session).checkpoints,checkpointCompletedIds:derived.checkpointCompletedIds,capturedIds:derived.capturedIds,rescueHouse:rescueHouseFor(missionDefinition(session)),extraction:missionDefinition(session).extraction},uid);
@@ -4574,6 +4611,7 @@ async function applyActionUnlocked(session, user, action, payload={}){
       else{healTarget.target.hp=Math.min(healTarget.target.maxHp,healTarget.target.hp+effect.healed);await writePlayer(session.code,healTarget.target);}
     }
     player.rescueTool=rescueTools.used(tool,effect,message,now);
+    player.gearAction=visibleGear.receipt(tool.id,now,'',session.startedAt);
     if(tool.id==='smoke'){
       const rows=players.map(p=>p.userId===player.userId?player:p);
       recordSmokeBreaks(session,player,rows,derived.tigers,now);
@@ -4701,7 +4739,9 @@ async function applyActionUnlocked(session, user, action, payload={}){
     await writeCoopProfile(profile, user);
     player.lastHitTigerId=target.id;
     player.lastHitKind='tranq';
-    player.gearAction=null;
+    player.gearAction=profile.ammo.tranq>0
+      ?visibleGear.receipt('reload',now,'W_TRQ_RIFLE',session.startedAt,'',160)
+      :null;
     recordCombatPresentation(session,player,target,'tranq',now,{captured:true});
     await writePlayer(session.code, player);
   }else if(action === "rescue"){

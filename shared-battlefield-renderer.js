@@ -1,12 +1,13 @@
 (function(root,factory){
-  const api=factory(typeof module==='object'&&module.exports?require('./water-terrain'):root.TigerWaterTerrain,typeof module==='object'&&module.exports?require('./chapter-maps'):root.TigerChapterMaps,typeof module==='object'&&module.exports?require('./tiger-encounters'):root.TigerEncounters,typeof module==='object'&&module.exports?require('./mission-routes'):root.TigerMissionRoutes,typeof module==='object'&&module.exports?require('./field-operations'):root.TigerFieldOperations,typeof module==='object'&&module.exports?require('./vehicle-art'):root.TigerVehicleArt,typeof module==='object'&&module.exports?require('./mission-map-truth'):root.TigerStrikeMissionMapTruth);
+  const api=factory(typeof module==='object'&&module.exports?require('./water-terrain'):root.TigerWaterTerrain,typeof module==='object'&&module.exports?require('./chapter-maps'):root.TigerChapterMaps,typeof module==='object'&&module.exports?require('./tiger-encounters'):root.TigerEncounters,typeof module==='object'&&module.exports?require('./mission-routes'):root.TigerMissionRoutes,typeof module==='object'&&module.exports?require('./field-operations'):root.TigerFieldOperations,typeof module==='object'&&module.exports?require('./vehicle-art'):root.TigerVehicleArt,typeof module==='object'&&module.exports?require('./mission-map-truth'):root.TigerStrikeMissionMapTruth,typeof module==='object'&&module.exports?require('./visible-gear'):root.TigerVisibleGear);
   if(typeof module==="object"&&module.exports)module.exports=api;
   if(root)root.TigerStrikeBattlefieldRenderer=api;
-})(typeof globalThis!=="undefined"?globalThis:this,function(waterTerrain,chapterMaps,encounters,routes,fields,vehicleArt,missionTruth){
+})(typeof globalThis!=="undefined"?globalThis:this,function(waterTerrain,chapterMaps,encounters,routes,fields,vehicleArt,missionTruth,visibleGear){
   "use strict";
 
-  const VERSION="18.53";
+  const VERSION="18.54";
   const TAU=Math.PI*2;
+  const defaultWeaponRig=Object.freeze({style:'carbine',muzzle:32,grip:18,trim:'#9aaea8',pitch:.80,part:'mag'});
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,Number(value)||0));
   // World-space projection from light above and to the left.
   const SHADOW_X=.58,SHADOW_Y=.34;
@@ -623,7 +624,8 @@
     line(ctx,dark,2,[[-10,-6],[-13,-10],[-14,-21]]);
   }
 
-  function drawWeaponRig(ctx,box,style,finish,trim,detail,handling){
+  function drawWeaponRig(ctx,box,rig,finish,trim,detail,handling){
+    const {style,muzzle,optic}=rig;
     if(finish==='wildlife_tranq'&&style!=='shotgun'&&style!=='sidearm'){
       drawWildlifeRifle(ctx,0,0);
       return;
@@ -642,8 +644,28 @@
       box(3,1,5,5,'#26333b',1);
     }else if(style==='sidearm'){
       box(1,0,6,8,'#293b44',1);box(0,-6,15,6,steel,1.3);
-      box(11,-7,6,2,'#27343b',.8);line(ctx,'#c1d0c9',.8,[[2,-5],[14,-5]]);
-      box(13,-4,5,2.7,'#29343c',1);
+      box(muzzle-7,-7,6,2,'#27343b',.8);line(ctx,rig.trim,.9,[[2,-5],[muzzle-4,-5]]);
+      box(13,-4,muzzle-13,3,rig.part==='dart'?'#477d7b':'#29343c',1);
+    }else if(style==='launcher'){
+      box(-12,-4,14,7,'#293641',2);box(-1,-8,muzzle,12,steel,3);
+      box(muzzle-5,-9,7,14,'#243748',2);box(muzzle-3,-7,3,10,rig.trim,1);
+      box(3,-7,19,3,rig.trim,1);box(10,-12,9,3,'#263845',1);
+      box(4,2,7,6,'#293c44',1);line(ctx,rig.trim,1.2,[[10,1],[22,1]]);
+    }else if(style==='rail'){
+      box(-13,-5,13,7,'#20343f',2);box(-1,-7,24,9,steel,2);
+      box(21-shuffle*3,-7,muzzle-18,3,'#779298',1);box(21,-2,muzzle-18,3,'#334f5b',1);
+      line(ctx,rig.trim,1.2,[[22,-3.5],[muzzle-1,-3.5]]);
+      box(muzzle-2,-8,4,10,'#273c47',1);
+      box(8,-12,optic,3,'#263841',1);box(7,2,8,6,loose>.22?'#14222b':rig.trim,1);
+      if(detail)for(let i=4;i<18;i+=4)line(ctx,'#9db2b3',.7,[[i,-7],[i+1,-4]]);
+    }else if(style==='marksman'||style==='tranq'){
+      box(-13,-5,14,6,'#30423e',1.5);box(-1,-6,23,8,steel,2);
+      box(21,-5,muzzle-21,3,rig.trim,1);box(muzzle-3,-6,4,5,'#294047',1);
+      box(8,-11,optic,4,'#233a43',1);box(8+optic-2,-11,3,4,rig.trim,.75);
+      box(5,2,6,5,'#263943',1);
+      if(loose<.22)box(12,2,style==='tranq'?11:6,5,rig.trim,1);
+      line(ctx,rig.trim,1.1,[[1,-5],[17,-5]]);
+      if(detail)line(ctx,'#b5c3bd',.8,[[3,-2],[11,-2],[14,0]]);
     }else{
       box(-10,-5,8,5,'#293c44',1);line(ctx,trim,.7,[[-8,-3],[-3,-3]]);
       box(-3,-6,25,7,steel,1);box(22,-5,9,3,'#a4b5b4',1);box(29,-6,3,5,'#192832',1);
@@ -655,9 +677,6 @@
         for(const x of [2,6,10,14])line(ctx,'#a9b5ac',.55,[[x,-6],[x+1.5,-6]]);
         box(2,-3,5,1.8,'#0a151b',.5);
       }
-      if(style==='tranq'){
-        box(10,-9,17,3,'#92c9c2',1);box(12,-8,6,3,'#395e67',1);
-      }
     }
     const finishColor={guardian:'#35c4bc',recruit_finish:'#e99542',monsoon_finish:'#9de8bd'}[finish];
     if(finishColor){
@@ -665,6 +684,47 @@
       box(1,-5,length,2.8,finishColor,1);line(ctx,'#f1e4b8',.8,[[3,-4],[length-1,-4]]);
       if(finish==='guardian'&&style==='carbine')box(11,-9,10,3,'#8fe5d4',1);
     }
+  }
+
+  function drawReloadProp(ctx,box,rig){
+    if(rig.part==='shell'||rig.part==='dart'){
+      box(-1,0,rig.part==='shell'?8:12,3,rig.part==='shell'?'#a54939':rig.trim,.7);
+      box(-1,0,3,3,'#e8d092',.6);
+    }else{
+      const width={cell:9,canister:8,'box-mag':7,mag:5,'short-mag':4}[rig.part];
+      const height=rig.part==='short-mag'?6:10;
+      box(-2,1,width,height,'#263a43',1.4);
+      line(ctx,rig.trim,1.6,[[-1,2],[width-3,2]]);
+      line(ctx,'#9eb5b3',.8,[[0,4],[0,height-1]]);
+    }
+  }
+
+  function drawHandheldGear(ctx,box,pose,{body,dark,trim,now,elite}){
+    const {x,y,open,kind,release}=pose;
+    const raised=kind==='flare'||kind==='smoke';
+    const hands=raised?[[[9,-8],[18,-1],[x+3,y+4]]]:
+      [[[-9,-8],[-13,1],[x-8,y+1]],[[9,-8],[17,1],[x+8,y+1]]];
+    for(const points of hands){line(ctx,dark,7,points);line(ctx,body,4.5,points);}
+    const variant=elite.equipment==='rescue_equipment'?'rescue_equipment':elite.soldier==='storm_medic'?'storm_medic':'base';
+    if(kind==='medkit'){
+      box(x-9,y-6,19,13,'#173740',2.8);box(x-8,y-5,17,10,'#edf4de',1.8);
+      box(x-1,y-4,3,8,'#27645c',.7);box(x-4,y-1.5,9,2.8,'#27645c',.7);
+      if(open>.08)box(x+2,y-5-7*open,8,4,'#f4f1db',1.4);
+    }else if(kind==='armor'){
+      ctx.save();ctx.globalAlpha*=1-release*.78;
+      box(x-8,y-9,17,18,'#172f3b',3);box(x-7,y-8,15,15,'#7193aa',2.4);
+      line(ctx,'#bfdae6',1.5,[[x-5,y-5],[x,y-7],[x+5,y-5]]);
+      line(ctx,'#2c5068',1.25,[[x-5,y+3],[x,y+6],[x+5,y+3]]);
+      ctx.restore();
+      if(release>.1)line(ctx,trim,1.1,[[-7,-11],[-6,1],[7,1],[8,-11]]);
+    }else if(kind==='smoke'||kind==='flare'){
+      if(release<.93||kind==='flare')drawRescueDevice(ctx,{x,y},{kind,active:kind==='flare'&&open>.1,scale:.70,variant,now});
+    }else if(kind==='trap'){
+      if(release<.82)drawFieldTrap(ctx,{x,y:y+1},{ground:false,scale:.54,deploy:open});
+    }else if(kind==='med-drone'&&release<.85){
+      drawMedDrone(ctx,{x,y:y-2-release*12},{scale:.34+open*.12,variant,now,fold:1-open,ground:false});
+    }
+    for(const points of hands){const [hx,hy]=points.at(-1);box(hx-2,hy-1,4.5,3,'#26353c',1);}
   }
 
   function drawSoldier(ctx,entity={},options={}){
@@ -675,13 +735,13 @@
     const blend=clamp(options.blend??(options.walking?1:0),0,1),phase=Number(options.phase)||0;
     const downed=!!entity.downed;
     const handling=downed||options.shotKick>.05||options.lowerWeapon||options.riverPose?.swim>.3?null:options.gearPose;
-    const care=handling?.kind==='medkit'?handling:null;
+    const field=handling?.field?handling:null;
     const tendingGear=handling?.weight>.08;
     const interaction=tendingGear?null:options.interaction;
     const grip=downed||options.shotKick>.05||!interaction?0:interaction.strength*(1-clamp(blend/.66,0,1));
     const face=grip>.08?Math.atan2(interaction.dy,interaction.dx):Number(entity.face)||0;
     const reach=downed||tendingGear||options.shotKick>.05?0:clamp(options.assist?.reach,0,1)*(1-clamp(blend/.42,0,1));
-    const kneel=reach*12;
+    const kneel=reach*12+(field?.bend||0);
     const view=!downed&&actorDirection(ctx,entity,options,'soldier',reach>.08?Math.atan2(options.assist.dy,options.assist.dx):face);
     const facing=view?.mirror??(reach>.08&&Math.abs(options.assist.dx)>8?Math.sign(options.assist.dx):
       options.facing===-1?-1:options.facing===1?1:Math.cos(face)<0?-1:1);
@@ -859,14 +919,14 @@
     const aimed=Math.atan2(Math.sin(face),view?Math.cos(face)*facing:Math.abs(Math.cos(face)))*(1-reach)+.88*reach;
     const aim=salute>0?.8:grip>.08?.99:options.lowerWeapon?.7+(options.riverPose?.paddle||0)*.12:aimed+(.81-aimed)*support;
     const recoil=clamp(options.shotKick,0,1)*2;
-    const style=handling?.style||globalThis.TigerVisibleGear?.weaponStyle(options.weaponId)||'carbine';
+    const rig=handling?.rig||visibleGear?.weaponRig(options.weaponId)||defaultWeaponRig;
     const lower=handling?.weight||0;
-    const tilt=aim+((care?1.05:style==='shotgun'?.52:.80)-aim)*lower;
-    const holdX=style==='sidearm'?11:style==='shotgun'?22:18;
+    const tilt=aim+((field?1.05:rig.pitch)-aim)*lower;
+    const holdX=rig.grip;
     const handX=holdX-11*(handling?.reach||0)-4*(handling?.slide||0);
     const handY=-1+11*(handling?.reach||0);
-    ctx.save();ctx.translate((view?.rear||0)*6-(care?15:3)*lower,-5+5*lower);ctx.rotate(tilt+reaction*.14);ctx.translate(-recoil,0);
-    if(!care){
+    ctx.save();ctx.translate((view?.rear||0)*6-(field?15:3)*lower,-5+5*lower);ctx.rotate(tilt+reaction*.14);ctx.translate(-recoil,0);
+    if(!field){
       if(support<.25||supportSide>0){
         line(ctx,dark,6,[[-9,-4],[-11,3],[3,3]]);
         line(ctx,body,4,[[-9,-4],[-11,3],[3,3]]);
@@ -877,36 +937,18 @@
       }
       box(-5,0,8,4,'#26353c');
     }
-    drawWeaponRig(ctx,box,style,elite.weapon,trim,detail,handling);
-    if(!care&&salute<=0&&reach<=.08&&grip<=.08&&(support<.25||supportSide<0)){
+    drawWeaponRig(ctx,box,rig,elite.weapon,trim,detail,handling);
+    if(!field&&salute<=0&&reach<=.08&&grip<=.08&&(support<.25||supportSide<0)){
       box(handX-2,handY-2,5,4,'#23343a',1);
       if(detail)line(ctx,'#9caf9f',.7,[[handX-1,handY-1],[handX+2,handY-1]]);
       if(handling?.kind==='reload'&&handling.item>.15){
         ctx.save();ctx.translate(handX,handY);ctx.rotate(-.38);
-        if(style==='shotgun'){
-          box(-1,0,8,3,'#c29654',.6);box(1,0,6,3,'#a54939',.6);
-        }else{
-          box(-2,1,5,9,'#263a43',1);line(ctx,'#b7c7bd',1,[[-1,2],[2,2]]);line(ctx,'#7c9295',.75,[[0,3],[1,8]]);
-        }
+        drawReloadProp(ctx,box,rig);
         ctx.restore();
       }
     }
     ctx.restore();
-    // Keep the light medical pouch readable beside the uniform, even at phone scale.
-    if(care){
-      const kitX=-9+26*care.reach,kitY=8-16*care.reach;
-      const arm=[[-9,-8],[-13,1],[kitX-7,kitY+1]],other=[[9,-8],[17,1],[kitX+8,kitY+1]];
-      for(const points of [arm,other]){line(ctx,dark,7,points);line(ctx,body,4.5,points);}
-      box(kitX-9,kitY-6,19,13,'#173740',2.8);
-      box(kitX-8,kitY-5,17,10,'#edf4de',1.8);
-      box(kitX-1,kitY-4,3,8,'#27645c',.7);box(kitX-4,kitY-1.5,9,2.8,'#27645c',.7);
-      line(ctx,'#91b3a8',.9,[[kitX-7,kitY+4],[kitX+8,kitY+4]]);
-      if(care.open>.08){
-        box(kitX+2,kitY-5-7*care.open,8,4,'#f4f1db',1.4);
-        line(ctx,'#9fbdad',.8,[[kitX+4,kitY-4-7*care.open],[kitX+4,kitY-2-7*care.open]]);
-      }
-      box(kitX-9,kitY,4,3,'#26353c',1);box(kitX+7,kitY,5,3,'#26353c',1);
-    }
+    if(field)drawHandheldGear(ctx,box,field,{dark,body,trim,now:options.now,elite});
     if(reach>.08&&salute<=0){
       const hx=18+Math.min(17,Math.abs(options.assist.dx)*.35)*reach;
       const hy=-8+clamp(options.assist.dy/scale,-22,16)*reach;
@@ -3227,12 +3269,15 @@
   function drawMedDrone(ctx,entity={},options={}){
     const x=Number(entity.x)||0,y=Number(entity.y)||0,now=Number(options.now??Date.now()),storm=options.variant==='storm_medic',rescue=options.variant==='rescue_equipment',scale=Math.max(.2,Math.min(3,Number(options.scale)||1));
     const reduced=globalThis.TigerCombatFeel?.settings()?.reducedFlashes;
-    ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);ellipse(ctx,0,28,22,4,'rgba(5,23,30,.2)');
+    const fold=clamp(options.fold??0,0,1);
+    ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);ctx.rotate(Number(options.bank)||0);
+    if(options.ground!==false)ellipse(ctx,0,28,22,4,'rgba(5,23,30,.2)');
     const spin=reduced?.3:now/100;
     for(const side of[-1,1])for(const row of[-1,1]){
-      const px=side*22,py=row*10;line(ctx,'#294b5b',4,[[side*5,row*3],[px,py]]);
-      ellipse(ctx,px,py,11,4,'rgba(186,220,215,.22)');ellipse(ctx,px,py,7,3,'#4c747e');
-      line(ctx,'#c4ded7',1.6,[[px-Math.cos(spin)*11,py-Math.sin(spin)*3],[px+Math.cos(spin)*11,py+Math.sin(spin)*3]]);
+      const px=side*(22-11*fold),py=row*(10-3*fold),radius=11-5*fold;
+      line(ctx,'#294b5b',4,[[side*5,row*3],[px,py]]);
+      ellipse(ctx,px,py,radius,4,'rgba(186,220,215,.22)');ellipse(ctx,px,py,7-3*fold,3,'#4c747e');
+      line(ctx,'#c4ded7',1.6,[[px-Math.cos(spin)*radius,py-Math.sin(spin)*3],[px+Math.cos(spin)*radius,py+Math.sin(spin)*3]]);
       ellipse(ctx,px,py,2,2,'#183442');
     }
     const shell=ctx.createLinearGradient(-12,-8,12,11);shell.addColorStop(0,rescue?'#99d5c7':storm?'#dceee7':'#e3e8dc');shell.addColorStop(.55,rescue?'#287f80':storm?'#548b9c':'#9aafa9');shell.addColorStop(1,'#284b60');
@@ -3241,6 +3286,22 @@
     if(rescue){line(ctx,'#e2c68a',1.5,[[-12,-6],[-12,9],[12,9],[12,-6]]);for(const side of[-1,1]){line(ctx,'#d9b96d',1.5,[[side*13,0],[side*22,0],[side*22,8]]);ellipse(ctx,side*22,0,2,2,'#e9cc87');}ctx.fillStyle='#e5d6a2';rounded(ctx,-5,-6,10,2,1);ctx.fill();}
     ellipse(ctx,0,12,4,3,'#172f40');ellipse(ctx,0,12,2,1.5,storm?'#8debd6':'#b7dbdd');line(ctx,'#597e88',1.5,[[-9,10],[-11,17],[10,17],[8,10]]);
     ctx.restore();
+  }
+  function drawFieldTrap(ctx,{x,y},options={}){
+    const scale=options.scale??1,deploy=clamp(options.deploy??1,0,1);
+    const grip=12+deploy*9,active=options.triggered?'#f3c27c':'#94d8cd';
+    ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);
+    if(options.ground!==false)ellipse(ctx,1,10,24,6,'rgba(3,21,28,.42)');
+    const frame=ctx.createLinearGradient(0,-11,0,10);
+    frame.addColorStop(0,'#96aba0');frame.addColorStop(.35,'#4d6968');frame.addColorStop(1,'#1b3742');
+    ctx.fillStyle=frame;rounded(ctx,-grip,-8,grip*2,16,4);ctx.fill();
+    ctx.fillStyle='#183039';rounded(ctx,-grip+4,-5,grip*2-8,10,2);ctx.fill();
+    for(const side of [-1,1]){
+      line(ctx,'#a5b7ad',2.6,[[side*8,-6],[side*(grip-2),-3],[side*(grip-2),6],[side*8,7]]);
+      line(ctx,active,1.2,[[side*6,-5],[side*(grip-5),-3]]);
+    }
+    for(const row of [-4,0,4])line(ctx,'#607e80',1.2,[[-6,row],[6,row]]);
+    ellipse(ctx,0,0,2.5,2.5,active);ctx.restore();
   }
   function drawRescueDevice(ctx,entity={},options={}){
     const x=Number(entity.x)||0,y=Number(entity.y)||0,rescue=options.variant==='rescue_equipment',flare=options.kind==='flare',now=Number(options.now)||0,scale=clamp(options.scale??1,.2,4);
@@ -3932,5 +3993,5 @@
     ctx.restore();
   }
 
-  return Object.freeze({VERSION,beginTerrainReactions,endTerrainReactions,drawRiverCrossingGround,drawCanopyForeground,drawFieldCanopy,nearFieldCanopy,drawMountainForeground,drawFieldFooting,nearFieldFooting,reserveCanopyLabel,drawTrailGate,drawFieldCrate,fieldInteractionPose,contactStep,drawGroundShadow,drawMountainRock,drawRescueDevice,drawCaptureCageFinish,drawCommanderBanner,drawWildlifeRifle,drawMedDrone,drawSoldierPortrait,drawVehicle,drawVehicleShadow,drawHelicopterPad,helicopterLandingPose,helicopterTakeoffPose,drawCorridorTruck,roadVehiclePose,truckExitLane,drawBoardingTransport,rescueBoatDeparturePose,rescueFerryPose,drawRescueBoatScene,drawCaptureCage,sceneryOpacity,routeBlockers,drawCollisionBoundary,drawObjectiveBeacon,storyFamilyForLevel,drawGroundTexture,drawTerrainPath,drawMapTree,drawMapHouse,drawMapWaterSurface,drawMapWater,drawWaterBridges,drawRainPuddles,drawMapLighting,stormWeather,fieldWeather,drawWeatherLighting,drawShelterGlow,drawStormRain,drawNightRescueGround,nightRoadsideTruck,drawRoadsideLights,territorySites,drawTerritoryClues,drawStoryMapFoundation,drawSoldier,drawCivilian,drawShelterArrival,drawMissionShelter,noteTigerSteering,sampleTigerTurn,trackTigerTurn,tigerVisualState,drawTiger,drawBattlefieldFinish});
+  return Object.freeze({VERSION,beginTerrainReactions,endTerrainReactions,drawRiverCrossingGround,drawCanopyForeground,drawFieldCanopy,nearFieldCanopy,drawMountainForeground,drawFieldFooting,nearFieldFooting,reserveCanopyLabel,drawTrailGate,drawFieldCrate,fieldInteractionPose,contactStep,drawGroundShadow,drawMountainRock,drawRescueDevice,drawFieldTrap,drawCaptureCageFinish,drawCommanderBanner,drawWildlifeRifle,drawMedDrone,drawSoldierPortrait,drawVehicle,drawVehicleShadow,drawHelicopterPad,helicopterLandingPose,helicopterTakeoffPose,drawCorridorTruck,roadVehiclePose,truckExitLane,drawBoardingTransport,rescueBoatDeparturePose,rescueFerryPose,drawRescueBoatScene,drawCaptureCage,sceneryOpacity,routeBlockers,drawCollisionBoundary,drawObjectiveBeacon,storyFamilyForLevel,drawGroundTexture,drawTerrainPath,drawMapTree,drawMapHouse,drawMapWaterSurface,drawMapWater,drawWaterBridges,drawRainPuddles,drawMapLighting,stormWeather,fieldWeather,drawWeatherLighting,drawShelterGlow,drawStormRain,drawNightRescueGround,nightRoadsideTruck,drawRoadsideLights,territorySites,drawTerritoryClues,drawStoryMapFoundation,drawSoldier,drawCivilian,drawShelterArrival,drawMissionShelter,noteTigerSteering,sampleTigerTurn,trackTigerTurn,tigerVisualState,drawTiger,drawBattlefieldFinish});
 });
