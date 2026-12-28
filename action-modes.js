@@ -4,9 +4,18 @@
  const upgrades=Object.freeze([{id:'assault',name:'Steady Fire',description:'+8% weapon damage per rank (max +24%).'},{id:'mobility',name:'Fleet Foot',description:'+6% movement speed per rank (max +18%).'},{id:'recovery',name:'Field Recovery',description:'Restore 10 HP per rank after later cleared waves (max 30).'}]);
  function routeBudget(mission={},state={},base=120){
   let points=(state.civilians||[]).filter(c=>c?.alive!==false&&Number.isFinite(c.x)&&Number.isFinite(c.y)).map(c=>({x:c.x,y:c.y})),at=state.me||{x:0,y:0},travel=0;
+  // Include the hunt and clue search even when the evacuation is nearby.
+  for(const p of [...(state.tigers||[]),...(state.tigerDenRaid?.clues||[])])
+    if(p?.alive!==false&&Number.isFinite(p.x)&&Number.isFinite(p.y))points.push({x:p.x,y:p.y});
   while(points.length){points.sort((a,b)=>Math.hypot(a.x-at.x,a.y-at.y)-Math.hypot(b.x-at.x,b.y-at.y));const next=points.shift();travel+=Math.hypot(next.x-at.x,next.y-at.y);at=next;}
   if(state.evacZone&&Number.isFinite(state.evacZone.x)&&Number.isFinite(state.evacZone.y))travel+=Math.hypot(state.evacZone.x-at.x,state.evacZone.y-at.y);
-  return clamp(Math.ceil(Math.max(base,45+travel/85+count(mission.tigers)*12+count(mission.captureRequired)*10+count(mission.trapTriggerRequired)*8+(mission.boss?35:0))),120,600);
+  const prep=mission.number===1?200:135;
+  const rescue=count(mission.civilians)*14;
+  const combat=Math.max(count(mission.tigers),(state.tigers||[]).length)*22+
+    count(mission.captureRequired)*20+(mission.bossTwin||mission.finalBoss?100:mission.boss?55:0);
+  const tasks=(count(mission.trapPlaceRequired)+count(mission.trapTriggerRequired))*12+
+    count(mission.denCluesRequired)*16+(mission.convoyMission?90:0)+(mission.lowVisibility?25:0);
+  return clamp(Math.ceil(Math.max(base,prep+travel/55+rescue+combat+tasks)),180,1500);
  }
  function medalTargets(mission={}){const possible=Math.max(1,count(mission.civilians)+count(mission.tigers)),platinum=clamp(possible,1,8);return {Platinum:platinum,Gold:Math.max(1,Math.ceil(platinum*.625)),Silver:Math.max(1,Math.ceil(platinum*.375))};}
  function medal(mission,remaining,limit,peak){const target=medalTargets(mission),ratio=Math.max(0,remaining)/Math.max(1,limit);return ratio>=.52&&peak>=target.Platinum?'Platinum':ratio>=.34&&peak>=target.Gold?'Gold':ratio>=.18&&peak>=target.Silver?'Silver':'Bronze';}

@@ -1652,7 +1652,14 @@
       // A broad leather nose, divided muzzle, restrained whiskers and visible canines.
       ctx.fillStyle='#463b36';ctx.beginPath();ctx.moveTo(16,2);ctx.quadraticCurveTo(19,.3,21,3);ctx.lineTo(18.5,5.3);ctx.closePath();ctx.fill();line(ctx,'#aa8277',.65,[[16.8,2],[19.4,2.1]]);
       line(ctx,stripe,.8,[[18.5,5],[18,8],[12,9]]);
-      if((state.aggressive||state.striking)&&!rest){ellipse(ctx,13,11,5.8,state.strikeKind==='bite'&&state.striking?6:3,'#542e2c');line(ctx,cream,1.2,[[10,9],[11,12]]);line(ctx,cream,1.2,[[16,9],[15,12]]);}
+      if((state.aggressive||state.striking)&&!rest){
+        const mouth=state.strikeKind==="bite"&&state.striking?Math.sin(Math.PI*flight):0;
+        const jaw=2.8+mouth*4;
+        ellipse(ctx,13,10+mouth*1.5,5.8,jaw,'#542e2c');
+        line(ctx,cream,1.2,[[10,9],[11,12+mouth]]);
+        line(ctx,cream,1.2,[[16,9],[15,12+mouth]]);
+        if(mouth>.2)line(ctx,'#dda297',1.8,[[11,11+jaw*.72],[15,11+jaw*.72]]);
+      }
       for(let i=0;i<3;i++)line(ctx,'rgba(255,243,216,.74)',.5,[[12,6+i],[26-i,3+i*3]]);
       for(const [dx,dy]of [[10,6],[13,5],[12,8]])ellipse(ctx,dx,dy,.45,.45,stripe);
       ctx.restore();

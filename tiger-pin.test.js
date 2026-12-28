@@ -1,0 +1,60 @@
+const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
+const game=fs.readFileSync('game.js','utf8');
+function routine(name){
+ const start=game.indexOf('function '+name+'(');
+ assert(start>=0,name);
+ return game.slice(start,game.indexOf('\n}',start)+2);
+}
+test('Survival retains the current wave after the performance cap, deduplicated and on screen',()=>{
+ const S={mode:'Survival',tigers:[],carcasses:[]};
+ const c={S,pointInViewportPad:x=>x<100,MAX_PERSIST_CARCASSES:3};
+ const make=routine('registerTigerCarcass').match(/const \w+=(\w+)\(tiger,/)[1];
+ c[make]=t=>({x:t.x,id:t.id});
+ vm.runInNewContext(routine('registerTigerCarcass')+routine('visibleBodies'),c);
+ for(let id=0;id<20;id++){
+   const t={id,x:id,alive:false};
+   S.tigers.push(t);
+   c.registerTigerCarcass(t);
+ }
+ S.tigers.push({alive:false,captured:true},{alive:true});
+ assert.equal(S.carcasses.length,3);
+ assert.equal(c.visibleBodies({}).length,20);
+ S.tigers=[];
+ assert.equal(c.visibleBodies({}).length,3);
+});
+test('three ordered inputs beat a pin, late presses lose once and a new encounter resets progress',()=>{
+ let ms=0,frame,buttons,timeout;
+ const box={style:{},showModal(){},close(){},remove(){},querySelectorAll:()=>buttons,
+   querySelector:()=>({getContext:()=>new Proxy({},{get:()=>()=>({addColorStop(){}})})})};
+ const window={TigerStrikeBattlefieldRenderer:{drawTiger(){},drawSoldier(){}},addEventListener(){},removeEventListener(){}};
+ const c={window,document:{createElement:()=>box,body:{append(){}}},performance:{now:()=>ms},
+ navigator:{},requestAnimationFrame:f=>{frame=f},cancelAnimationFrame(){},setTimeout:f=>{timeout=f},clearTimeout(){}};
+ vm.runInNewContext(fs.readFileSync('tiger-pin.js','utf8'),c);
+ const results=[];
+ for(const time of [2999,3000]){
+   buttons=Array.from({length:3},()=>({style:{}}));
+   ms=0;
+   assert(window.TigerPin.show('solo',{},{},v=>results.push(v)));
+   frame();
+   for(const i of [2,0,0,1])buttons[i].onclick();
+   assert.equal(window.TigerPin.owner,'solo');
+   ms=time;buttons[2].onclick();timeout();
+ }
+ assert.deepEqual(results,[true,false]);
+});
+test('Squad release belongs to the pending pin and timeout takes armor once',()=>{
+ const server=fs.readFileSync('api/_lib/squad-session.js','utf8');
+ const c={damagePlayer:(p,n)=>{p.armor-=n}};
+ vm.runInNewContext(server.slice(server.indexOf('function resolveTigerDown('),server.indexOf('async function updateOwnPresence(')),c);
+ const p={hp:100,armor:40,tigerPin:{id:'one',until:4000,damage:8}};
+ const receipt={escapeId:'one',commands:'block,push,roll'};
+ c.resolveTigerPin(p,receipt,3900);
+ assert.equal(p.armor,40);
+ assert.equal(p.tigerPin,null);
+ p.tigerPin={id:'two',until:8100,damage:8};
+ c.resolveTigerPin(p,receipt,6700);
+ assert.equal(p.tigerPin.id,'two');
+ c.resolveTigerPin(p,receipt,8101);
+ assert.equal(c.resolveTigerPin(p,receipt,8500),false);
+ assert.equal(p.armor,32);
+});

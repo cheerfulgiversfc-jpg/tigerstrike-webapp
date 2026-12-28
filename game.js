@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5363";
+const TS_BUILD = "5364";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -11013,7 +11013,7 @@ function arcadeObjectiveProgressText(cfg){
   return bits.length ? ` • ${bits.join(" • ")}` : "";
 }
 
-function arcadeClockRunning(){return !S.paused&&!S.gameOver&&!S.missionEnded&&!document.hidden&&!startupLoadingGuardActive()&&!baseHqActive();}
+function arcadeClockRunning(){return window.TigerPin?.owner!=="solo"&&!S.paused&&!S.gameOver&&!S.missionEnded&&!document.hidden&&!startupLoadingGuardActive()&&!baseHqActive();}
 function arcadeMissionTimeLeftSec(){
   if(S.mode==='Arcade'&&window.TigerActionModes){const clock=window.TigerActionModes.arcadeClock(S,Date.now(),arcadeClockRunning());return clock?.remaining||0;}
   const limit=Math.max(0,Number(S.arcadeMissionLimitSec)||0),start=Number(S.arcadeMissionStartAt)||0;
@@ -22586,6 +22586,7 @@ function sanitizeRuntimeState(){
       t.x = pt.x;
       t.y = pt.y;
     }
+    if(S.mode==="Survival" && t.alive!==false && t.hp<=0 && !t.missionOutcome && !t.waveBody)registerTigerCarcass(t,"field");
     t.alive = t.alive !== false && t.hp > 0;
     return true;
   }).slice(0, MAX_PERSIST_TIGERS);
@@ -39049,7 +39050,9 @@ function tigerCarcassFrom(tiger, killer="player"){
 }
 function registerTigerCarcass(tiger, killer="player"){
   if(!Array.isArray(S.carcasses)) S.carcasses = [];
-  S.carcasses.push(tigerCarcassFrom(tiger, killer));
+  const body=tigerCarcassFrom(tiger,killer);
+  if(S.mode==="Survival")tiger.waveBody=body;
+  S.carcasses.push(body);
   if(S.carcasses.length > MAX_PERSIST_CARCASSES){
     S.carcasses = S.carcasses.slice(-MAX_PERSIST_CARCASSES);
   }
@@ -44071,6 +44074,7 @@ function gamepadLabel(id=""){
 }
 
 function pollGamepadControls(){
+  if(window.TigerPin?.owner)return;
   if(window.TigerLiveSquad?.isOpen?.()){GAMEPAD_STATE.lx=0;GAMEPAD_STATE.ly=0;window.TigerLiveSquad.pollController?.();return;}
   if(document.hidden){GAMEPAD_STATE.lx=0;GAMEPAD_STATE.ly=0;return;}
   if(document.getElementById('rescueExpeditionDialog')?.open||document.getElementById('rescuePartnersDialog')?.open||document.getElementById('waitingPracticeDialog')?.open||document.getElementById('rescueCardDialog')?.open||document.getElementById('playerLaunchHub')?.open||document.getElementById('recruitPracticeDialog')?.open||document.getElementById('rescueEventBoard')?.open||document.getElementById('personalRescueHQ')?.open||document.getElementById('eliteArmory')?.open||document.getElementById('touchLayoutDialog')?.open||document.getElementById('fieldOperationsDialog')?.open){GAMEPAD_STATE.lx=0;GAMEPAD_STATE.ly=0;return;}
@@ -44537,7 +44541,7 @@ function keyboardMoveTick(){
   }
 
   S.stamina = clamp(
-    S.stamina - (((sprinting ? STAMINA_DRAIN_SPRINT : STAMINA_DRAIN_WALK) * storyStaminaDrainMul()) * motionMul),
+    S.stamina - (((sprinting ? STAMINA_DRAIN_SPRINT : STAMINA_DRAIN_WALK) * storyStaminaDrainMul() * (S.mode==="Arcade" ? (sprinting ? 0.35 : 0) : 1)) * motionMul),
     0,
     100
   );
@@ -44596,7 +44600,7 @@ function movePlayer(){
   }
 
   S.stamina = clamp(
-    S.stamina - (((sprinting ? STAMINA_DRAIN_SPRINT : STAMINA_DRAIN_WALK) * storyStaminaDrainMul()) * motionMul),
+    S.stamina - (((sprinting ? STAMINA_DRAIN_SPRINT : STAMINA_DRAIN_WALK) * storyStaminaDrainMul() * (S.mode==="Arcade" ? (sprinting ? 0.35 : 0) : 1)) * motionMul),
     0,
     100
   );
@@ -44605,7 +44609,7 @@ function movePlayer(){
 function sprint(){
   if(S.paused || S.missionEnded || S.gameOver) return interactionFeedback("Sprint unavailable right now.", { warn:true });
   if(abilityOnCooldown("sprint")) return interactionFeedback(`Sprint cooling down (${abilityCooldownLabel("sprint")}).`, { warn:true });
-  const sprintCost = Math.max(4, STAMINA_COST_SPRINT * storyStaminaDrainMul());
+  const sprintCost = Math.max(S.mode==="Arcade"?2:4, STAMINA_COST_SPRINT * storyStaminaDrainMul() * (S.mode==="Arcade"?0.4:1));
   if(S.stamina < sprintCost) return interactionFeedback(`Not enough stamina to sprint. Need ${Math.ceil(sprintCost)} stamina.`, { warn:true });
   S.stamina -= sprintCost;
   S._sprintTicks=82;
@@ -48427,6 +48431,33 @@ function fieldPounceTarget(t){
   return null;
 }
 
+let lastPinRun, lastPinAt=-Infinity;
+function tryTigerPin(t,dmg,now){
+  if(t.faction==="government"||S.paused||S.gameOver||S.missionEnded||!dmg||
+     (lastPinRun===S._missionRunId&&now-lastPinAt<24000)||dist(t.x,t.y,S.me.x,S.me.y)>145)return false;
+  const run=S._missionRunId,owner=S;
+  const started=window.TigerPin?.show("solo",t,S.me,escaped=>{
+    if(owner!==S||S._missionRunId!==run||S.gameOver||S.missionEnded)return;
+    if(S.mode==="Arcade")window.TigerActionModes?.arcadeClock(S,Date.now(),arcadeClockRunning());
+    if(escaped===null||!t.alive)return;
+    S.rollInvulnUntil=Date.now()+950;
+    t.holdUntil=Date.now()+1100;
+    if(escaped){
+      applyCombatKnockback(t,S.me.x,S.me.y,44,16);
+      setEventText("Broke free!",1.5);
+    }else{
+      S.rollInvulnUntil=0;
+      triggerCombatInteraction("player_hit",{tiger:t,target:S.me,x:S.me.x,y:S.me.y,label:"BITE",damage:dmg});
+      applyPlayerDamage(dmg,true);
+    }
+  });
+  if(started){
+    lastPinRun=run;lastPinAt=now;
+    resetTouchStick();
+    if(S.mode==="Arcade")window.TigerActionModes?.arcadeClock(S,now,false);
+  }
+  return started;
+}
 function startTigerFieldPounce(t, target, targetKind, now=Date.now()){
   if(['retreat','circle','approach','investigate','search','regroup','rest','held'].includes(t?._encounterMotion?.kind)&&now<t._encounterMotion.until)return false;
   if(!t || !target || S.inBattle || S.paused || S.gameOver || S.missionEnded) return false;
@@ -48480,6 +48511,7 @@ function resolveTigerFieldPounce(t, now=Date.now()){
     }
     if(typeof soloTigerHitAllowed==='function'&&!soloTigerHitAllowed(now))return;
     const dmg = missionShelterDamage(tigerFieldPounceDamage(t, "player"),S.me,t);
+    if(typeof tryTigerPin==="function"&&tryTigerPin(t,dmg,now))return;
     applyCombatKnockback(S.me, t.x, t.y, isBossTiger(t) ? 34 : 24, 16);
     triggerCombatInteraction("player_hit", { tiger:t, target:S.me, x:S.me.x, y:S.me.y - 8, label:"AMBUSH", heavy:isBossTiger(t) || t.type === "Alpha", damage:dmg });
     applyPlayerDamage(dmg, true);
@@ -48512,7 +48544,7 @@ function regen(){
   const dt=(now-S._last)/1000;
   if(dt>=2.5){
     const ticks=Math.floor(dt/2.5);
-    S.stamina = clamp(S.stamina + ticks*3, 0, 100);
+    S.stamina = clamp(S.stamina + ticks*(S.mode==="Arcade"?6:3), 0, 100);
     S._last=now;
   }
 }
@@ -50806,11 +50838,12 @@ function tigerTurn(t, softened=false, opts={}){
   if(!opts.resolving){
     if(!S.inBattle || t._battleAttack || t.holdUntil > now) return 0;
     const kind=opts.kind||'strike';
-    const visualKind=kind==='strike'?((t._strikeSequence=Number(t._strikeSequence||0)+1)%2?'claw':'bite'):kind;
+    const sequence=kind==="strike"?(t._strikeSequence=Number(t._strikeSequence||0)+1):0;
+    const visualKind=kind==="strike"?["charge","claw","bite","pounce"][sequence%4]:kind;
     if(typeof soloTigerAttackSlotAvailable==='function'&&!soloTigerAttackSlotAvailable(t,now))return 0;
-    const fallback=kind==='charge'?700:kind==='pounce'?650:560;
-    const windup=typeof soloTigerAttackWarningMs==='function'?soloTigerAttackWarningMs(kind,fallback):fallback;
-    t._battleAttack={startedAt:now,resolveAt:now+windup,kind:visualKind,combatKind:kind,x:S.me.x,y:S.me.y,tigerX:t.x,tigerY:t.y,softened,damageMul:opts.dmgMul??1,maxRange:opts.maxRange??120};
+    const fallback=visualKind==='charge'?700:visualKind==='pounce'?650:560;
+    const windup=typeof soloTigerAttackWarningMs==='function'?soloTigerAttackWarningMs(visualKind,fallback):fallback;
+    t._battleAttack={startedAt:now,resolveAt:now+windup,kind:visualKind,combatKind:visualKind==="pounce"||visualKind==="charge"?visualKind:kind,x:S.me.x,y:S.me.y,tigerX:t.x,tigerY:t.y,softened,damageMul:opts.dmgMul??1,maxRange:opts.maxRange??120};
     t.attackTelegraphStart=now;t.attackTelegraphUntil=now+windup;t.attackTelegraphKind=visualKind;
     setBattleMsg(`${visualKind.toUpperCase()} incoming—time one roll to dodge; two rolls within 3 seconds disengage.`);
     return 0;
@@ -50891,6 +50924,7 @@ function tigerTurn(t, softened=false, opts={}){
   const maxDamage = (opts.kind === "charge") ? 92 : 75;
   dmg=clamp(dmg,6,maxDamage);
   dmg=missionShelterDamage(dmg,S.me,t);
+  if(opts.kind==="pounce"&&typeof tryTigerPin==="function"&&tryTigerPin(t,dmg,now))return 0;
   if(opts.kind === "charge") setTigerIntent(t, "Charge", 520);
   else if(opts.kind === "pounce") setTigerIntent(t, "Pounce", 480);
   else setTigerIntent(t, "Strike", 440);
@@ -50908,7 +50942,8 @@ function tigerTurn(t, softened=false, opts={}){
   emitCombatParticles(opts.kind === "pounce" || opts.kind === "charge" ? "danger" : "swipe", S.me.x, S.me.y - 8, { sourceX:t.x, sourceY:t.y });
   emitCombatFx(t.x, t.y, S.me.x, S.me.y - 4, "rgba(251,113,133,.95)", 3, "player");
   emitDamagePopup(S.me.x, S.me.y - 50, `-${dmg}`, "player");
-  const knockbackDist = opts.kind === "charge" ? 36 : (opts.kind === "pounce" ? 28 : 18);
+  const knockbackDist = opts.kind === "charge" ? 48 : (opts.kind === "pounce" ? 28 : opts.aim?.kind==="bite"?6:18);
+  if(opts.aim?.kind==="bite")S.stamina=Math.max(0,S.stamina-4);
   applyCombatKnockback(S.me, t.x, t.y, knockbackDist, 16);
   triggerCombatInteraction("player_hit", {
     tiger:t,
@@ -56956,6 +56991,13 @@ function drawEscortRouteLines(){
     ctx.restore();
   }
   ctx.restore();
+}
+// Retain the current wave visually even when the scent simulation trims old entries.
+function visibleBodies(options){
+  if(S.mode!=="Survival")return viewportCullEntities(S.carcasses||[],options);
+  const bodies=new Map((S.carcasses||[]).map(c=>[c.id,c]));
+  for(const t of S.tigers||[])if(!t.alive&&t.waveBody)bodies.set(t.waveBody.id,t.waveBody);
+  return [...bodies.values()].filter(c=>pointInViewportPad(c.x,c.y,64));
 }
 function drawCarcass(x,y,carcass=null){
   const now = Date.now();
@@ -63038,11 +63080,12 @@ function drawEntitiesLite(){
   const investigationDraw = visibleGameplayObjects(S.investigationClues,pickupPad);
 
   ctx.fillStyle = "rgba(77,47,33,.64)";
-  const carcassesLite = viewportCullEntities(S.carcasses || [], {
+  const carcassesLite = visibleBodies({
     pad:pickupPad,
     max: mobile ? (lagTier >= 2 ? 8 : 14) : 24
   });
   for(const c of carcassesLite){
+    if(S.mode==="Survival"){drawCarcass(c.x,c.y,c);continue;}
     ctx.save();
     ctx.strokeStyle="rgba(248,113,113,.20)";
     ctx.beginPath();ctx.arc(c.x,c.y,Math.min(70,Number(c.scentRadius || 230)*.24),0,Math.PI*2);ctx.stroke();
@@ -63317,7 +63360,7 @@ function drawEntities(){
       canReach:(c,p)=>!fieldSwimmingAt(c.x,c.y)&&!blockedAt((c.x+p.x)/2,(c.y+p.y)/2,4)
     });
     // Persistent bodies and blood scent are visible, pass-through hazards.
-    const drawCarcasses = viewportCullEntities(S.carcasses || [], {
+    const drawCarcasses = visibleBodies({
       pad:propsPad,
       max: mobile ? (lagTier >= 2 ? 10 : (lagTier >= 1 ? 16 : 24)) : 34
     });
@@ -65211,7 +65254,7 @@ function draw(){
     runFrameTask("arcadeModeTick", frameInterval(220, 1.45), arcadeModeTick, { costHint:0.6, critical:S.mode==="Arcade" });
     runFrameTask("survivalPreparation", frameInterval(180, 1.35), survivalPreparationTick, { costHint:0.35, critical:S.mode==="Survival" && !!S.survivalBreakActive });
 
-    if(!startupLoading && !(S.gameOver || S.paused || S.missionEnded)){
+    if(!startupLoading && !(S.gameOver || S.paused || S.missionEnded || window.TigerPin?.owner==="solo")){
       runFrameTask("sanitizeState", frameInterval(lagCritical ? 360 : (lagHeavy ? 300 : 240), 2.2), sanitizeRuntimeState, {
         costHint:1.3, cadence:1, slowCadence:2, heavyCadence:3, extremeCadence:4
       });

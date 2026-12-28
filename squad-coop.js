@@ -463,6 +463,26 @@
     return payload;
   }
 
+  let shownPin="",escapeReceipt=null;
+  function updateTigerPin(snapshot){
+    const me=localSnapshotPlayer(),pin=me?.tigerPin;
+    if(!pin||snapshot.status!=="active"||me.downed){
+      window.TigerPin?.cancel("squad");
+      escapeReceipt=null;
+      return;
+    }
+    if(shownPin===pin.id)return;
+    const attacker=snapshot.tigers?.find(t=>t.id===pin.tigerId);
+    if(window.TigerPin?.show("squad",attacker||{},me,ok=>{
+      if(ok&&localSnapshotPlayer()?.tigerPin?.id===pin.id){
+        escapeReceipt={escapeId:pin.id,commands:"block,push,roll"};
+        sync(true).catch(()=>{});
+      }
+    })){
+      shownPin=pin.id;
+      clearPresentationInput();
+    }
+  }
   function applySnapshot(snapshot, roles){
     if(!snapshot || typeof snapshot !== "object") return;
     const expeditionChanged=!!snapshot.expedition&&(state.snapshot?.expedition?.stage!==snapshot.expedition.stage||state.snapshot?.launchType!==snapshot.launchType);
@@ -509,6 +529,7 @@
     combatPresentation?.ingest(snapshot,Date.now());
     wildlifePresentation?.ingest(snapshot,Date.now());
     state.snapshotReceivedAt = receivedAt;
+    updateTigerPin(snapshot);
     state.lastSnapshotWallAt = Date.now();
     state.connectionFailed = false;
     if(snapshot.viewerProfile) state.profile = snapshot.viewerProfile;
@@ -1878,6 +1899,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
   }
 
   function close(){
+    window.TigerPin?.cancel("squad");escapeReceipt=null;
     window.TigerWaitingPractice?.close();
     state.open = false;
     clearPresentationInput();
@@ -2359,6 +2381,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     try{
       const motion = movementInput();
       const player = state.local ? { x:state.local.x, y:state.local.y, face:state.local.face, moving:motion.moving, moveX:motion.x, moveY:motion.y } : {};
+      if(escapeReceipt)Object.assign(player,escapeReceipt);
       state.syncPromise = api("sync", { player });
       await state.syncPromise;
       state.lastSyncAt = Date.now();

@@ -2924,6 +2924,9 @@ function normalizePlayer(raw, fallbackUser=null, slot=0){
     combatEvents:(Array.isArray(src.combatEvents)?src.combatEvents:[]).slice(-8).map(combatFeel.event).filter(Boolean),
     radioSignal:src.radioSignal && fieldRadio.SIGNALS[src.radioSignal.kind] ? src.radioSignal : null,
     pendingTigerAttack:src.pendingTigerAttack || null,
+    tigerPin:src.tigerPin||null,
+    tigerHits:Number(src.tigerHits||0),
+    lastPinAt:Number(src.lastPinAt||0),
     lastEvasion:src.lastEvasion?.kind==='dodged'?{id:cleanText(src.lastEvasion.id,140),kind:'dodged',at:Math.max(0,Number(src.lastEvasion.at)||0),x:clamp(src.lastEvasion.x,0,MAX_COOP_WORLD.width),y:clamp(src.lastEvasion.y,0,MAX_COOP_WORLD.height)}:null,
     lastHitTigerId:cleanText(src.lastHitTigerId,80),
     lastHitKind:['rubber','tranq'].includes(src.lastHitKind)?src.lastHitKind:'real',
@@ -3918,6 +3921,35 @@ async function buildSnapshot(session, viewerId){
   };
 }
 
+function resolveTigerDown(player,now){
+  if(player.hp <= 0){
+    player.downed = true;
+    player.knockdowns = clamp(player.knockdowns + 1, 0, 999);
+    if(player.livesRemaining > 0){
+      player.livesRemaining = clamp(player.livesRemaining - 1, 0, STARTING_LIVES);
+      player.respawnAt = now + RESPAWN_DELAY_MS;
+    }else{
+      player.respawnAt = 0;
+    }
+  }
+}
+function resolveTigerPin(player,patch,now){
+  if(player.tigerPin){
+    const pin=player.tigerPin;
+    player.lastSeenAt=now;
+    const released=patch?.escapeId===pin.id&&patch?.commands==="block,push,roll"&&now<=pin.until;
+    if(released||now>=pin.until){
+      player.tigerPin=null;
+      player.lastHazardAt=now;
+      if(!released){
+        damagePlayer(player,pin.damage);
+        resolveTigerDown(player,now);
+      }
+    }
+    return true;
+  }
+  return false;
+}
 async function updateOwnPresence(session, user, patch={}){
   const uid = userIdOf(user);
   const slot = session.memberIds.indexOf(uid);
@@ -3950,6 +3982,9 @@ async function updateOwnPresence(session, user, patch={}){
     player.lastSeenAt = now;
     return writePlayer(session.code, player);
   }
+  const runKey=session.code+":"+session.startedAt;
+  if(player.tigerPin?.run!==runKey||session.status!=="active"||player.downed)player.tigerPin=null;
+  if(resolveTigerPin(player,patch,now))return writePlayer(session.code,player);
   // Recover legacy rooms that were already stuck with a downed player before
   // personal lives were introduced.
   if(session.status === "active" && player.downed && !player.respawnAt && player.livesRemaining > 0){
@@ -4104,7 +4139,7 @@ async function updateOwnPresence(session, user, patch={}){
     const huntRange = ((threat?.boss ? 122 : 102) + (bloodScentActive ? 26 : 0) + persistentBloodScent * 24) * livingBalance.detectMul;
     const attackRun=`${session.code}:${session.startedAt}`;
     const smokeCovered=rescueTools.smokeAt(players,player,now);
-    let attackHit=false;
+    let attackHit=false,hitKind="";
     if(smokeCovered){
       player.pendingTigerAttack=null;player.lastHazardAt=now;
     }else if(player.pendingTigerAttack){
@@ -4113,13 +4148,14 @@ async function updateOwnPresence(session, user, patch={}){
       const resolution=tigerEncounters.resolveAttack(pending,attacker,player,now,attackRun);
       if(resolution!=='warning'){
         attackHit=resolution==='hit'&&attacker&&distance(player,attacker)<=huntRange;
-        if(attackHit)threat=attacker;
+        if(attackHit){threat=attacker;hitKind=pending.kind;}
         if(resolution==='hit'&&now<Number(player.rollInvulnUntil||0))attackHit=false;
         if(resolution==='dodged')player.lastEvasion={id:`${attackRun}:${player.userId}:evade:${pending.startedAt}`,kind:'dodged',at:now,x:Number(player.x),y:Number(player.y)};
         player.pendingTigerAttack=null;player.lastHazardAt=now;
       }
     }else if(threat&&!['warn','search','regroup','held'].includes(threat.pursuitPhase)&&!threat.encounterRetreating&&!threat.encounterPackRole&&!threat.encounterInvestigating&&!threat.encounterSearching&&threat.faction!=='government'&&distance(player,threat)<=huntRange&&now-player.lastHazardAt>=hazardCooldown){
       player.pendingTigerAttack=tigerEncounters.beginAttack(threat,player,now,players.length<=1,attackRun);
+      player.pendingTigerAttack.kind=["claw","pounce","bite","charge"][player.tigerHits%4];
     }
     if(threat && (attackHit || (threat.faction==='government'&&distance(player,threat)<=huntRange&&now-player.lastHazardAt>=hazardCooldown))){
       const roleArmor = player.role === "assault" ? 3 : (player.role === "medic" ? 1 : 0);
@@ -4133,18 +4169,13 @@ async function updateOwnPresence(session, user, patch={}){
       const incoming=Math.max(5, Math.round((baseDamage + aggressionDamage - roleArmor - districtDefense) * livingBalance.damageMul * Number(mission.tigerDamageMultiplier || 1)));
       const reduced=missionRoutes.damage(incoming,{level:session.routeVersion===1&&session.launchType==='shared-story'?mission.level:0,world:mission.world,point:player,lastShotAt:player.lastAttackAt,faction:threat.faction,now});
       player.routePrevented=Number(player.routePrevented||0)+incoming-reduced;
-      damagePlayer(player,reduced);
+      if(attackHit)player.tigerHits++;
+      if(attackHit&&hitKind==="pounce"&&now-player.lastPinAt>=24000&&reduced>0){
+        player.lastPinAt=now;
+        player.tigerPin={run:attackRun,id:attackRun+":"+uid+":"+now,tigerId:threat.id,damage:reduced,until:now+3900};
+      }else damagePlayer(player,reduced);
       player.lastHazardAt = now;
-      if(player.hp <= 0){
-        player.downed = true;
-        player.knockdowns = clamp(player.knockdowns + 1, 0, 999);
-        if(player.livesRemaining > 0){
-          player.livesRemaining = clamp(player.livesRemaining - 1, 0, STARTING_LIVES);
-          player.respawnAt = now + RESPAWN_DELAY_MS;
-        }else{
-          player.respawnAt = 0;
-        }
-      }
+      resolveTigerDown(player,now);
     }
   }
   player.lastSeenAt = now;
@@ -4169,6 +4200,7 @@ async function applyActionUnlocked(session, user, action, payload={}){
   let player = await readPlayer(session.code, uid, user, slot);
   syncEscortOwnership(session,player);
   const now = nowMs();
+  if(player.tigerPin?.run===session.code+":"+session.startedAt&&['attack','roll','capture','rescue','deliver','tool-use','revive','field-use'].includes(action))throw Error("Break free first.");
   if(action==='expedition-continue'){
     if(!session.expedition||session.hostId!==uid)throw Error('Only the expedition captain can continue.');
     const expected=Number(payload.stage);
