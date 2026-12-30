@@ -769,8 +769,27 @@
     ctx.save();ctx.translate(x,y);ctx.scale(facing*scale,scale);
     ctx.translate(reach*3,-bob+kneel+hipDrop+(downed?8:0));
     if(reaction>0){ctx.translate(-reaction*1.8,reaction*1.5);ctx.rotate(-reaction*.085);}
+    const grapple=options.pinPose;
+    if(grapple){
+      // The hips turn with the upper body while knees and heels keep their own ground contacts.
+      ctx.save();
+      ctx.rotate(grapple.angle);
+      for(const [i,{joint,heel}] of grapple.legs.entries()){
+        const thigh=[[i?2:-2,9],joint,heel];
+        line(ctx,'#101819',9,thigh);
+        line(ctx,i?body:dark,7.4,thigh);
+        line(ctx,light,1.1,[thigh[0],joint]);
+        box(joint[0]-4,joint[1]-3,8,7,vest,2);
+        line(ctx,trim,.8,[[joint[0]-3,joint[1]],[joint[0]+3,joint[1]]]);
+        ctx.save();ctx.translate(...heel);ctx.rotate(grapple.boot[i]);
+        box(-3,-3,11,7,'#171d1c',2);box(-3,3,11,1.65,'#090e11',.5);
+        line(ctx,'#856b50',1,[[-2,1],[3,1],[5,2]]);
+        ctx.restore();
+      }
+      ctx.restore();
+    }
     // Independent articulated legs keep the character upright while walking.
-    for(const side of [-1,1]){
+    for(const side of grapple?[]:[-1,1]){
       const step=contactStep(phase+(side<0?Math.PI:0),9*(options.riverPose?.stride??1)*(1-uphill*.12-downhill*.20),4+uphill*4);
       const dx=Number.isFinite(options.moveX)?options.moveX*facing:1,dy=Number(options.moveY)||0;
       const swing=step.offset*blend,hip=side*5.5,knee=hip+swing*dx*.4+(side>0?10:-7)*reach,foot=hip+swing*dx+(side>0?5:-5)*reach;
@@ -797,7 +816,9 @@
     if(elite.wildlifeCarried)drawWildlifeRifle(ctx,-18,8,{scale:.63,angle:-1.42});
     // Uniform, vest, belt, shoulder plates and backpack.
     box(-15,-12,7,22,dark,3);box(-16,-9,5,9,vest);
-    line(ctx,"#15252b",1.3,[[-14,-10],[-16,-27]]);ellipse(ctx,-16,-27,1,1,trim);
+    if(!grapple){
+      line(ctx,"#15252b",1.3,[[-14,-10],[-16,-27]]);ellipse(ctx,-16,-27,1,1,trim);
+    }
     const fabric=ctx.createLinearGradient(-12,-14,12,15);
     fabric.addColorStop(0,light);fabric.addColorStop(.45,body);fabric.addColorStop(1,dark);
     box(-11,-14,22,28,fabric,5);
@@ -871,7 +892,8 @@
     // Neck and raised collar connect the sculpted head to the carrier.
     box(-2.7,-18,5.4,6,skin,1.5);line(ctx,dark,1.6,[[-7,-14],[-3,-12],[3,-12],[7,-14]]);
     // Reference-inspired adult proportions: smaller helmet/head, sculpted jaw and restrained eye highlights.
-    const profile=view?riverEase(.38,.94,view.profile):0;
+    if(grapple){ctx.save();ctx.translate(0,-15);ctx.rotate(grapple.chin);ctx.translate(0,15);}
+    const profile=grapple?1:view?riverEase(.38,.94,view.profile):0;
     ctx.save();ctx.translate(profile*3,-19);ctx.scale(.78-profile*.13,.68);ctx.translate(0,22);
     ellipse(ctx,-7.5,-23,2,3.3,skin);ellipse(ctx,7.5,-23,2,3.3,skin);
     const complexion=ctx.createLinearGradient(-7,-30,7,-16);complexion.addColorStop(0,'#e0ba96');complexion.addColorStop(.38,skin);complexion.addColorStop(1,'#84634f');
@@ -907,6 +929,7 @@
     }
     ctx.restore();
 
+    if(grapple)ctx.restore();
     const partnerStyle=String(entity.partnerStyle||options.partnerStyle||'');
     if(['first-response','rescue-link','conservation-team'].includes(partnerStyle)){
       box(-13,-14,7,8,'#102e39',1);box(-12,-13,5,6,partnerStyle==='rescue-link'?'#e9c45b':partnerStyle==='conservation-team'?'#6ada9a':'#81d8e3',1);
@@ -926,12 +949,12 @@
     const handX=holdX-11*(handling?.reach||0)-4*(handling?.slide||0);
     const handY=-1+11*(handling?.reach||0);
     if(options.pinPose){
-      // Coordinates rotate with the torso. Bent elbows guard the face before both hands extend.
-      const {guard,push}=options.pinPose;
+      const {guard,push,reach}=options.pinPose;
       for(const side of [-1,1]){
-        const wristX=side*(6+push*5),wristY=-8-guard*15-push*3;
-        const elbow=[side*(19-6*push),1-12*guard];
-        const arm=[[side*10,-10],elbow,[wristX,wristY]];
+        const wristX=9+reach*4+guard*6+push*11+side*2;
+        const wristY=-17+guard*10+push*9+side*4;
+        const elbow=[10+reach*4+guard*4,1+guard*5+side*3];
+        const arm=[[side*3,-10],elbow,[wristX,wristY]];
         line(ctx,'#10191c',9,arm);
         line(ctx,body,7,arm);
         line(ctx,light,1.4,[elbow,[wristX-1,wristY]]);
@@ -1574,13 +1597,14 @@
         const reach=state.pouncing?(lx<0?-14*leap+8*landing:21*leap+8*landing):state.coil*(lx<0?6:-3);
         const swing=rest?0:state.pouncing||state.coil?reach:state.striking&&lx>0?Math.sin(flight*Math.PI)*15:gaitSwing*(state.injured&&index===2?.45:1);
         const lift=state.pouncing?leap*(lx<0?5:9):(moving?step.lift*blend:0);
-        const knee=lx+swing*.4+(front?2:-3),foot=lx+swing;
+        const pinLeg=options.pinPose?.legs[index];
+        const knee=lx+swing*.4+(front?2:-3),foot=pinLeg?pinLeg.x:lx+swing;
         const groundOffset=footing?clamp(foot*footing.groundX,-6,6):0;
         const tread=stairFootHeight(footing,foot*bodyWidth,legBase,scale,facing);
-        const fy=legBase-lift-crouch+bob-(lx>0?4*(options.riverPose?.climb||0):0)-groundOffset-foot*pitch-tread;
+        const fy=pinLeg?pinLeg.y:legBase-lift-crouch+bob-(lx>0?4*(options.riverPose?.climb||0):0)-groundOffset-foot*pitch-tread;
         // The chest shifts over a supporting foreleg while its paw stays on the gait path.
         const brace=lx>0?step.contact*(weight*(front?1+headDepth*.28:1-headDepth*.28)+downhill*blend+ledge*1.8):0;
-        const upper=[lx+brace*2,7+brace*3],joint=[knee+brace*2,16+brace];
+        const upper=[lx+brace*2,7+brace*3],joint=pinLeg?[lx+(foot-lx)*.44+(lx>0?-3:6),7+(fy-7)*.49]:[knee+brace*2,16+brace];
         if(!options.noGround&&!rest&&!state.pouncing)drawFootContact(ctx,foot,legBase-crouch+bob+1,step,moving?blend:0,front?4.5:3.5,x+foot*facing*scale*bodyWidth,y+(legBase+1)*scale);
         line(ctx,dark,7,[upper,joint,[foot,fy]]);
         line(ctx,front?coat:dark,5,[upper,joint,[foot,fy-1]]);
@@ -1641,7 +1665,17 @@
       // Head, muzzle, ears, eyes and whiskers.
       const headY=-11+(rest?7:state.injured?Math.max(3,posture.head):posture.head)+weight+headDepth*4;
       const headX=30+(state.pouncing?4:0)-weight*2-(1-Math.abs(headProfile))*8;
-      ctx.save();ctx.translate(headX,headY+shake*2.4);
+      ctx.save();
+      if(options.pinPose){
+        // Carry the neck with the lunge, keeping the base tucked into the striped shoulder.
+        const lean=options.pinPose.lean;
+        ellipse(ctx,24+lean*.5,-5,10+lean*.55,11,coat,.12);
+        line(ctx,stripe,1.8,[[21,-16],[24,-12],[25,-7]]);
+        line(ctx,stripe,1.2,[[24,-15],[27,-11],[28,-8]]);
+        ctx.translate(lean,lean*.38);
+      }
+      ctx.translate(headX,headY+shake*2.4);
+      if(options.pinPose)ctx.rotate(options.pinPose.neck);
       if(shake)ctx.rotate(shake*.15);
       ctx.scale(.86*(.69+.31*Math.abs(headProfile))*(headProfile<0?-1:1),1);
       const earTilt=rest?0:posture.ears;

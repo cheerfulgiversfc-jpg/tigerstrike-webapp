@@ -95,25 +95,46 @@ window.TigerPin=(()=>{
       if(active?.box!==box)return;
       if(ending!==undefined&&now-ending>=790)return finish(result);
       const art=window.TigerStrikeBattlefieldRenderer;
-      const leap=ease((elapsed-85)/370),fall=ease((elapsed-365)/335);
-      const guard=blockedAt===undefined?0:ease((now-blockedAt)/145);
-      const push=pushedAt===undefined?0:ease((now-pushedAt)/190);
+      // Side camera: the near paw hits the vest first. The hips follow the shoulders.
+      const leap=ease((elapsed-65)/412),fall=ease((elapsed-345)/365);
+      const guard=blockedAt===undefined?0:ease((now-blockedAt)/150);
+      const push=pushedAt===undefined?0:ease((now-pushedAt)/200);
       const outro=now-(ending??now);
-      const roll=result===true?ease((outro-170)/595):0;
-      const recoil=result===true?ease(outro/310):0;
-      const hit=result===false?Math.sin(Math.PI*ease(outro/460)):0;
-      const bite=Math.sin(elapsed/110)*(1-guard*.8)*(1-recoil);
-      const arc=Math.sin(leap*Math.PI);
-      const sx=393+90*fall+roll*165,sy=197+25*fall-27*Math.sin(roll*Math.PI)+hit*9;
-      const tx=196+115*leap+16*bite-34*push-30*recoil+hit*19;
-      const ty=176-62*arc+17*Math.sin(Math.PI*fall)+fall*(11*bite-24*guard-19*push)+hit*39;
+      const tuck=result===true?ease((outro-65)/250):0;
+      const roll=result===true?ease((outro-165)/475):0;
+      const rise=result===true?ease((outro-525)/265):0;
+      const recoil=result===true?ease(outro/345):0;
+      const hit=result===false?Math.sin(Math.PI*ease(outro/490)):0;
+      const bite=(.5+.5*Math.sin(elapsed/139))*(1-guard*.85)*(1-recoil);
+      const arc=Math.sin(leap*Math.PI),turn=Math.sin(roll*Math.PI);
+      const brace=ease((elapsed-240)/120);
+
+      const sx=488+6*fall+roll*139;
+      const angle=fall*1.51+.05*hit+roll*1.63+rise*2.87;
+      // A shoulder roll lifts the belt over the tucked chin, then transfers weight to one knee.
+      const sy=Math.min(160+74*fall-105*turn-40*rise,264+145*Math.cos(angle));
+      const tx=221+141*leap+18*fall-26*push-50*recoil+35*hit;
+      const ty=175-47*arc-19*fall+9*bite+26*hit-11*guard-12*push+19*recoil;
       ctx.save();
-      const zoom=1+.25*fall-.25*roll;
-      ctx.translate(400,182);ctx.scale(zoom,zoom);ctx.translate(-400,-182);
-      const sky=ctx.createRadialGradient(390,220,10,390,220,430);
-      sky.addColorStop(0,'#775939');sky.addColorStop(1,'#101d23');
+      const zoom=1+.14*fall-.14*roll;
+      ctx.translate(400,170);ctx.scale(zoom,zoom);ctx.translate(-400,-170);
+      // Warm backlight through the tree line, with a darker contact plane under the actors.
+      const sky=ctx.createLinearGradient(0,0,0,330);
+      for(const [stop,color] of [[0,'#294642'],[.28,'#b3bd7a'],[.53,'#556132'],[.6,'#504329'],[.79,'#987047'],[1,'#342f1e']]){
+        sky.addColorStop(stop,color);
+      }
       ctx.fillStyle=sky;ctx.fillRect(0,0,800,330);
+      ctx.save();
+      ctx.globalAlpha=.55;
+      for(const [x,y,size] of [[20,88,3],[120,65,2.6],[245,34,2],[350,52,2.2],[590,40,2.4],[725,78,3],[799,49,3]]){
+        art.drawMapTree?.(ctx,x,y,size,{heavy:false});
+      }
+      ctx.restore();
+      ctx.save();ctx.beginPath();ctx.rect(0,165,800,165);ctx.clip();
       art.drawGroundTexture?.(ctx,{x:0,y:0,w:800,h:330},{family:"forest",heavy:false});
+      ctx.restore();
+      art.drawMountainRock?.(ctx,35,195,.84,{heavy:false});
+      art.drawMountainRock?.(ctx,779,194,.74,{heavy:false});
       // Flecks kicked up on landing and as the soldier rolls clear.
       for(const [age,x] of [[elapsed-408,380],[result===true?outro-295:-1,545]]){
         if(age<0||age>510)continue;
@@ -129,21 +150,53 @@ window.TigerPin=(()=>{
         ctx.restore();
       }
       const at=Date.now();
+      const shadow=(x,y,width,opacity)=>{
+        ctx.save();ctx.globalAlpha=opacity;ctx.fillStyle='#0a1213';
+        ctx.beginPath();ctx.ellipse(x,y,width,11,0,0,Math.PI*2);ctx.fill();ctx.restore();
+      };
+      shadow(sx,275,62+fall*70-55*rise,.55);
+      shadow(tx,276,136-50*arc,.49-.34*arc);
+      const mix=(a,b,u)=>a+(b-a)*u;
+      const scale=3.5;
+      // Solve boot height from the trail instead of lifting both heels at impact.
+      const legs=[0,1].map(i=>{
+        const bend=(i?1:.32)*(1-tuck)+tuck;
+        const kneeX=mix(-5+i*8,27-7*bend,fall);
+        const kneeY=mix(18,-1-13*bend,fall)-12*turn;
+        const heelX=mix(-9+i*17,46-9*bend,fall);
+        const heelY=mix((260-sy)/scale,8,fall)-19*turn;
+        return {
+          joint:[mix(kneeX,i?14:-6,roll),mix(kneeY,i?-7:24,roll)],
+          heel:[mix(heelX,i?18:-20,roll),mix(heelY,9+(i?13:5)*rise,roll)-12*turn]
+        };
+      });
       ctx.save();
-      ctx.translate(sx,sy);
-      ctx.rotate(-1.48*fall+.045*bite+1.48*roll);
-      ctx.scale(1-.72*Math.sin(roll*Math.PI),1);
+      ctx.translate(sx,sy);ctx.rotate(angle);
+      // The vest turns with the shoulders while the boots stay on the trail.
+      ctx.scale(1-.32*turn,1);
       art.drawSoldier(ctx,{...soldier,x:0,y:0,face:Math.PI},{
-        scale:3.22,showMarker:false,lowerWeapon:true,now:at,
-        pinPose:fall>.25&&roll<.82?{guard:guard*(1-roll),push}:null,
-        assist:roll>.82?{reach:(1-roll)*5,dx:-20,dy:6}:null
+        scale,showMarker:false,noGround:true,lowerWeapon:true,now:at,facing:-1,
+        pinPose:{angle,legs,boot:[fall*1.18*(1-roll),fall*.55*(1-roll)],
+          chin:.38*fall*(1-roll),guard:guard*(1-roll),push:push*(1-roll),reach:brace*(1-roll)}
       });
       ctx.restore();
-      const strike=elapsed<510?'pounce':'bite';
-      const contact=strike==='pounce'?at+85-elapsed:at-(hit?205:elapsed%420);
-      art.drawTiger(ctx,{...tiger,x:tx,y:ty,hp:100,attackWarnings:[],holdUntil:0,staggerUntil:0,alive:true},
-        {scale:3.32,now:at,showState:false,roaring:true,facing:1,
-          attack:recoil>.6?null:{kind:strike,startedAt:contact-600,resolveAt:contact}});
+      const strike=elapsed<490?'pounce':'bite';
+      const contact=strike==='pounce'?at+50-elapsed:at-(hit?205:elapsed%420);
+      const feet=[-18,14,-26,21].map((base,i)=>{
+        const front=base>0;
+        const reach=front?20*arc: -14*arc;
+        const plant=front?ease((elapsed-277)/310)*(1-recoil):0;
+        // Follow the vest on impact. The rear feet stay planted as the head dips.
+        const plantedToe=362+base*3.54;
+        const back=mix(tx+base*3.54,plantedToe,fall*(1-recoil));
+        const pawX=front?mix(tx+base*3.54,sx-(i===3?34:77),plant):back;
+        const pawY=mix(268,sy-(i===3?24:32),plant);
+        return {x:(pawX-tx)/3.54+reach,y:mix((pawY-ty)/3.54,15,arc)};
+      });
+      art.drawTiger(ctx,{...tiger,x:tx,y:ty,hp:100,heading:0,attackWarnings:[],holdUntil:0,staggerUntil:0,alive:true},
+        {scale:3.54,now:at,noGround:true,showState:false,roaring:true,facing:1,heading:0,
+          pinPose:{lean:fall*(1-recoil)*(4+3*bite-2*guard-4*push+8*hit),neck:fall*(.86+.19*bite-.18*guard-.35*push+.21*hit)*(1-recoil),legs:feet},
+          attack:strike==='pounce'||recoil>.6?null:{kind:strike,startedAt:contact-600,resolveAt:contact}});
       ctx.restore();
       raf=requestAnimationFrame(frame);
     }

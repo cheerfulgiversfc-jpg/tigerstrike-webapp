@@ -26,7 +26,11 @@ test('three ordered inputs beat a pin, late presses lose once and a new encounte
  let ms=0,frame,buttons,timeout;
  const box={style:{},showModal(){},close(){},remove(){},querySelectorAll:()=>buttons,
    querySelector:()=>({getContext:()=>new Proxy({},{get:()=>()=>({addColorStop(){}})})})};
- const window={TigerStrikeBattlefieldRenderer:{drawTiger(){},drawSoldier(){}},addEventListener(){},removeEventListener(){}};
+ let cat,agent;
+ const window={TigerStrikeBattlefieldRenderer:{
+   drawTiger(ctx,tiger,options){cat={...tiger,pose:options.pinPose}},
+   drawSoldier(ctx,soldier,options){agent={...soldier,pose:options.pinPose}}
+ },addEventListener(){},removeEventListener(){}};
  const c={window,document:{createElement:()=>box,body:{append(){}}},performance:{now:()=>ms},
  navigator:{},requestAnimationFrame:f=>{frame=f},cancelAnimationFrame(){},setTimeout:f=>{timeout=f},clearTimeout(){}};
  vm.runInNewContext(fs.readFileSync('tiger-pin.js','utf8'),c);
@@ -39,7 +43,15 @@ test('three ordered inputs beat a pin, late presses lose once and a new encounte
    frame();
    buttons[0].onclick();
    assert.equal(buttons[0].disabled,true);
+   ms=270;frame();
+   assert(cat.x<350&&cat.y<160,'the leap lifts the tiger off the ground');
    ms=900;frame();
+   assert.equal(agent.face,Math.PI);
+   assert.equal(cat.heading,0);
+   assert(agent.pose.angle>1.46&&agent.pose.angle<1.58,'soldier lies on back');
+   assert(agent.pose.legs.every(leg=>leg.heel[0]>0),'boots extend toward the attacker');
+   assert(cat.pose.neck>.75,'tiger looks down');
+   assert(cat.pose.legs[3].y<cat.pose.legs[2].y,'front paw bears on the vest');
    assert.equal(buttons[0].disabled,false);
    if(time===2999){
      buttons[0].onclick();
@@ -51,7 +63,12 @@ test('three ordered inputs beat a pin, late presses lose once and a new encounte
    assert.equal(window.TigerPin.owner,'solo');
    ms=(time===2999?900:1800)+time;buttons[2].onclick();
    assert.equal(window.TigerPin.resolving,true);
-   ms+=480;frame();timeout();
+   ms+=480;frame();
+   if(time===2999){
+     ms+=290;frame();
+     assert(agent.pose.angle>5.8&&cat.x<325,'roll clears the tiger and returns to a crouch');
+   }
+   timeout();
  }
  assert.deepEqual(results,[true,false]);
 });
