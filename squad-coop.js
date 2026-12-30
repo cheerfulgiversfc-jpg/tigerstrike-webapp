@@ -467,15 +467,19 @@
   function updateTigerPin(snapshot){
     const me=localSnapshotPlayer(),pin=me?.tigerPin;
     if(!pin||snapshot.status!=="active"||me.downed){
-      window.TigerPin?.cancel("squad");
+      if(!window.TigerPin?.resolving)window.TigerPin?.cancel("squad");
       escapeReceipt=null;
       return;
     }
     if(shownPin===pin.id)return;
     const attacker=snapshot.tigers?.find(t=>t.id===pin.tigerId);
-    if(window.TigerPin?.show("squad",attacker||{},me,ok=>{
+    if(window.TigerPin?.show("squad",attacker||{},me,()=>{},()=>{
+      if(localSnapshotPlayer()?.tigerPin?.id!==pin.id)return;
+      escapeReceipt={pinReady:pin.id};
+      sync(true).catch(()=>{});
+    },ok=>{
       if(ok&&localSnapshotPlayer()?.tigerPin?.id===pin.id){
-        escapeReceipt={escapeId:pin.id,commands:"block,push,roll"};
+        escapeReceipt={pinReady:pin.id,escapeId:pin.id,commands:"block,push,roll"};
         sync(true).catch(()=>{});
       }
     })){

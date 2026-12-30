@@ -3937,6 +3937,11 @@ function resolveTigerPin(player,patch,now){
   if(player.tigerPin){
     const pin=player.tigerPin;
     player.lastSeenAt=now;
+    // The first painted controls acknowledge this encounter once. Bound disconnected pins.
+    if(pin.awaitingReady&&patch?.pinReady===pin.id&&now<pin.until){
+      pin.awaitingReady=false;
+      pin.until=now+3900; // 3 seconds plus transit allowance for the final command
+    }
     const released=patch?.escapeId===pin.id&&patch?.commands==="block,push,roll"&&now<=pin.until;
     if(released||now>=pin.until){
       player.tigerPin=null;
@@ -4172,7 +4177,7 @@ async function updateOwnPresence(session, user, patch={}){
       if(attackHit)player.tigerHits++;
       if(attackHit&&hitKind==="pounce"&&now-player.lastPinAt>=24000&&reduced>0){
         player.lastPinAt=now;
-        player.tigerPin={run:attackRun,id:attackRun+":"+uid+":"+now,tigerId:threat.id,damage:reduced,until:now+3900};
+        player.tigerPin={run:attackRun,id:attackRun+":"+uid+":"+now,tigerId:threat.id,damage:reduced,awaitingReady:true,until:now+12000};
       }else damagePlayer(player,reduced);
       player.lastHazardAt = now;
       resolveTigerDown(player,now);

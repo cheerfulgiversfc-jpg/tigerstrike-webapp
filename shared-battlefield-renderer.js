@@ -925,29 +925,45 @@
     const holdX=rig.grip;
     const handX=holdX-11*(handling?.reach||0)-4*(handling?.slide||0);
     const handY=-1+11*(handling?.reach||0);
-    ctx.save();ctx.translate((view?.rear||0)*6-(field?15:3)*lower,-5+5*lower);ctx.rotate(tilt+reaction*.14);ctx.translate(-recoil,0);
-    if(!field){
-      if(support<.25||supportSide>0){
-        line(ctx,dark,6,[[-9,-4],[-11,3],[3,3]]);
-        line(ctx,body,4,[[-9,-4],[-11,3],[3,3]]);
+    if(options.pinPose){
+      // Coordinates rotate with the torso. Bent elbows guard the face before both hands extend.
+      const {guard,push}=options.pinPose;
+      for(const side of [-1,1]){
+        const wristX=side*(6+push*5),wristY=-8-guard*15-push*3;
+        const elbow=[side*(19-6*push),1-12*guard];
+        const arm=[[side*10,-10],elbow,[wristX,wristY]];
+        line(ctx,'#10191c',9,arm);
+        line(ctx,body,7,arm);
+        line(ctx,light,1.4,[elbow,[wristX-1,wristY]]);
+        ellipse(ctx,...elbow,4,3,vest);
+        box(wristX-4,wristY-4,8,8,'#19272c',2);
+        line(ctx,trim,1,[[wristX-3,wristY],[wristX+3,wristY]]);
       }
-      if(salute<=0&&reach<=.08&&grip<=.08&&(support<.25||supportSide<0)){
-        line(ctx,dark,6,[[9,-4],[14,2],[handX,handY]]);
-        line(ctx,body,4,[[9,-4],[14,2],[handX,handY]]);
+    }else{
+      ctx.save();ctx.translate((view?.rear||0)*6-(field?15:3)*lower,-5+5*lower);ctx.rotate(tilt+reaction*.14);ctx.translate(-recoil,0);
+      if(!field){
+        if(support<.25||supportSide>0){
+          line(ctx,dark,6,[[-9,-4],[-11,3],[3,3]]);
+          line(ctx,body,4,[[-9,-4],[-11,3],[3,3]]);
+        }
+        if(salute<=0&&reach<=.08&&grip<=.08&&(support<.25||supportSide<0)){
+          line(ctx,dark,6,[[9,-4],[14,2],[handX,handY]]);
+          line(ctx,body,4,[[9,-4],[14,2],[handX,handY]]);
+        }
+        box(-5,0,8,4,'#26353c');
       }
-      box(-5,0,8,4,'#26353c');
+      drawWeaponRig(ctx,box,rig,elite.weapon,trim,detail,handling);
+      if(!field&&salute<=0&&reach<=.08&&grip<=.08&&(support<.25||supportSide<0)){
+        box(handX-2,handY-2,5,4,'#23343a',1);
+        if(detail)line(ctx,'#9caf9f',.7,[[handX-1,handY-1],[handX+2,handY-1]]);
+        if(handling?.kind==='reload'&&handling.item>.15){
+          ctx.save();ctx.translate(handX,handY);ctx.rotate(-.38);
+          drawReloadProp(ctx,box,rig);
+          ctx.restore();
+        }
+      }
+      ctx.restore();
     }
-    drawWeaponRig(ctx,box,rig,elite.weapon,trim,detail,handling);
-    if(!field&&salute<=0&&reach<=.08&&grip<=.08&&(support<.25||supportSide<0)){
-      box(handX-2,handY-2,5,4,'#23343a',1);
-      if(detail)line(ctx,'#9caf9f',.7,[[handX-1,handY-1],[handX+2,handY-1]]);
-      if(handling?.kind==='reload'&&handling.item>.15){
-        ctx.save();ctx.translate(handX,handY);ctx.rotate(-.38);
-        drawReloadProp(ctx,box,rig);
-        ctx.restore();
-      }
-    }
-    ctx.restore();
     if(field)drawHandheldGear(ctx,box,field,{dark,body,trim,now:options.now,elite});
     if(reach>.08&&salute<=0){
       const hx=18+Math.min(17,Math.abs(options.assist.dx)*.35)*reach;

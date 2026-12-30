@@ -34,11 +34,24 @@ test('three ordered inputs beat a pin, late presses lose once and a new encounte
  for(const time of [2999,3000]){
    buttons=Array.from({length:3},()=>({style:{}}));
    ms=0;
-   assert(window.TigerPin.show('solo',{},{},v=>results.push(v)));
+   assert(window.TigerPin.show('solo',{},{},v=>results.push(v),()=>acknowledgments++));
+   let acknowledgments=0;
    frame();
+   buttons[0].onclick();
+   assert.equal(buttons[0].disabled,true);
+   ms=900;frame();
+   assert.equal(buttons[0].disabled,false);
+   if(time===2999){
+     buttons[0].onclick();
+     assert.equal(buttons[1].disabled,false);
+   }
+   ms=1800;frame();
+   assert.equal(acknowledgments,1);
    for(const i of [2,0,0,1])buttons[i].onclick();
    assert.equal(window.TigerPin.owner,'solo');
-   ms=time;buttons[2].onclick();timeout();
+   ms=(time===2999?900:1800)+time;buttons[2].onclick();
+   assert.equal(window.TigerPin.resolving,true);
+   ms+=480;frame();timeout();
  }
  assert.deepEqual(results,[true,false]);
 });
@@ -57,4 +70,16 @@ test('Squad release belongs to the pending pin and timeout takes armor once',()=
  c.resolveTigerPin(p,receipt,8101);
  assert.equal(c.resolveTigerPin(p,receipt,8500),false);
  assert.equal(p.armor,32);
+});
+
+test('Co-op grants the ready window once even after slow delivery',()=>{
+ const source=fs.readFileSync('api/_lib/squad-session.js','utf8');
+ const c={};
+ vm.runInNewContext(source.slice(source.indexOf('function resolveTigerPin('),source.indexOf('async function updateOwnPresence(')),c);
+ const p={tigerPin:{id:'p',until:12000,awaitingReady:true}};
+ c.resolveTigerPin(p,{pinReady:'p'},5500);
+ c.resolveTigerPin(p,{pinReady:'p'},7000);
+ assert.equal(p.tigerPin.until,9400);
+ c.resolveTigerPin(p,{escapeId:'p',commands:'block,push,roll'},9200);
+ assert.equal(p.tigerPin,null);
 });
