@@ -168,6 +168,72 @@
     if(['suspicious','stalking'].includes(awareness))return make('watching','WATCHING');
     return make('patrol','PATROLLING');
   }
+  // Only a committed rush gets a follow-through. No visual pose changes the hit test.
+  const RECOVERY_MS=1050;
+  function latestRush(players,tigerId,runId,at){
+    let recent=null;
+    for(const p of players){
+      const cue=p.lastTigerRush;
+      if(!cue||cue.tigerId!==tigerId||cue.runId!==runId||at<cue.at||at-cue.at>=RECOVERY_MS)continue;
+      if(!recent||cue.at>recent.at||cue.at===recent.at&&cue.startedAt<recent.startedAt)recent=cue;
+    }
+    return recent;
+  }
+  function rollPose(player,now){
+    const age=now-Number(player.lastRollAt);
+    if(!player.lastRollAt||age<0||age>=420||player.downed||!Number.isFinite(player.rollFromX)||
+       !Number.isFinite(player.rollFromY)||Math.hypot(player.x-player.rollFromX,player.y-player.rollFromY)>185)return null;
+    const progress=age/420,remaining=(1-progress)**3;
+    return {x:player.x+(player.rollFromX-player.x)*remaining,
+      y:player.y+(player.rollFromY-player.y)*remaining,progress,side:player.x<player.rollFromX?-1:1};
+  }
+  function rushEvent(attack,player,now,runId,dodged){
+    if(!attack||attack.runId!==runId||!['charge','pounce'].includes(attack.kind)||
+       ![now,attack.resolveAt,attack.startedAt,attack.x,attack.y,attack.tigerX,attack.tigerY,player.x,player.y].every(Number.isFinite)||
+       now<attack.startedAt||attack.resolveAt-now>650||now>attack.resolveAt+1800)return null;
+    const dx=attack.x-attack.tigerX,dy=attack.y-attack.tigerY;
+    const length=Math.hypot(dx,dy);
+    if(length<1||length>285)return null;
+    return {runId,tigerId:attack.tigerId,at:now,startedAt:attack.startedAt,
+      kind:attack.kind,dodged,fromX:attack.tigerX,fromY:attack.tigerY,
+      x:attack.x,y:attack.y,landX:player.x,landY:player.y};
+  }
+  function rushFrame(event,tiger,now){
+    if(!event||!tiger||event.tigerId!==tiger.id||tiger.defeated||tiger.alive===false||tiger.captured||
+       tiger.holdUntil>now||tiger.trappedUntil>now||tiger.staggerUntil>now||
+       tiger.lastRubberHitAt>event.startedAt)return null;
+    const age=now-event.at;
+    if(!(age>=0&&age<RECOVERY_MS))return null;
+    const ease=v=>{const u=Math.min(1,Math.max(0,v));return u*u*(3-2*u);};
+    const dx=event.x-event.fromX,dy=event.y-event.fromY,len=Math.hypot(dx,dy);
+    if(!(len>=1&&len<=285)||![tiger.x,tiger.y,event.landX,event.landY].every(Number.isFinite))return null;
+    const ux=dx/len,uy=dy/len;
+    const side=(event.landY-event.y)*ux-(event.landX-event.x)*uy>0?-1:1;
+    // Commit to the old line even when the soldier rolls straight backwards.
+    const pass=event.dodged?104:-Math.min(32,len*.6);
+    const wide=event.dodged?side*54:0;
+    const skidStart=event.dodged?245:175;
+    const skid=ease((age-skidStart)/265);
+    const brake=Math.sin(Math.PI*skid);
+    const turn=ease((age-430)/320);
+    const settle=ease((age-660)/390);
+    const drift=Math.min(1,Math.max(0,(age-skidStart)/265));
+    const coast=event.dodged?24:Math.min(9,len*.2);
+    const forward=(len+pass-coast)*Math.min(1,age/skidStart)+coast*(1-(1-drift)**2);
+    const across=wide*ease(age/skidStart);
+    const x=event.x+ux*(forward-len)-uy*across,y=event.y+uy*(forward-len)+ux*across;
+    if(Math.hypot(tiger.x-event.fromX,tiger.y-event.fromY)>320)return null;
+    const drawX=x+(tiger.x-x)*settle,drawY=y+(tiger.y-y)*settle;
+    const heading=Math.atan2(dy,dx);
+    const aim=Math.atan2(event.landY-drawY,event.landX-drawX);
+    const delta=Math.atan2(Math.sin(aim-heading),Math.cos(aim-heading));
+    const bearing=event.dodged?heading+delta*turn:heading;
+    const look=heading+delta*(event.dodged?ease((age-335)/260):0);
+    const blend=Math.max(1-ease((age-skidStart)/135),Math.sin(settle*Math.PI)*.75);
+    return {x:drawX,y:drawY,heading:bearing,look,slideHeading:heading,
+      phase:age*.032,blend,brake,skid,side,age,turn,settle,skidStart,
+      lift:event.kind==='pounce'?Math.sin(Math.PI*Math.min(1,age/skidStart)):0};
+  }
   function beginAttack(tiger,player,now=Date.now(),solo=false,runId=''){
     return {tigerId:tiger.id,tigerX:tiger.x,tigerY:tiger.y,targetUserId:player.userId,x:player.x,y:player.y,startedAt:now,resolveAt:now+(solo?1250:1000),runId};
   }
@@ -195,5 +261,5 @@
     ctx.beginPath();ctx.moveTo(attack.x-20,attack.y-20);ctx.lineTo(attack.x+20,attack.y+20);ctx.moveTo(attack.x+20,attack.y-20);ctx.lineTo(attack.x-20,attack.y+20);ctx.stroke();
     ctx.font='900 12px system-ui';ctx.textAlign='center';ctx.fillStyle='#ffe4e6';ctx.fillText('POUNCE — MOVE!',attack.x,attack.y-35);ctx.restore();
   }
-  return Object.freeze({VERSION:'13.9',personality,profile,intent,retreat,retreatPoint,activeReaction,packPlans,packPoint,smokeBreaks,investigationPlans,investigationPoint,patrol,fieldPlan,beginAttack,resolveAttack,posture,drawWarning});
+  return Object.freeze({VERSION:'13.9',personality,profile,intent,retreat,retreatPoint,activeReaction,packPlans,packPoint,smokeBreaks,investigationPlans,investigationPoint,patrol,fieldPlan,rollPose,rushEvent,rushFrame,latestRush,beginAttack,resolveAttack,posture,drawWarning});
 });

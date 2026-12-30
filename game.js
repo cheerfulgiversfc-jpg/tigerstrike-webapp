@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5365";
+const TS_BUILD = "5366";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -44655,6 +44655,25 @@ function rollCooldownLabel(now=Date.now()){
   const left = rollCooldownLeftMs(now);
   return left > 0 ? `${Math.max(1, Math.ceil(left / 1000))}s` : "";
 }
+// Presentation only. Keep map simulation, saves and attack distance authoritative.
+const soloRushes=new WeakMap();
+function rememberTigerRush(t,attack,now,dodged){
+  if(!t?.alive||t.faction==='government'||t.holdUntil>now||t.staggerUntil>now||
+     t.lastRubberHitAt>attack?.startedAt)return;
+  const rush=globalThis.TigerEncounters?.rushEvent?.({...attack,tigerId:t.id},S.me,now,undefined,dodged);
+  if(rush)soloRushes.set(t,rush);
+}
+function soloRushPose(t,now){
+  const cue=soloRushes.get(t);
+  if(!cue)return null;
+  const frame=globalThis.TigerEncounters?.rushFrame?.(cue,t,now);
+  if(!frame){soloRushes.delete(t);return null;}
+  if(typeof blockedAt==="function"&&blockedAt(frame.x,frame.y,12)){
+    soloRushes.delete(t);
+    return null;
+  }
+  return frame;
+}
 function rollDodge(){
   if(S.paused || S.missionEnded || S.gameOver) return interactionFeedback("Dodge unavailable right now.", { warn:true });
   if(S.respawnPendingUntil && Date.now() < S.respawnPendingUntil) return;
@@ -44677,6 +44696,15 @@ function rollDodge(){
   S.rollBufferedDodges = 0;
   S.rollBufferedUntil = 0;
   S.rollCooldownUntil = now + (S.inBattle && !combo.escape ? window.TigerEngagement.ROLL_RECOVERY_MS : ROLL_COOLDOWN_MS);
+  if(typeof rememberTigerRush==='function'){
+    for(const cat of S.tigers||[]){
+      const aim=cat?._battleAttack||cat?._fieldRushAim;
+      if(aim?.resolveAt>now&&aim.resolveAt<=S.rollInvulnUntil&&
+         (cat._battleAttack||cat._fieldPounceResolveAt===aim.resolveAt)){
+        rememberTigerRush(cat,aim,now,true);
+      }
+    }
+  }
   S.rollAnimStart = now;
   S.rollAnimUntil = now + ROLL_ANIM_MS;
   S.rollAnimFromX = fromX;
@@ -48473,6 +48501,9 @@ function startTigerFieldPounce(t, target, targetKind, now=Date.now()){
   t._fieldPounceTargetId = targetKind === "civilian" ? target.id : 0;
   const priorTelegraph=TIGER_FIELD_POUNCE_TELEGRAPH_MS * livingBalance.warningMsMul;
   const telegraphMs=targetKind==='player'&&typeof soloTigerAttackWarningMs==='function'?Math.max(priorTelegraph,soloTigerAttackWarningMs('pounce',priorTelegraph)):priorTelegraph;
+  // Keep the take-off point during the existing field ambush warning.
+  t._fieldRushAim=targetKind==="player"?{kind:"pounce",tigerId:t.id,startedAt:now,
+    resolveAt:now+telegraphMs,x:target.x,y:target.y,tigerX:t.x,tigerY:t.y}:null;
   t._fieldPounceResolveAt = now + telegraphMs;
   t._fieldPounceCooldownUntil = now + (TIGER_FIELD_POUNCE_COOLDOWN_MS + rand(300, 1500)) * livingBalance.pounceCooldownMul;
   t.attackTelegraphStart = now;
@@ -48499,6 +48530,9 @@ function resolveTigerFieldPounce(t, now=Date.now()){
   t._fieldPounceResolveAt = 0;
   t.attackAnimUntil = now + 420;
   if(!target) return;
+  if(targetKind==="player"&&typeof rememberTigerRush==="function"&&t._fieldRushAim&&
+     (now<Number(S.rollInvulnUntil||0)||dist(t.x,t.y,target.x,target.y)>100)&&
+     soloRushes.get(t)?.startedAt!==t._fieldRushAim.startedAt)rememberTigerRush(t,t._fieldRushAim,now,true);
   const hitRange = targetKind === "player" ? 66 : tigerCivilianHitRange(t);
   if(dist(t.x, t.y, target.x, target.y) > hitRange + 34) return;
   if(targetKind === "player"){
@@ -50043,7 +50077,7 @@ function drawSoloTigerAttackWarnings(now=Date.now()){
   for(const tiger of (S.tigers||[])){
     if(!tiger?.alive)continue;
     const attack=tiger._battleAttack||tiger._lastBattleAttack;
-    if(attack)window.TigerCombatReactions?.drawStrike(ctx,attack,now,strikeOptions);
+    if(attack&&!(typeof soloRushes!=="undefined"&&soloRushes.has(tiger)&&soloRushPose(tiger,now)))window.TigerCombatReactions?.drawStrike(ctx,attack,now,strikeOptions);
     const until=Number(tiger._fieldPounceResolveAt||0);
     if(until<=now||dist(tiger.x,tiger.y,S.me.x,S.me.y)>500)continue;
     const target=fieldPounceTarget(tiger);
@@ -50999,6 +51033,12 @@ function combatTick(){
     t._battleAttack=null;
     // Do not deliver an old queued hit after tab suspension or a long pause.
     if(now>attack.resolveAt+1200)return;
+    if(typeof rememberTigerRush==='function'&&attack.kind==="charge"&&
+       soloRushes.get(t)?.startedAt!==attack.startedAt){
+      const missed=now<Number(S.rollInvulnUntil||0)||dist(S.me.x,S.me.y,attack.x,attack.y)>62||
+        dist(t.x,t.y,S.me.x,S.me.y)>Number(attack.maxRange||120);
+      rememberTigerRush(t,attack,now,missed);
+    }
     t._lastBattleAttack=attack;
     tigerTurn(t,attack.softened,{kind:attack.combatKind,dmgMul:attack.damageMul,maxRange:attack.maxRange,aim:attack,resolving:true});
     return;
@@ -59460,7 +59500,7 @@ function drawSoldierModelOnContext(ctx,entity,x,y,opts={}){
   // Adapt only presentation: never write position, velocity, equipment or aim state.
   return renderer.drawSoldier(ctx,{...entity,x,y,face:opts.face??entity.face,role:opts.role||entity.role},{
     moveX:opts.gait?.moveX,moveY:opts.gait?.moveY,blend,phase:opts.gait?.phase??((Number(entity.step)||0)*3.25+Number(opts.phase||0)),facing:opts.gait?.facing,
-    scale:opts.scale||1,mine:true,showMarker:opts.role==="player",assist:opts.assist,escort:opts.escort,
+    roll:opts.roll,scale:opts.scale||1,mine:true,showMarker:opts.role==="player",assist:opts.assist,escort:opts.escort,
     weaponId:player?S.equippedWeaponId:opts.weaponId,gearPose:player?localGearPose(Date.now()):null,
     interaction:opts.role==='player'&&!S.inBattle?soloFieldInteraction({x,y},Date.now()):null,
     eliteAppearance:opts.role==='player'?window.TigerWildlifeTranq.presentation(window.TigerEliteArmory?.appearance()||{},{survival:S.mode==='Survival',tranq:equippedWeapon().type==='tranq'||Date.now()<Number(S._wildlifeTranqPoseUntil||0),ammoMode:selectedAmmoModeForWeapon(equippedWeapon())}):undefined,uniformPalette:opts.uniformPalette,shotKick:opts.shotKick,aiming:opts.role==='player'&&S.inBattle,swimming:typeof fieldSwimmingAt==='function'&&fieldSwimmingAt(x,y),
@@ -60289,7 +60329,7 @@ function drawSoldier(escortPose, gaitHint){
   const rollStart = Number.isFinite(S.rollAnimStart) ? S.rollAnimStart : 0;
   const rollUntil = Number.isFinite(S.rollAnimUntil) ? S.rollAnimUntil : 0;
   const rolling = rollUntil > now && rollUntil > rollStart;
-  let rollProgress = 0;
+  let rollProgress = 0,rollPose=null;
   let px = S.me.x;
   let py = S.me.y;
   if(rolling){
@@ -60300,6 +60340,7 @@ function drawSoldier(escortPose, gaitHint){
     const fromY = Number.isFinite(S.rollAnimFromY) ? S.rollAnimFromY : S.me.y;
     const toX = Number.isFinite(S.rollAnimToX) ? S.rollAnimToX : S.me.x;
     const toY = Number.isFinite(S.rollAnimToY) ? S.rollAnimToY : S.me.y;
+    rollPose={progress:linearT,side:toX<fromX?-1:1};
     px = fromX + ((toX - fromX) * rollProgress);
     py = fromY + ((toY - fromY) * rollProgress);
   }
@@ -60539,6 +60580,7 @@ function drawSoldier(escortPose, gaitHint){
     });
   }
   safeCanvasLayer("drawRealisticSoldierModel.player", ()=>drawRealisticSoldierModel(S.me, x, y, {
+    roll:rollPose,
     uniformPalette:palette.masteryUniform || {body:palette.armorOuter,light:palette.arm,dark:palette.shoulder,vest:palette.armorInner,helmet:palette.helmet,trim:palette.trim},
     blend:rolling ? 1 : moveBlend,
     gait:gait?{...gait,facing:S.inBattle?undefined:gait.facing}:undefined,
@@ -62199,7 +62241,7 @@ function drawPremium2DArtPhase7TigerPremiumInk(t, s, c, visual, behaviorAnim={},
   ctx.restore();
 }
 
-function drawSharedMissionTiger(t,x,y,scale,colors,behavior={},now=Date.now()){
+function drawSharedMissionTiger(t,x,y,scale,colors,behavior={},now=Date.now(),rush=null){
   const speed=Math.hypot(Number(t.vx)||0,Number(t.vy)||0);
   const focused=typeof S==='object'&&S.inBattle&&S.activeTigerId===t.id;
   const facing=focused?(S.me.x>=x?1:-1):Number.isFinite(t.drawDir)?(t.drawDir<0?-1:1):(Math.cos(t.heading||0)<0?-1:1);
@@ -62213,7 +62255,7 @@ function drawSharedMissionTiger(t,x,y,scale,colors,behavior={},now=Date.now()){
   const fieldTarget=now<Number(t._fieldPounceResolveAt||0)?fieldPounceTarget(t):null;
   const opponent=fieldTarget||(focused?S.me:null);
   return globalThis.TigerStrikeBattlefieldRenderer.drawTiger(ctx,{...t,x,y,boss:isBossTiger(t)},{
-    facing,scale,palette:colors,now,blend:gait?.blend,moveX:gait?.moveX,moveY:gait?.moveY,walking:gait?gait.blend>.04:speed>.15,swimming,turn,
+    rush,facing,scale,palette:colors,now,blend:gait?.blend,moveX:gait?.moveX,moveY:gait?.moveY,walking:gait?gait.blend>.04:speed>.15,swimming,turn,
     running:speed>2.1,gait:t.gaitState,phase:gait?.phase??(Number(t.step)||0)*2.18,
     pouncing:!!behavior.pounce,crouching:!!behavior.crouch,roaring:!!behavior.roaring,
     attack:t._battleAttack||t._lastBattleAttack,aimHeading:opponent?Math.atan2(opponent.y-y,opponent.x-x):null,
@@ -62462,7 +62504,8 @@ function drawTiger(t){
   const bob = Math.sin((t.step||0)*2.2)*0.34*Math.max(0.62, speed*0.90);
   const strideBounce = Math.abs(Math.sin((t.step||0)*2.2)) * (gaitState==="sprint" ? 1.35 : (gaitState==="run" ? 0.95 : 0.58));
   const bodyLift = clamp(gaitBlend * 2.4 + (sprinting ? 1.35 : 0), 0, 3.8);
-  const x=smooth.x, y=smooth.y + bob - bodyLift + (strideBounce * 0.36);
+  const rush=typeof soloRushPose==='function'?soloRushPose(t,now):null;
+  const x=rush?.x??smooth.x, y=rush?.y??(smooth.y + bob - bodyLift + (strideBounce * 0.36));
   const tigerFocus = S.inBattle && (S.activeTigerId===t.id || S.lockedTigerId===t.id);
   const grassHidden = tigerIsHiddenInGrass(t);
   if(grassHidden && !tigerFocus) alpha *= 0.72;
@@ -62659,7 +62702,7 @@ function drawTiger(t){
 
   // Shared artwork replaces the entire legacy stack, never paints over old limbs.
   if(globalThis.TigerStrikeBattlefieldRenderer?.drawTiger){
-    drawSharedMissionTiger(t,x,y,s,c,behaviorAnim,now);
+    drawSharedMissionTiger(t,x,y,s,c,behaviorAnim,now,rush);
   }else{
   ctx.save();
   ctx.translate(x, y);

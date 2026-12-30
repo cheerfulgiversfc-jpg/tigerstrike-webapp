@@ -2777,7 +2777,10 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       prior.gait=window.TigerSoldierMotion?.sample(prior.gait,{x:drawX,y:drawY,face:visualFacing<0?Math.PI:0,strideDistance:110},frameAt);
       if(prior.gait)prior.phase=prior.gait.phase;
       const heading=tiger.turnHint?.heading??(walking?Math.atan2(drawY-prior.y,dx):prior.turn?.bodyAngle);
+      // Sample the room clock and original target, never the viewing teammate's position.
+      const rush=window.TigerEncounters?.rushFrame?.(tiger.rush,tiger,now);
       const swimming=coopSwimmingAt(drawX,drawY);
+      const rushSwimming=rush?coopSwimmingAt(rush.x,rush.y):swimming;
       prior.turn=window.TigerStrikeBattlefieldRenderer.sampleTigerTurn?.(snapDistance>220?null:prior.turn,{
         x:drawX,y:drawY,facing:visualFacing,heading,lookHeading:tiger.turnHint?.lookHeading,
         enabled:(walking||!!tiger.turnHint)&&!combatOpponent&&!swimming&&!tiger.captured&&!tiger.attackWarnings?.length&&
@@ -2785,14 +2788,15 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       },frameAt);
       prior.x=drawX;prior.y=drawY;prior.frameAt=frameAt;state.walkVisual.set(key,prior);
       // Smooth only this local drawing copy; server hitboxes and warnings stay authoritative.
-      tiger={...tiger,x:drawX,y:drawY};
+      tiger={...tiger,x:rush?.x??drawX,y:rush?.y??drawY};
       if(blood){ctx.save();ctx.fillStyle=tiger.hp<=tiger.hpMax*.35?"rgba(239,68,68,.28)":"rgba(127,29,29,.18)";ctx.shadowColor="#ef4444";ctx.shadowBlur=tiger.hp<=tiger.hpMax*.35?38:20;ctx.beginPath();ctx.arc(tiger.x,tiger.y,58,0,Math.PI*2);ctx.fill();ctx.restore();}
       // Keep only a short visual landing from a real attack; no client-side AI/damage.
       const warning=(tiger.attackWarnings||[]).find(a=>now<Number(a.resolveAt));
-      if(warning)prior.attack={...warning};
+      if(rush)prior.attack=null;
+      else if(warning)prior.attack={...warning};
       if(prior.attack&&(now>Number(prior.attack.resolveAt)+420||Number(tiger.lastRubberHitAt||0)>Number(prior.attack.startedAt||0)))prior.attack=null;
       if(prior.attack)window.TigerCombatReactions?.drawStrike(ctx,{...prior.attack,tigerX:tiger.x,tigerY:tiger.y},now,window.TigerCombatFeel?.settings(),false);
-      const drawn=window.TigerStrikeBattlefieldRenderer.drawTiger(ctx,tiger,{facing:visualFacing,blend:prior.gait?.blend,moveX:prior.gait?.moveX,moveY:prior.gait?.moveY,walking:(prior.gait?prior.gait.blend>.04&&!tiger.captured:walking)&&!tiger.attackWarnings?.length,running:moved*1000/frameMs>125,phase:prior.phase,scale:s,now,attack:prior.attack,swimming,turn:prior.turn,heading,
+      const drawn=window.TigerStrikeBattlefieldRenderer.drawTiger(ctx,tiger,{rush,facing:visualFacing,blend:prior.gait?.blend,moveX:prior.gait?.moveX,moveY:prior.gait?.moveY,walking:(prior.gait?prior.gait.blend>.04&&!tiger.captured:walking)&&!tiger.attackWarnings?.length,running:moved*1000/frameMs>125,phase:prior.phase,scale:s,now,attack:prior.attack,swimming:rushSwimming,turn:prior.turn,heading,
         aimHeading:combatOpponent?Math.atan2(combatOpponent.y-drawY,combatOpponent.x-drawX):null,reaction:typeof reactionPresentation==='object'?reactionPresentation?.pose('tiger',String(tiger.id),Date.now(),window.TigerCombatFeel?.settings())||0:0});
       const encounter=window.TigerEncounters?.posture(tiger,now);
       if(encounter&&!encounter.warning){ctx.fillStyle='#fef3c7';ctx.font='900 11px system-ui';ctx.textAlign='center';ctx.fillText(encounter.label,tiger.x,drawn.labelY-16);}
@@ -3134,7 +3138,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     return recentShot&&(state.snapshot?.tigers||[]).find(t=>String(t.id)===String(recentShot.targetId)&&!t.defeated&&Number(t.hp)>0);
   }
 
-  function drawStorySoldier(ctx,p,source,draw,mine,{prior,escort,aimTarget}){
+  function drawStorySoldier(ctx,p,source,draw,mine,{prior,escort,aimTarget,roll}){
     const cloth=window.TigerEliteCatalog?.palettes[p.eliteAppearance?.soldier]||window.TigerMasteryRewards?.uniformPalette(p.masteryIdentity?.uniform?.id);
     const impactPose=combatPresentation?.pose(String(p.userId),Date.now());
     const aimFace=aimTarget?Math.atan2(aimTarget.y-draw.y,aimTarget.x-draw.x):null;
@@ -3153,7 +3157,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       const gearPose=window.TigerVisibleGear?.pose(state.gearVisual.get(p.userId),
         {now:renderNow,run:state.snapshot.startedAt,weaponId});
       const drawn=window.TigerStrikeBattlefieldRenderer.drawSoldier(ctx,{...p,eliteAppearance:appearance,x:draw.x,y:draw.y,face},{
-        walking,moveX:prior.moveX,moveY:prior.moveY,blend:p.downed?0:prior.blend,phase:prior.phase,
+        roll,walking,moveX:prior.moveX,moveY:prior.moveY,blend:p.downed?0:prior.blend,phase:prior.phase,
         facing:aimTarget||impactPose?.face!=null?undefined:prior.facing,mine,uniformPalette:cloth,shotKick,
         aiming:!!aimTarget,assist,escort,swimming:coopSwimmingAt(draw.x,draw.y),now:renderNow,
         weaponId,gearPose,interaction:squadFieldInteraction(p,draw,renderNow),
@@ -4057,6 +4061,12 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
         state.remoteDraw.set(p.userId,next);
         draw.x=next.drawX;draw.y=next.drawY;
       }
+      const roll=window.TigerEncounters?.rollPose?.(p,now);
+      if(roll){
+        const follow=Math.min(1,roll.progress**4);
+        draw.x=roll.x+(draw.x-roll.x)*follow;
+        draw.y=roll.y+(draw.y-roll.y)*follow;
+      }
       const aimTarget=soldierAimTarget(p,mine,now,combatTarget);
       const face=aimTarget?Math.atan2(aimTarget.y-draw.y,aimTarget.x-draw.x):Number(source.face||0);
       const key=String(p.userId),point={...draw,face};
@@ -4070,7 +4080,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
         canReach:c=>!coopSwimmingAt(c.x,c.y)&&!coopSwimmingAt((c.x+draw.x)/2,(c.y+draw.y)/2)
       });
       if(pair)civilianPoses.set(pair.id,pair.civilian);
-      return {p,source,draw,mine,prior,aimTarget,escort:pair?.soldier};
+      return {p,source,draw,mine,prior,aimTarget,roll,escort:pair?.soldier};
     });
     const boarding=!!snap.expedition?.boardingStartedAt&&(snap.expedition.boat||snap.expedition.helicopter);
     const civilianUiScale=Math.max(1,Math.min(2.5,w/Math.max(1,canvas.getBoundingClientRect().width)));

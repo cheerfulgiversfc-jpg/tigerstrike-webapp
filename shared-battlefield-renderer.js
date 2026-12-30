@@ -734,6 +734,8 @@
     const x=Number(entity.x)||0,y=Number(entity.y)||0;
     const blend=clamp(options.blend??(options.walking?1:0),0,1),phase=Number(options.phase)||0;
     const downed=!!entity.downed;
+    const roll=!downed&&!options.swimming&&!options.riverPose?.swim?options.roll:null;
+    const tuck=roll?Math.sin(roll.progress*Math.PI):0;
     const handling=downed||options.shotKick>.05||options.lowerWeapon||options.riverPose?.swim>.3?null:options.gearPose;
     const field=handling?.field?handling:null;
     const tendingGear=handling?.weight>.08;
@@ -766,7 +768,15 @@
     });
     if(!options.noGround&&!downed)pressGrass(ctx,x,y+27*scale,blend,options.moveX??Math.cos(face),options.moveY??Math.sin(face));
     if(!options.noGround)drawGroundShadow(ctx,x,y,17,scale,0,downed?.7:1);
-    ctx.save();ctx.translate(x,y);ctx.scale(facing*scale,scale);
+    ctx.save();ctx.translate(x,y);
+    // Keep shadows, badges, and health bars upright while the shoulder passes under the hips.
+    if(roll){
+      const reduce=globalThis.TigerCombatFeel?.settings()?.reducedFlashes;
+      ctx.translate(0,tuck*5*scale);
+      ctx.rotate(roll.side*(reduce?.32*tuck:TAU*roll.progress));
+      ctx.scale(1-.16*tuck,1-.23*tuck);
+    }
+    ctx.scale(facing*scale,scale);
     ctx.translate(reach*3,-bob+kneel+hipDrop+(downed?8:0));
     if(reaction>0){ctx.translate(-reaction*1.8,reaction*1.5);ctx.rotate(-reaction*.085);}
     const grapple=options.pinPose;
@@ -792,13 +802,13 @@
     for(const side of grapple?[]:[-1,1]){
       const step=contactStep(phase+(side<0?Math.PI:0),9*(options.riverPose?.stride??1)*(1-uphill*.12-downhill*.20),4+uphill*4);
       const dx=Number.isFinite(options.moveX)?options.moveX*facing:1,dy=Number(options.moveY)||0;
-      const swing=step.offset*blend,hip=side*5.5,knee=hip+swing*dx*.4+(side>0?10:-7)*reach,foot=hip+swing*dx+(side>0?5:-5)*reach;
+      const swing=step.offset*blend*(1-tuck),hip=side*5.5,knee=hip+swing*dx*.4+tuck*9+(side>0?10:-7)*reach,foot=hip+swing*dx+(side>0?5:-5)*reach;
       const plant=side>0?(options.riverPose?.climb||0):0;
       const groundOffset=footing?clamp(foot*footing.groundX+swing*dy*footing.groundY,-5,5):0;
       const tread=stairFootHeight(footing,foot,29+swing*dy*.38,scale,facing);
-      const kneeY=19-(side>0?11:3)*reach-6*plant-hipDrop*.55-step.lift*blend*uphill*.28-tread*.45;
-      const footY=29+bob-kneel-hipDrop-step.lift*blend+swing*dy*.38-3*plant-groundOffset-tread;
-      if(!options.noGround&&!downed)drawFootContact(ctx,foot,footY+2,step,blend,4,x+foot*facing*scale,y+(footY+2-bob+kneel+hipDrop)*scale);
+      const kneeY=19-13*tuck-(side>0?11:3)*reach-6*plant-hipDrop*.55-step.lift*blend*uphill*.28-tread*.45;
+      const footY=29-16*tuck+bob-kneel-hipDrop-step.lift*blend+swing*dy*.38-3*plant-groundOffset-tread;
+      if(!options.noGround&&!downed&&!roll)drawFootContact(ctx,foot,footY+2,step,blend,4,x+foot*facing*scale,y+(footY+2-bob+kneel+hipDrop)*scale);
       line(ctx,dark,7,[[hip,8],[knee,kneeY],[foot,footY]]);
       line(ctx,body,5,[[hip,8],[knee,kneeY],[foot,footY-2]]);
       box(knee-3,kneeY-5,6,5,vest,1.5);line(ctx,light,.6,[[knee-2,kneeY-4],[knee+2,kneeY-4]]);
@@ -963,7 +973,9 @@
         line(ctx,trim,1,[[wristX-3,wristY],[wristX+3,wristY]]);
       }
     }else{
-      ctx.save();ctx.translate((view?.rear||0)*6-(field?15:3)*lower,-5+5*lower);ctx.rotate(tilt+reaction*.14);ctx.translate(-recoil,0);
+      ctx.save();
+      if(roll){ctx.translate(-9*tuck,2*tuck);ctx.rotate(-.8*tuck);ctx.scale(1-.38*tuck,1);}
+      ctx.translate((view?.rear||0)*6-(field?15:3)*lower,-5+5*lower);ctx.rotate(tilt+reaction*.14);ctx.translate(-recoil,0);
       if(!field){
         if(support<.25||supportSide>0){
           line(ctx,dark,6,[[-9,-4],[-11,3],[3,3]]);
@@ -1515,7 +1527,48 @@
     ctx.restore();
   }
 
+  // Deterministic streaks stay below the paws and tactical overlays.
+  function drawSkid(ctx,x,y,pose,wet){
+    const reduced=globalThis.TigerCombatFeel?.settings()?.reducedFlashes;
+    const u=(pose.age-pose.skidStart)/490;
+    if(u<0||u>=1)return;
+    const frame=activeTerrain(ctx);
+    const surface=frame?terrainAt(frame,x,y):"dirt";
+    wet=wet||["water","puddle","shallows"].includes(surface);
+    ctx.save();
+    ctx.translate(x,y+25);
+    ctx.rotate(pose.slideHeading);
+    ctx.globalAlpha*=.82*(1-u);
+    for(const side of [-1,1]){
+      const front=24+5*pose.brake;
+      const start=front-46*pose.skid;
+      const ground=side*7;
+      line(ctx,wet?'#b9f2ef':'#443624',2.4,[[start,ground],[front,ground]]);
+      if(reduced||(surface==="paved"&&!wet)||frame?.heavy)continue;
+      // The planted forepaws displace loose ground ahead and out to either side.
+      const lift=Math.sin(Math.PI*u);
+      for(let i=0;i<7;i++){
+        const px=front+u*(26+9*i);
+        const py=side*(6+u*(12+4*i))-lift*(9+i*3);
+        if(!wet&&i%2===0){
+          ellipse(ctx,px,py,5+7*lift,4+5*lift,'rgba(225,190,130,.33)',side*.36);
+        }
+        ellipse(ctx,px,py,1.6+i%3,wet?1.4:2,wet?'#c1f5f6':i%2?'#c99a63':'#62442a',side*.36);
+      }
+    }
+    ctx.restore();
+  }
   function drawTiger(ctx,entity={},options={}){
+    const rush=options.rush;
+    if(rush){
+      const heading=rush.heading;
+      options={...options,heading,aimHeading:heading,facing:Math.cos(heading)<0?-1:1,
+        turn:{active:true,bodyAngle:heading,headAngle:rush.look,load:rush.brake,facing:Math.cos(heading)<0?-1:1},
+        walking:rush.blend>.04,running:true,blend:rush.blend,phase:rush.phase,
+        moveX:Math.cos(heading),moveY:Math.sin(heading),pouncing:false,roaring:false,crouching:false,
+        attack:null};
+      entity={...entity,heading,attackWarnings:[],pounceWindupUntil:0};
+    }
     const crossing=!entity.captured&&!entity.carcass&&!entity.defeated&&entity.alive!==false&&Number(entity.hp)>0&&drawRiverActor(ctx,entity,options,drawTiger,'tiger');
     if(crossing)return crossing;
     if(options.swimming&&!entity.captured&&!entity.carcass&&Number(entity.hp)>0)return drawSwimming(ctx,entity,{...options,turn:null},drawTiger,true);
@@ -1576,9 +1629,11 @@
     const box=(x,y,w,h,color,r=2)=>{ctx.fillStyle=color;rounded(ctx,x,y,w,h,r);ctx.fill();};
     if(!options.noGround&&moving&&!state.pouncing)pressGrass(ctx,x,y+legBase*scale,blend,options.moveX??facing,options.moveY??0);
     if(!options.noGround)drawGroundShadow(ctx,x,y,32-leap*3,scale,leap);
+    if(rush&&!options.noGround)drawSkid(ctx,x,y,rush,wet>.25);
     if(endView<1){
       ctx.save();ctx.globalAlpha*=1-endView;ctx.translate(x,y);ctx.scale(facing*scale*bodyWidth,scale);
       ctx.translate(-state.coil*4,crouch-bob-leap*14*motion+(rest?13:0));
+      if(rush){ctx.translate(0,4*rush.brake-9*rush.lift);ctx.rotate(.12*rush.brake-.09*rush.lift);}
       if(reaction>0||leap>0){ctx.rotate(-reaction*.10-leap*.12*motion);ctx.translate(-reaction*2,reaction*2);}
       if(shake)ctx.rotate(shake*.045);
       if(pitch)ctx.rotate(pitch);
@@ -1598,7 +1653,7 @@
         const swing=rest?0:state.pouncing||state.coil?reach:state.striking&&lx>0?Math.sin(flight*Math.PI)*15:gaitSwing*(state.injured&&index===2?.45:1);
         const lift=state.pouncing?leap*(lx<0?5:9):(moving?step.lift*blend:0);
         const pinLeg=options.pinPose?.legs[index];
-        const knee=lx+swing*.4+(front?2:-3),foot=pinLeg?pinLeg.x:lx+swing;
+        const knee=lx+swing*.4+(front?2:-3),foot=pinLeg?pinLeg.x:lx+swing+(rush?.brake||0)*(lx>0?8:-4);
         const groundOffset=footing?clamp(foot*footing.groundX,-6,6):0;
         const tread=stairFootHeight(footing,foot*bodyWidth,legBase,scale,facing);
         const fy=pinLeg?pinLeg.y:legBase-lift-crouch+bob-(lx>0?4*(options.riverPose?.climb||0):0)-groundOffset-foot*pitch-tread;

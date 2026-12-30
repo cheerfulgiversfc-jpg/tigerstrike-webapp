@@ -2923,6 +2923,7 @@ function normalizePlayer(raw, fallbackUser=null, slot=0){
     combatSequence:clamp(src.combatSequence,0,Number.MAX_SAFE_INTEGER),
     combatEvents:(Array.isArray(src.combatEvents)?src.combatEvents:[]).slice(-8).map(combatFeel.event).filter(Boolean),
     radioSignal:src.radioSignal && fieldRadio.SIGNALS[src.radioSignal.kind] ? src.radioSignal : null,
+    lastTigerRush:src.lastTigerRush||null,
     pendingTigerAttack:src.pendingTigerAttack || null,
     tigerPin:src.tigerPin||null,
     tigerHits:Number(src.tigerHits||0),
@@ -3040,6 +3041,7 @@ function tigerSnapshots(session, players, at=nowMs(), includeTurn=false){
       rubberSlowed,
       lastRubberHitAt:Math.max(0,...players.filter(p=>p.lastHitTigerId===def.id&&p.lastHitKind==='rubber').map(p=>Number(p.lastAttackAt||0))),
       hitUntil:Math.max(0,...players.filter(p=>p.lastHitTigerId===def.id).map(p=>Number(p.lastAttackAt||0)+320)),
+      rush:caught||defeated?null:tigerEncounters.latestRush(players,def.id,session.code+":"+session.startedAt,at),
       attackWarnings:caught?[]:players.map(p=>p.pendingTigerAttack).filter(a=>a&&a.tigerId===def.id&&a.runId===`${session.code}:${session.startedAt}`&&at<a.resolveAt),
       carcass:defeated && !captured,
       killedAt:defeated && !captured ? Math.max(0, Number(killSite?.killedAt || 0)) : 0,
@@ -4155,6 +4157,10 @@ async function updateOwnPresence(session, user, patch={}){
         attackHit=resolution==='hit'&&attacker&&distance(player,attacker)<=huntRange;
         if(attackHit){threat=attacker;hitKind=pending.kind;}
         if(resolution==='hit'&&now<Number(player.rollInvulnUntil||0))attackHit=false;
+        if(resolution==='dodged'||resolution==='hit'){
+          const rush=tigerEncounters.rushEvent(pending,player,now,attackRun,!attackHit);
+          if(rush)player.lastTigerRush=rush;
+        }
         if(resolution==='dodged')player.lastEvasion={id:`${attackRun}:${player.userId}:evade:${pending.startedAt}`,kind:'dodged',at:now,x:Number(player.x),y:Number(player.y)};
         player.pendingTigerAttack=null;player.lastHazardAt=now;
       }
@@ -4515,7 +4521,7 @@ async function applyActionUnlocked(session, user, action, payload={}){
       p.hp = def.maxHp;
       p.maxHp = def.maxHp;
       p.armor = 100;
-      p.lastRollAt=0;p.rollInvulnUntil=0;p.magazine=null;p.gearAction=null;
+      p.lastRollAt=0;p.rollInvulnUntil=0;p.lastTigerRush=null;p.magazine=null;p.gearAction=null;
       p.downed = false;
       p.livesRemaining = STARTING_LIVES;
       p.knockdowns = 0;
@@ -4664,11 +4670,15 @@ async function applyActionUnlocked(session, user, action, payload={}){
     if(now-Number(player.lastRollAt||0)<2800)throw Error('Roll is cooling down.');
     const angle=Number.isFinite(Number(payload.face))?Number(payload.face):Number(player.face)||0;
     const mission=missionDefinition(session),{world}=mission;
+    const pending=player.pendingTigerAttack;
+    player.rollFromX=player.x;player.rollFromY=player.y;
     player.lastRollAt=now;player.rollInvulnUntil=now+650;player.pendingTigerAttack=null;
     player.gearAction=null;
     const target={x:clamp(player.x+Math.cos(angle)*80,24,world.width-24),y:clamp(player.y+Math.sin(angle)*80,24,world.height-24)};
     const passage=civilianRescue.shelterStep(mission.shelter,player,target);
     const landed=await squadTrailGateStep(session,mission,player,passage,now);
+    const rush=tigerEncounters.rushEvent(pending,landed,now,session.code+":"+session.startedAt,true);
+    if(rush)player.lastTigerRush=rush;
     player.x=landed.x;player.y=landed.y;
     player.lastSeenAt=now;await writePlayer(session.code,player);
   }else if(action === "ammo-mode"){
