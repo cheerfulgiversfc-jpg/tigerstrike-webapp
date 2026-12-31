@@ -101,8 +101,8 @@ test('every visual state preserves simulation, balances canvas transforms and re
     for(const row of c.calls)for(const arg of row.slice(1))if(typeof arg==='number')assert(Number.isFinite(arg));
     assert.equal(c.calls.filter(r=>r[0]==='save').length,c.calls.filter(r=>r[0]==='restore').length);
     assert(!c.calls.some(r=>r[0]==='setLineDash'),'do not bring back oval target markers');
-    assert(c.calls.filter(r=>r[0]==='clip').length===1,'fur and stripes are clipped to the coat');
-    assert(c.calls.length<650,'bounded drawing work rather than particle or texture loops');
+    assert.equal(c.calls.filter(r=>r[0]==='clip').length,entity.captured?1:5,'clip the coat and each extended limb independently');
+    assert(c.calls.length<1100,'bounded drawing work for the articulated profile');
   }
 });
 test('Solo adapter delegates to the shared tiger artwork without modifying entities or stats',()=>{
