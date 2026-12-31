@@ -157,3 +157,113 @@ test('timing, interruption and other room guards suppress false misses and stale
   const jump=encounters.rushEvent({...attack,kind:"pounce"},target,6000,"room",true);
   assert(encounters.rushFrame(jump,cat,6130).lift>.9);
 });
+
+for(const [index,kind] of ['claw','bite'].entries()){
+ test('two squad members see the same '+kind+' hit on the correct player and no contact after rolling',async()=>{
+  for(const key of ['KV_REST_API_URL','KV_REST_API_TOKEN','UPSTASH_REDIS_REST_URL','UPSTASH_REDIS_REST_TOKEN'])process.env[key]='';
+  const squad=require('./api/_lib/squad-session'),store=require('./api/_lib/metrics-store');
+  const host={id:9886801+index*3,first_name:'Encounter Host'},mate={id:9886802+index*3,first_name:'Encounter Mate'};
+  let session=await squad.createSession(host,{launchType:'shared-story',storyMissionLevel:1});
+  session=await squad.joinSession(session.code,mate);session=await squad.applyAction(session,host,'start');
+  const initial=await squad.buildSnapshot(session,host.id),tiger=initial.tigers[0],key=`live_squad_player_${session.code}_${host.id}`;
+
+  const seeded=await store.getState(key);
+  await store.setState(key,{...seeded,x:tiger.x+31,y:tiger.y,tigerHits:index*2,lastHazardAt:0,lastRollAt:0});
+  await squad.updateOwnPresence(session,host,{});
+  const player=await store.getState(key),attack=player.pendingTigerAttack;
+  assert.equal(attack?.kind,kind);
+
+  const clock=Date.now;
+  try{
+    Date.now=()=>attack.resolveAt+12;
+    await squad.updateOwnPresence(session,host,{});
+    const after=await store.getState(key);
+    assert.equal(after.lastTigerContact.kind,kind);
+    assert.equal(after.lastTigerContact.targetUserId,host.id);
+    assert(after.hp<player.hp||after.armor<player.armor);
+    const applied=after.hp+after.armor;
+    Date.now=()=>attack.resolveAt+175;
+    await squad.updateOwnPresence(session,host,{});
+    const snapshots=await Promise.all([host,mate].map(u=>squad.buildSnapshot(session,u.id)));
+    const poses=snapshots.map(snap=>{
+      const cat=snap.tigers.find(t=>t.id===attack.tigerId);
+      const victim=snap.players.find(p=>p.userId===host.id);
+      assert.equal(victim.hp+victim.armor,applied);
+      assert.equal(cat.contact.targetUserId,host.id);
+      const frame=encounters.contactFrame(cat.contact,cat,victim,snap.serverNow);
+      assert(frame.touch>.99);
+      assert.equal(encounters.contactFrame(cat.contact,cat,snap.players.find(p=>p.userId===mate.id),snap.serverNow),null);
+      return frame;
+    });
+    assert.deepEqual(poses[0],poses[1]);
+    Date.now=()=>attack.resolveAt+1500;
+    const next=await store.getState(key);
+    const pending={...attack,startedAt:Date.now()-750,resolveAt:Date.now()+250};
+    await store.setState(key,{...next,lastRollAt:0,pendingTigerAttack:pending});
+    await squad.applyAction(session,host,'roll',{face:0});
+    for(const u of [host,mate]){
+      const snap=await squad.buildSnapshot(session,u.id);
+      const cat=snap.tigers.find(t=>t.id===attack.tigerId);
+      assert.equal(cat.contact,null);
+    }
+  }finally{Date.now=clock;}
+ });
+}
+test('a bite engages the sleeve, closes and withdraws while a claw crosses the armor',()=>{
+ const cat={id:'orange',hp:100,x:35,y:94},victim={userId:17,x:131,y:96};
+ for(const kind of ['claw','bite']){
+   const a={...encounters.beginAttack(cat,victim,1000,false,'run'),kind};
+   const cue=encounters.contactEvent(a,victim,2000,'run');
+   assert.equal(encounters.contactFrame(a,cat,victim,1900).touch,0);
+   assert.equal(encounters.contactFrame(a,cat,victim,2010),null);
+   assert.equal(encounters.contactEvent(a,victim,2000,'wrong run'),null);
+   const pose=age=>encounters.contactFrame(cue,cat,victim,2000+age);
+   assert(pose(135).touch>.95);
+   if(kind==='bite'){
+     assert(pose(65).jaw>pose(180).jaw);
+     assert(pose(275).neck<pose(110).neck);
+     assert(pose(395).jaw>pose(185).jaw);
+   }else{
+     assert(pose(115).swipe<pose(170).swipe);
+     assert(pose(260).touch===0);
+   }
+   assert.equal(pose(900),null);
+   assert.equal(encounters.contactFrame(cue,{...cat,defeated:true},victim,2150),null);
+   assert.equal(encounters.contactFrame(cue,{...cat,lastRubberHitAt:1700},victim,2150),null);
+   assert.equal(encounters.contactFrame(cue,cat,{...victim,lastRollAt:2100},2150),null);
+ }
+});
+
+test('Story, Arcade and Survival resolve the queued swipe and bite against the matching soldier',()=>{
+  const source=require('node:fs').readFileSync('game.js','utf8');
+  const script=source.slice(source.indexOf('const soloContacts=new WeakMap()'),source.indexOf('const soloRushes=new WeakMap()'))+
+    source.slice(source.indexOf('function tigerTurn('),source.indexOf('function combatTick()'));
+  const quiet=()=>{};
+  for(const mode of ['Story','Arcade','Survival']){
+    const S={mode,inBattle:true,me:{x:100,y:80},hp:100,armor:80,aggro:0,stamina:100};
+    const t={id:8,x:25,y:76,alive:true,hp:100};
+    let now=10000;
+    const c={S,TigerEncounters:encounters,Date:{now:()=>now},keepBattleTigerBesidePlayer:quiet,
+      dist:(x,y,u,v)=>Math.hypot(x-u,y-v),isBossTiger:()=>false,shieldActiveNow:()=>false,
+      carcassDifficulty:()=>1,tigerPersonalityProfile:()=>({}),rand:()=>10,tigerDamageScale:()=>1,
+      livingWorldPlayerDamageReduction:()=>0,worldEventMotionMods:()=>({}),liveOpsMissionModifierValue:()=>1,
+      clamp:(x,l,h)=>Math.max(l,Math.min(h,x)),missionShelterDamage:x=>x,applyPlayerDamage:d=>S.armor-=d,
+      setBattleMsg:quiet,setTigerIntent:quiet,triggerPhase18TigerMoment:quiet,emitCombatParticles:quiet,
+      emitCombatFx:quiet,emitDamagePopup:quiet,applyCombatKnockback:quiet,triggerCombatInteraction:quiet,
+      updateBattleButtons:quiet,updateAttackButton:quiet,renderBattleStatus:quiet};
+    require('node:vm').runInNewContext(script,c);
+    for(const kind of ['claw','bite']){
+      c.tigerTurn(t);
+      const attack=t._battleAttack;
+      assert.equal(c.soloContactPose(t,attack.resolveAt-80,1).kind,kind);
+      now=attack.resolveAt;
+      t._battleAttack=null;
+      c.tigerTurn(t,false,{aim:attack,resolving:true,kind:attack.combatKind});
+      assert(c.soloContactPose(t,now+135,1).touch>.99,mode);
+      S.rollAnimStart=now+150;
+      assert.equal(c.soloContactPose(t,now+160,1),null);
+      now+=1600;
+    }
+    assert.equal(S.armor,60);
+  }
+});

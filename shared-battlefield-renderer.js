@@ -727,6 +727,50 @@
     for(const points of hands){const [hx,hy]=points.at(-1);box(hx-2,hy-1,4.5,3,'#26353c',1);}
   }
 
+  // Draw the near limb in front of the vest after the soldier's production weapon rig.
+  function drawTigerGrip(ctx,x,y,pose){
+    const {facing,scale,kind,reach,touch,swipe,jaw}=pose;
+    const coat=pose.coat||'#e89432',stripe=pose.stripe||'#242b2b',cream=pose.cream||'#ffedc9';
+    ctx.save();
+    ctx.translate(x,y);ctx.scale(facing*scale,scale);
+    if(kind==='claw'){
+      const upper=[20,5];
+      const paw=[25+reach*(19+swipe*10),18-reach*(53-38*swipe)];
+      const elbow=[19+(paw[0]-20)*.47,10+(paw[1]-5)*.44];
+      const arm=[upper,elbow,paw];
+      line(ctx,'#2b211a',10,arm);
+      line(ctx,coat,8.6,arm);
+      line(ctx,'#ffe7a2',1.2,[[20,2],[elbow[0],elbow[1]-3],[paw[0]-1,paw[1]-3]]);
+      ellipse(ctx,19,5,6,7,coat,.15);
+      for(const u of [.28,.64]){
+        const xx=elbow[0]+(paw[0]-elbow[0])*u,yy=elbow[1]+(paw[1]-elbow[1])*u;
+        line(ctx,stripe,2,[[xx-2,yy-4],[xx+1,yy-1],[xx+1,yy+2]]);
+      }
+      ctx.translate(...paw);ctx.rotate(-.52+swipe*1.2);
+      ellipse(ctx,1,0,7,5,coat);
+      for(const k of [-1,0,1]){
+        ellipse(ctx,5,k*2.7,3.6,1.8,cream);
+        line(ctx,'#302823',1.75,[[7,k*2.7],[10,k*2.7+.65],[10.7,k*2.7+2]]);
+        line(ctx,'#fff0c8',1,[[7,k*2.7],[10,k*2.7+.65]]);
+      }
+    }else{
+      // The soldier's sleeve is between the upper canines and the moving lower jaw.
+      ctx.translate(30+pose.neck,-11);
+      ctx.scale(.86,1);
+      const open=jaw*6;
+      line(ctx,'#602f20',6,[[6,9],[11,12+open],[17,12+open]]);
+      line(ctx,cream,4,[[7,9],[11,12+open],[17,12+open]]);
+      ellipse(ctx,12,5,7.6,4.4,cream);
+      ellipse(ctx,17,3,3.1,2,'#4c3431');
+      for(const k of [10,16]){
+        line(ctx,'#725b3b',2.1,[[k,7],[k-.4,11]]);
+        line(ctx,'#ffffee',1.45,[[k,7],[k-.4,11]]);
+      }
+      for(let i=0;i<3;i++)line(ctx,'rgba(255,246,224,.87)',.65,[[13,6+i],[25-i,3+i*3]]);
+    }
+    ctx.restore();
+  }
+
   function drawSoldier(ctx,entity={},options={}){
     const crossing=!entity.downed&&drawRiverActor(ctx,entity,options,drawSoldier,'soldier');
     if(crossing)return crossing;
@@ -742,7 +786,7 @@
     const interaction=tendingGear?null:options.interaction;
     const grip=downed||options.shotKick>.05||!interaction?0:interaction.strength*(1-clamp(blend/.66,0,1));
     const face=grip>.08?Math.atan2(interaction.dy,interaction.dx):Number(entity.face)||0;
-    const reach=downed||tendingGear||options.shotKick>.05?0:clamp(options.assist?.reach,0,1)*(1-clamp(blend/.42,0,1));
+    const reach=downed||options.contact||tendingGear||options.shotKick>.05?0:clamp(options.assist?.reach,0,1)*(1-clamp(blend/.42,0,1));
     const kneel=reach*12+(field?.bend||0);
     const view=!downed&&actorDirection(ctx,entity,options,'soldier',reach>.08?Math.atan2(options.assist.dy,options.assist.dx):face);
     const facing=view?.mirror??(reach>.08&&Math.abs(options.assist.dx)>8?Math.sign(options.assist.dx):
@@ -768,6 +812,8 @@
     });
     if(!options.noGround&&!downed)pressGrass(ctx,x,y+27*scale,blend,options.moveX??Math.cos(face),options.moveY??Math.sin(face));
     if(!options.noGround)drawGroundShadow(ctx,x,y,17,scale,0,downed?.7:1);
+    const contact=options.contact;
+    const recoilAway=contact?.hit||0;
     ctx.save();ctx.translate(x,y);
     // Keep shadows, badges, and health bars upright while the shoulder passes under the hips.
     if(roll){
@@ -779,6 +825,10 @@
     ctx.scale(facing*scale,scale);
     ctx.translate(reach*3,-bob+kneel+hipDrop+(downed?8:0));
     if(reaction>0){ctx.translate(-reaction*1.8,reaction*1.5);ctx.rotate(-reaction*.085);}
+    if(recoilAway){
+      ctx.translate(contact.facing*facing*recoilAway*3,recoilAway*2);
+      ctx.rotate(contact.facing*facing*recoilAway*(contact.kind==="bite"?.12:.27));
+    }
     const grapple=options.pinPose;
     if(grapple){
       // The hips turn with the upper body while knees and heels keep their own ground contacts.
@@ -903,7 +953,7 @@
     box(-2.7,-18,5.4,6,skin,1.5);line(ctx,dark,1.6,[[-7,-14],[-3,-12],[3,-12],[7,-14]]);
     // Reference-inspired adult proportions: smaller helmet/head, sculpted jaw and restrained eye highlights.
     if(grapple){ctx.save();ctx.translate(0,-15);ctx.rotate(grapple.chin);ctx.translate(0,15);}
-    const profile=grapple?1:view?riverEase(.38,.94,view.profile):0;
+    const profile=grapple?1:contact?.touch>.65?.66:view?riverEase(.38,.94,view.profile):0;
     ctx.save();ctx.translate(profile*3,-19);ctx.scale(.78-profile*.13,.68);ctx.translate(0,22);
     ellipse(ctx,-7.5,-23,2,3.3,skin);ellipse(ctx,7.5,-23,2,3.3,skin);
     const complexion=ctx.createLinearGradient(-7,-30,7,-16);complexion.addColorStop(0,'#e0ba96');complexion.addColorStop(.38,skin);complexion.addColorStop(1,'#84634f');
@@ -974,6 +1024,13 @@
       }
     }else{
       ctx.save();
+      // Fold the weapon against the carrier while a paw or muzzle overlaps the agent.
+      if(contact){
+        const brace=clamp(contact.reach*1.55,0,1);
+        ctx.translate(-8*brace,5*brace);
+        ctx.rotate(brace*(1.17-tilt));
+        ctx.scale(1-.52*brace,1);
+      }
       if(roll){ctx.translate(-9*tuck,2*tuck);ctx.rotate(-.8*tuck);ctx.scale(1-.38*tuck,1);}
       ctx.translate((view?.rear||0)*6-(field?15:3)*lower,-5+5*lower);ctx.rotate(tilt+reaction*.14);ctx.translate(-recoil,0);
       if(!field){
@@ -1039,6 +1096,23 @@
     }
     if(options.showMarker!==false){line(ctx,accent,2.2,[[-13,15],[-7,17],[7,17],[13,15]]);}
     ctx.restore();
+    if(contact?.touch>0&&!downed&&!roll){
+      const armX=x-contact.facing*10;
+      ctx.save();
+      ctx.globalAlpha*=contact.touch;
+      if(contact.kind==="bite"){
+        // Brace the actual uniform sleeve; the wrist and glove remain clear of the teeth.
+        const gripX=contact.x+contact.facing*(30+contact.neck+13*.86)*contact.scale;
+        const arm=[[armX,y-11],[armX-3*contact.facing,y+4],[gripX,y-10],[gripX-5*contact.facing,y-18]];
+        line(ctx,vest,4,[[armX-6*contact.facing,y-4],[armX-7*contact.facing,y-16]]);
+        line(ctx,'#121923',10,arm);line(ctx,body,7.6,arm);
+        line(ctx,light,1.3,[arm[1],arm[2],arm[3]]);
+        ellipse(ctx,...arm[1],5.4,4.2,vest);
+        ellipse(ctx,...arm[3],4.2,5,'#1a2327');
+      }
+      drawTigerGrip(ctx,contact.x,contact.y,contact);
+      ctx.restore();
+    }
     return {x,y,labelY:y-43,barY:y+34,accent};
   }
 
@@ -1559,6 +1633,13 @@
     ctx.restore();
   }
   function drawTiger(ctx,entity={},options={}){
+    const contact=options.contact;
+    if(contact){
+      const heading=contact.facing<0?Math.PI:0;
+      entity={...entity,heading,attackWarnings:[],pounceWindupUntil:0};
+      options={...options,heading,aimHeading:heading,facing:contact.facing,attack:null,
+        walking:false,running:false,turn:null,pouncing:false,roaring:true,reaction:0};
+    }
     const rush=options.rush;
     if(rush){
       const heading=rush.heading;
@@ -1582,7 +1663,7 @@
     const dx=Number(attack?.x)-x,dy=Number(attack?.y)-y;
     const strikeHeading=(state.warning||state.pouncing||state.striking)&&now<Number(attack?.resolveAt)+420&&Math.hypot(dx,dy)>3?Math.atan2(dy,dx):null;
     const heading=strikeHeading??options.aimHeading??turn?.bodyAngle??options.heading??entity.heading??(options.facing<0?Math.PI:0);
-    const direction=!state.asleep&&!state.dead&&actorDirection(ctx,entity,options,'tiger',heading);
+    const direction=!contact&&!state.asleep&&!state.dead&&actorDirection(ctx,entity,options,'tiger',heading);
     const endView=direction?riverEase(.52,.86,Math.abs(direction.vertical)):0;
     const facing=direction?.mirror??(Number(turn?.facing??options.facing)<0?-1:1);
     const bodyWidth=turn ? .72+.28*Math.abs(Math.cos(turn.bodyAngle)) : 1;
@@ -1607,7 +1688,7 @@
     const motion=globalThis.TigerCombatFeel?.settings().reducedFlashes ? .3 : 1;
     const hitLeft=Number(entity.hitFlashUntil||entity.hitUntil||0)-now;
     const hitReaction=hitLeft>0&&hitLeft<400?Math.sin(Math.PI*clamp(hitLeft/320,0,1))*motion:0;
-    const reaction=rest?0:Math.max(clamp(options.reaction,0,1),hitReaction);
+    const reaction=rest||contact?0:Math.max(clamp(options.reaction,0,1),hitReaction);
     const identity=String(entity.id||"")+" "+String(entity.name||entity.alias||"");
     const ghost=/ghost|shade|phantom/i.test(identity),blood=/blood/i.test(identity),ancient=/ancient/i.test(identity);
     const colors=options.palette||{},wetPose=options.wetPose,wet=wetPose?.wet||0;
@@ -1633,6 +1714,10 @@
     if(endView<1){
       ctx.save();ctx.globalAlpha*=1-endView;ctx.translate(x,y);ctx.scale(facing*scale*bodyWidth,scale);
       ctx.translate(-state.coil*4,crouch-bob-leap*14*motion+(rest?13:0));
+      if(contact){
+        Object.assign(contact,{coat,stripe,cream});
+        ctx.translate(0,-crouch+bob); // lock the jaw height independently of idle breathing
+      }
       if(rush){ctx.translate(0,4*rush.brake-9*rush.lift);ctx.rotate(.12*rush.brake-.09*rush.lift);}
       if(reaction>0||leap>0){ctx.rotate(-reaction*.10-leap*.12*motion);ctx.translate(-reaction*2,reaction*2);}
       if(shake)ctx.rotate(shake*.045);
@@ -1716,7 +1801,12 @@
         for(const px of [-13,-3,7])ellipse(ctx,px,-14,1,1,"#d3dfe1");
       }
       ctx.restore();
-      leg(-26,2,true);leg(21,3,true);
+      leg(-26,2,true);
+      if(contact?.kind!=="claw")leg(21,3,true);
+      if(contact?.kind==="claw"){
+        ctx.save();ctx.globalAlpha*=1-contact.touch;
+        drawTigerGrip(ctx,0,0,{...contact,facing:1,scale:1});ctx.restore();
+      }
       // Head, muzzle, ears, eyes and whiskers.
       const headY=-11+(rest?7:state.injured?Math.max(3,posture.head):posture.head)+weight+headDepth*4;
       const headX=30+(state.pouncing?4:0)-weight*2-(1-Math.abs(headProfile))*8;
@@ -1729,7 +1819,11 @@
         line(ctx,stripe,1.2,[[24,-15],[27,-11],[28,-8]]);
         ctx.translate(lean,lean*.38);
       }
-      ctx.translate(headX,headY+shake*2.4);
+      if(contact?.neck){
+        ellipse(ctx,24+contact.neck*.5,-4,10+contact.neck*.6,11,coat,.14);
+        ctx.translate(contact.neck,0);
+      }
+      ctx.translate(headX,contact?-11:headY+shake*2.4);
       if(options.pinPose)ctx.rotate(options.pinPose.neck);
       if(shake)ctx.rotate(shake*.15);
       ctx.scale(.86*(.69+.31*Math.abs(headProfile))*(headProfile<0?-1:1),1);
@@ -1758,7 +1852,7 @@
       ctx.fillStyle='#463b36';ctx.beginPath();ctx.moveTo(16,2);ctx.quadraticCurveTo(19,.3,21,3);ctx.lineTo(18.5,5.3);ctx.closePath();ctx.fill();line(ctx,'#aa8277',.65,[[16.8,2],[19.4,2.1]]);
       line(ctx,stripe,.8,[[18.5,5],[18,8],[12,9]]);
       if((state.aggressive||state.striking)&&!rest){
-        const mouth=state.strikeKind==="bite"&&state.striking?Math.sin(Math.PI*flight):0;
+        const mouth=contact?contact.jaw:state.strikeKind==="bite"&&state.striking?Math.sin(Math.PI*flight):0;
         const jaw=2.8+mouth*4;
         ellipse(ctx,13,10+mouth*1.5,5.8,jaw,'#542e2c');
         line(ctx,cream,1.2,[[10,9],[11,12+mouth]]);

@@ -170,6 +170,55 @@
   }
   // Only a committed rush gets a follow-through. No visual pose changes the hit test.
   const RECOVERY_MS=1050;
+  // Warnings commit to the original aim. Only a resolved hit may follow a moving vest.
+  const CONTACT_MS=810;
+  function contactEvent(attack,player,now,runId){
+    if(!attack||attack.runId!==runId||!["claw","bite"].includes(attack.kind)||
+       ![attack.startedAt,attack.resolveAt,attack.x,attack.y,now].every(Number.isFinite)||
+       now<attack.resolveAt||now>attack.resolveAt+1800)return null;
+    return {runId,kind:attack.kind,tigerId:attack.tigerId,targetUserId:player.userId,tigerX:attack.tigerX,
+      startedAt:attack.startedAt,at:now,x:attack.x,y:attack.y};
+  }
+  function latestContact(players,tigerId,runId,at){
+    let recent=null;
+    for(const p of players){
+      const cue=p.lastTigerContact;
+      if(!cue||cue.tigerId!==tigerId||cue.runId!==runId||cue.targetUserId!==p.userId||
+         at<cue.at||at-cue.at>=CONTACT_MS)continue;
+      if(!recent||cue.at>recent.at)recent=cue;
+    }
+    return recent;
+  }
+  function contactFrame(cue,tiger,player,now,scale=1){
+    if(!cue||!tiger||!player||cue.tigerId!==tiger.id||cue.targetUserId!==player.userId||
+       !["claw","bite"].includes(cue.kind)||tiger.defeated||tiger.captured||tiger.alive===false||
+       tiger.health<=0||tiger.hp<=0||tiger.holdUntil>now||tiger.trappedUntil>now||tiger.staggerUntil>now||
+       tiger.lastRubberHitAt>cue.startedAt||player.downed||player.lastRollAt>cue.at)return null;
+    const confirmed=Number.isFinite(cue.at);
+    const age=now-(confirmed?cue.at:cue.resolveAt);
+    if(!Number.isFinite(age)||age>=CONTACT_MS||age< -245||(!confirmed&&age>=0))return null;
+    const bite=cue.kind==="bite";
+    const ease=v=>{const u=Math.max(0,Math.min(1,v));return u*u*(3-2*u);};
+    const approach=confirmed ? .42+.58*ease(age/105) : .42*ease((age+245)/245);
+    const release=confirmed?ease((age-(bite?375:215))/(bite?435:430)):0;
+    const reach=approach*(1-release);
+    if(!reach)return null;
+    const touch=confirmed?ease((age-55)/50)*(1-ease((age-(bite?335:175))/(bite?105:85))):0;
+    const hit=confirmed?Math.sin(Math.PI*ease((age-70)/(bite?380:255))):0;
+    const facing=cue.x<(cue.tigerX??tiger.x)?-1:1;
+    const dx=player.x-tiger.x,dy=player.y-tiger.y;
+    if(![dx,dy,scale].every(Number.isFinite)||Math.hypot(dx,dy)>220)return null;
+    // Bring the body into profile. The jaw closes over the nearer padded sleeve.
+    const gap=(bite?42:48)*scale+10;
+    const neck=bite?reach*(9-6*hit):0;
+    const targetX=(confirmed?player.x:cue.x)-facing*(gap+neck*scale+(bite?hit*6:0));
+    const targetY=(confirmed?player.y:cue.y)-(bite?9+hit*4:3);
+    const x=tiger.x+(targetX-tiger.x)*reach,y=tiger.y+(targetY-tiger.y)*reach;
+    const jaw=bite?reach*(1-.81*touch):0;
+    const swipe=bite?0:ease((age+35)/205);
+    return {kind:cue.kind,facing,x,y,age,scale,reach,touch,hit,neck,jaw,swipe,
+      targetUserId:cue.targetUserId,tigerId:tiger.id,at:cue.at,startedAt:cue.startedAt};
+  }
   function latestRush(players,tigerId,runId,at){
     let recent=null;
     for(const p of players){
@@ -261,5 +310,5 @@
     ctx.beginPath();ctx.moveTo(attack.x-20,attack.y-20);ctx.lineTo(attack.x+20,attack.y+20);ctx.moveTo(attack.x+20,attack.y-20);ctx.lineTo(attack.x-20,attack.y+20);ctx.stroke();
     ctx.font='900 12px system-ui';ctx.textAlign='center';ctx.fillStyle='#ffe4e6';ctx.fillText('POUNCE — MOVE!',attack.x,attack.y-35);ctx.restore();
   }
-  return Object.freeze({VERSION:'13.9',personality,profile,intent,retreat,retreatPoint,activeReaction,packPlans,packPoint,smokeBreaks,investigationPlans,investigationPoint,patrol,fieldPlan,rollPose,rushEvent,rushFrame,latestRush,beginAttack,resolveAttack,posture,drawWarning});
+  return Object.freeze({VERSION:'13.9',personality,profile,intent,retreat,retreatPoint,activeReaction,packPlans,packPoint,smokeBreaks,investigationPlans,investigationPoint,patrol,fieldPlan,rollPose,contactEvent,contactFrame,latestContact,rushEvent,rushFrame,latestRush,beginAttack,resolveAttack,posture,drawWarning});
 });

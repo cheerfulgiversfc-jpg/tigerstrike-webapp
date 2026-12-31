@@ -2923,6 +2923,7 @@ function normalizePlayer(raw, fallbackUser=null, slot=0){
     combatSequence:clamp(src.combatSequence,0,Number.MAX_SAFE_INTEGER),
     combatEvents:(Array.isArray(src.combatEvents)?src.combatEvents:[]).slice(-8).map(combatFeel.event).filter(Boolean),
     radioSignal:src.radioSignal && fieldRadio.SIGNALS[src.radioSignal.kind] ? src.radioSignal : null,
+    lastTigerContact:src.lastTigerContact||null,
     lastTigerRush:src.lastTigerRush||null,
     pendingTigerAttack:src.pendingTigerAttack || null,
     tigerPin:src.tigerPin||null,
@@ -3041,6 +3042,7 @@ function tigerSnapshots(session, players, at=nowMs(), includeTurn=false){
       rubberSlowed,
       lastRubberHitAt:Math.max(0,...players.filter(p=>p.lastHitTigerId===def.id&&p.lastHitKind==='rubber').map(p=>Number(p.lastAttackAt||0))),
       hitUntil:Math.max(0,...players.filter(p=>p.lastHitTigerId===def.id).map(p=>Number(p.lastAttackAt||0)+320)),
+      contact:caught||defeated?null:tigerEncounters.latestContact(players,def.id,session.code+":"+session.startedAt,at),
       rush:caught||defeated?null:tigerEncounters.latestRush(players,def.id,session.code+":"+session.startedAt,at),
       attackWarnings:caught?[]:players.map(p=>p.pendingTigerAttack).filter(a=>a&&a.tigerId===def.id&&a.runId===`${session.code}:${session.startedAt}`&&at<a.resolveAt),
       carcass:defeated && !captured,
@@ -4146,7 +4148,7 @@ async function updateOwnPresence(session, user, patch={}){
     const huntRange = ((threat?.boss ? 122 : 102) + (bloodScentActive ? 26 : 0) + persistentBloodScent * 24) * livingBalance.detectMul;
     const attackRun=`${session.code}:${session.startedAt}`;
     const smokeCovered=rescueTools.smokeAt(players,player,now);
-    let attackHit=false,hitKind="";
+    let attackHit=false,hitKind="",confirmedAttack=null;
     if(smokeCovered){
       player.pendingTigerAttack=null;player.lastHazardAt=now;
     }else if(player.pendingTigerAttack){
@@ -4155,7 +4157,7 @@ async function updateOwnPresence(session, user, patch={}){
       const resolution=tigerEncounters.resolveAttack(pending,attacker,player,now,attackRun);
       if(resolution!=='warning'){
         attackHit=resolution==='hit'&&attacker&&distance(player,attacker)<=huntRange;
-        if(attackHit){threat=attacker;hitKind=pending.kind;}
+        if(attackHit){threat=attacker;hitKind=pending.kind;confirmedAttack=pending;}
         if(resolution==='hit'&&now<Number(player.rollInvulnUntil||0))attackHit=false;
         if(resolution==='dodged'||resolution==='hit'){
           const rush=tigerEncounters.rushEvent(pending,player,now,attackRun,!attackHit);
@@ -4184,7 +4186,13 @@ async function updateOwnPresence(session, user, patch={}){
       if(attackHit&&hitKind==="pounce"&&now-player.lastPinAt>=24000&&reduced>0){
         player.lastPinAt=now;
         player.tigerPin={run:attackRun,id:attackRun+":"+uid+":"+now,tigerId:threat.id,damage:reduced,awaitingReady:true,until:now+12000};
-      }else damagePlayer(player,reduced);
+      }else{
+        if(attackHit&&confirmedAttack&&reduced>0&&threat.faction!=='government'){
+          const cue=tigerEncounters.contactEvent(confirmedAttack,player,now,attackRun);
+          if(cue)player.lastTigerContact=cue;
+        }
+        damagePlayer(player,reduced);
+      }
       player.lastHazardAt = now;
       resolveTigerDown(player,now);
     }
@@ -4521,7 +4529,7 @@ async function applyActionUnlocked(session, user, action, payload={}){
       p.hp = def.maxHp;
       p.maxHp = def.maxHp;
       p.armor = 100;
-      p.lastRollAt=0;p.rollInvulnUntil=0;p.lastTigerRush=null;p.magazine=null;p.gearAction=null;
+      p.lastRollAt=0;p.rollInvulnUntil=0;p.lastTigerRush=null;p.lastTigerContact=null;p.magazine=null;p.gearAction=null;
       p.downed = false;
       p.livesRemaining = STARTING_LIVES;
       p.knockdowns = 0;

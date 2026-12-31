@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5366";
+const TS_BUILD = "5367";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -44656,6 +44656,21 @@ function rollCooldownLabel(now=Date.now()){
   return left > 0 ? `${Math.max(1, Math.ceil(left / 1000))}s` : "";
 }
 // Presentation only. Keep map simulation, saves and attack distance authoritative.
+const soloContacts=new WeakMap();
+let soldierContactLayer=null;
+function rememberTigerContact(t,attack,now){
+  const cue=globalThis.TigerEncounters?.contactEvent?.(attack,S.me,now);
+  if(cue)soloContacts.set(t,cue);
+}
+function soloContactPose(t,now,scale){
+  const cue=soloContacts.get(t);
+  if(cue&&S.rollAnimStart>cue.at)soloContacts.delete(t);
+  const attack=soloContacts.get(t)||t._battleAttack;
+  if(!attack)return null;
+  const pose=globalThis.TigerEncounters?.contactFrame?.(attack,t,S.me,now,scale);
+  if(!pose&&soloContacts.has(t))soloContacts.delete(t);
+  return pose;
+}
 const soloRushes=new WeakMap();
 function rememberTigerRush(t,attack,now,dodged){
   if(!t?.alive||t.faction==='government'||t.holdUntil>now||t.staggerUntil>now||
@@ -50877,7 +50892,7 @@ function tigerTurn(t, softened=false, opts={}){
     if(typeof soloTigerAttackSlotAvailable==='function'&&!soloTigerAttackSlotAvailable(t,now))return 0;
     const fallback=visualKind==='charge'?700:visualKind==='pounce'?650:560;
     const windup=typeof soloTigerAttackWarningMs==='function'?soloTigerAttackWarningMs(visualKind,fallback):fallback;
-    t._battleAttack={startedAt:now,resolveAt:now+windup,kind:visualKind,combatKind:visualKind==="pounce"||visualKind==="charge"?visualKind:kind,x:S.me.x,y:S.me.y,tigerX:t.x,tigerY:t.y,softened,damageMul:opts.dmgMul??1,maxRange:opts.maxRange??120};
+    t._battleAttack={tigerId:t.id,startedAt:now,resolveAt:now+windup,kind:visualKind,combatKind:visualKind==="pounce"||visualKind==="charge"?visualKind:kind,x:S.me.x,y:S.me.y,tigerX:t.x,tigerY:t.y,softened,damageMul:opts.dmgMul??1,maxRange:opts.maxRange??120};
     t.attackTelegraphStart=now;t.attackTelegraphUntil=now+windup;t.attackTelegraphKind=visualKind;
     setBattleMsg(`${visualKind.toUpperCase()} incoming—time one roll to dodge; two rolls within 3 seconds disengage.`);
     return 0;
@@ -50991,7 +51006,11 @@ function tigerTurn(t, softened=false, opts={}){
     shakePower:opts.kind === "charge" ? 1.3 : (opts.kind === "pounce" ? 1.05 : 0.72),
     shakeMs:opts.kind === "charge" ? 230 : (opts.kind === "pounce" ? 190 : 140)
   });
+  const beforeStrike=S.hp+S.armor;
   applyPlayerDamage(dmg,false);
+  if(opts.aim&&S.hp+S.armor<beforeStrike&&typeof rememberTigerContact==="function"){
+    rememberTigerContact(t,opts.aim,now);
+  }
   if(S.inBattle){
     const atkLabel = opts.kind === "charge" ? "charges" : (opts.kind === "pounce" ? "pounces" : "hits back");
     setBattleMsg(`Tiger #${t.id} ${atkLabel} for ${dmg}.`);
@@ -59500,7 +59519,7 @@ function drawSoldierModelOnContext(ctx,entity,x,y,opts={}){
   // Adapt only presentation: never write position, velocity, equipment or aim state.
   return renderer.drawSoldier(ctx,{...entity,x,y,face:opts.face??entity.face,role:opts.role||entity.role},{
     moveX:opts.gait?.moveX,moveY:opts.gait?.moveY,blend,phase:opts.gait?.phase??((Number(entity.step)||0)*3.25+Number(opts.phase||0)),facing:opts.gait?.facing,
-    roll:opts.roll,scale:opts.scale||1,mine:true,showMarker:opts.role==="player",assist:opts.assist,escort:opts.escort,
+    contact:opts.contact,roll:opts.roll,scale:opts.scale||1,mine:true,showMarker:opts.role==="player",assist:opts.assist,escort:opts.escort,
     weaponId:player?S.equippedWeaponId:opts.weaponId,gearPose:player?localGearPose(Date.now()):null,
     interaction:opts.role==='player'&&!S.inBattle?soloFieldInteraction({x,y},Date.now()):null,
     eliteAppearance:opts.role==='player'?window.TigerWildlifeTranq.presentation(window.TigerEliteArmory?.appearance()||{},{survival:S.mode==='Survival',tranq:equippedWeapon().type==='tranq'||Date.now()<Number(S._wildlifeTranqPoseUntil||0),ammoMode:selectedAmmoModeForWeapon(equippedWeapon())}):undefined,uniformPalette:opts.uniformPalette,shotKick:opts.shotKick,aiming:opts.role==='player'&&S.inBattle,swimming:typeof fieldSwimmingAt==='function'&&fieldSwimmingAt(x,y),
@@ -60580,7 +60599,7 @@ function drawSoldier(escortPose, gaitHint){
     });
   }
   safeCanvasLayer("drawRealisticSoldierModel.player", ()=>drawRealisticSoldierModel(S.me, x, y, {
-    roll:rollPose,
+    contact:typeof soldierContactLayer==="object"&&!rolling?soldierContactLayer:null,roll:rollPose,
     uniformPalette:palette.masteryUniform || {body:palette.armorOuter,light:palette.arm,dark:palette.shoulder,vest:palette.armorInner,helmet:palette.helmet,trim:palette.trim},
     blend:rolling ? 1 : moveBlend,
     gait:gait?{...gait,facing:S.inBattle?undefined:gait.facing}:undefined,
@@ -62241,7 +62260,7 @@ function drawPremium2DArtPhase7TigerPremiumInk(t, s, c, visual, behaviorAnim={},
   ctx.restore();
 }
 
-function drawSharedMissionTiger(t,x,y,scale,colors,behavior={},now=Date.now(),rush=null){
+function drawSharedMissionTiger(t,x,y,scale,colors,behavior={},now=Date.now(),rush=null,contact=null){
   const speed=Math.hypot(Number(t.vx)||0,Number(t.vy)||0);
   const focused=typeof S==='object'&&S.inBattle&&S.activeTigerId===t.id;
   const facing=focused?(S.me.x>=x?1:-1):Number.isFinite(t.drawDir)?(t.drawDir<0?-1:1):(Math.cos(t.heading||0)<0?-1:1);
@@ -62255,7 +62274,7 @@ function drawSharedMissionTiger(t,x,y,scale,colors,behavior={},now=Date.now(),ru
   const fieldTarget=now<Number(t._fieldPounceResolveAt||0)?fieldPounceTarget(t):null;
   const opponent=fieldTarget||(focused?S.me:null);
   return globalThis.TigerStrikeBattlefieldRenderer.drawTiger(ctx,{...t,x,y,boss:isBossTiger(t)},{
-    rush,facing,scale,palette:colors,now,blend:gait?.blend,moveX:gait?.moveX,moveY:gait?.moveY,walking:gait?gait.blend>.04:speed>.15,swimming,turn,
+    contact,rush,facing,scale,palette:colors,now,blend:gait?.blend,moveX:gait?.moveX,moveY:gait?.moveY,walking:gait?gait.blend>.04:speed>.15,swimming,turn,
     running:speed>2.1,gait:t.gaitState,phase:gait?.phase??(Number(t.step)||0)*2.18,
     pouncing:!!behavior.pounce,crouching:!!behavior.crouch,roaring:!!behavior.roaring,
     attack:t._battleAttack||t._lastBattleAttack,aimHeading:opponent?Math.atan2(opponent.y-y,opponent.x-x):null,
@@ -62505,7 +62524,13 @@ function drawTiger(t){
   const strideBounce = Math.abs(Math.sin((t.step||0)*2.2)) * (gaitState==="sprint" ? 1.35 : (gaitState==="run" ? 0.95 : 0.58));
   const bodyLift = clamp(gaitBlend * 2.4 + (sprinting ? 1.35 : 0), 0, 3.8);
   const rush=typeof soloRushPose==='function'?soloRushPose(t,now):null;
-  const x=rush?.x??smooth.x, y=rush?.y??(smooth.y + bob - bodyLift + (strideBounce * 0.36));
+  let s=1.0;
+  if(t.type==="Scout") s=0.85;
+  if(t.type==="Alpha") s=1.22;
+  if(t.type==="Berserker") s=1.10;
+  s *= tigerVisualScale(t);
+  const contact=!rush&&typeof soloContactPose==="function"?soloContactPose(t,now,s):null;
+  const x=contact?.x??rush?.x??smooth.x, y=contact?.y??rush?.y??(smooth.y + bob - bodyLift + (strideBounce * 0.36));
   const tigerFocus = S.inBattle && (S.activeTigerId===t.id || S.lockedTigerId===t.id);
   const grassHidden = tigerIsHiddenInGrass(t);
   if(grassHidden && !tigerFocus) alpha *= 0.72;
@@ -62516,11 +62541,6 @@ function drawTiger(t){
   const alphaFloor = focusReadable ? 0.78 : (nearReadable ? 0.58 : (stealthReadable ? 0.36 : 0.62));
   alpha = clamp(alpha, alphaFloor, 1);
   // Phase 2 readability: stronger local separation from terrain.
-  let s=1.0;
-  if(t.type==="Scout") s=0.85;
-  if(t.type==="Alpha") s=1.22;
-  if(t.type==="Berserker") s=1.10;
-  s *= tigerVisualScale(t);
   if(grassHidden) drawTigerGrassCover(t, x, y, s, alpha, now, "under");
   drawEliteTigerMutationAura(t, x, y, s, Math.max(alpha, 0.72), now);
   if(DECORATIVE_UNIT_RINGS_ENABLED){
@@ -62702,7 +62722,8 @@ function drawTiger(t){
 
   // Shared artwork replaces the entire legacy stack, never paints over old limbs.
   if(globalThis.TigerStrikeBattlefieldRenderer?.drawTiger){
-    drawSharedMissionTiger(t,x,y,s,c,behaviorAnim,now,rush);
+    const drawn=drawSharedMissionTiger(t,x,y,s,c,behaviorAnim,now,rush,contact);
+    if(drawn&&contact?.touch>0&&(!soldierContactLayer||contact.at>soldierContactLayer.at))soldierContactLayer=contact;
   }else{
   ctx.save();
   ctx.translate(x, y);
@@ -63469,6 +63490,7 @@ function drawEntities(){
     for(const unit of drawRivals){
       if(unit.alive) drawSafe("drawRivalHunter", ()=>drawRivalHunter(unit));
     }
+    soldierContactLayer=null;
     for(const t of drawTigers){
       if(t.alive) drawSafe("drawTiger", ()=>{
         drawWithEmergencyFallback(
