@@ -68,3 +68,38 @@ test('both clients use the same depth check for soldier and tiger swimming, and 
   assert(game.includes("fieldSwimmingAt(x,y)"));assert(coop.includes('const swimming=coopSwimmingAt(drawX,drawY)'));assert(coop.includes('swimming:coopSwimmingAt(draw.x,draw.y)'));
   assert(html.indexOf('src="./water-terrain.js')<html.indexOf('src="./extraction-geometry.js'));assert(html.indexOf('src="./water-terrain.js')<html.indexOf('src="./shared-battlefield-renderer.js'));
 });
+
+test('depth and swim-flag tigers share wet stripes, alternate submerged paws and keep status text above the water layer',()=>{
+  const zone=water.river(2400,2200,[]);
+  const x=415,y=water.banks(zone,x).center;
+  const entity=Object.freeze({id:'wild',x,y,hp:100,hpMax:100,tranqTagged:true});
+  function render(depthMode,now,heading,blend=1){
+    const {ctx,calls}=canvas();
+    if(depthMode)art.beginTerrainReactions(ctx,{id:'story',now,waterZones:[zone],riverCrossing:true,directionalActors:true});
+    const pose=art.drawTiger(ctx,entity,{now,scale:1,blend,walking:true,swimming:!depthMode,heading});
+    if(depthMode)art.endTerrainReactions(ctx);
+    assert.equal(pose.x,x);assert.equal(pose.y,y);
+    assert.equal(pose.state.tagged,true);
+    assert.equal(calls.filter(r=>r[0]==='save').length,calls.filter(r=>r[0]==='restore').length);
+    for(const call of calls)for(const arg of call.slice(1))if(typeof arg==='number')assert(Number.isFinite(arg),call[0]);
+    const cut=calls.find(r=>r[0]==='rect'&&r[3]===200);
+    assert.equal(cut[2]+cut[4],y+4);
+    assert(calls.findLastIndex(r=>r[0]==='fillText')>calls.findLastIndex(r=>r[0]==='clip'));
+    assert.equal(calls.filter(r=>r[0]==='fillText'&&r[1]===pose.state.label).length,1);
+    return calls;
+  }
+  for(const heading of [0,Math.PI,Math.PI/2,-Math.PI/2]){
+    const depth=render(true,1650,heading),flag=render(false,1650,heading);
+    const anatomy=calls=>calls.slice(calls.findIndex(r=>r[0]==='rect'&&r[3]===200)).filter(row=>row[0]==='bezierCurveTo'||row[0]==='ellipse'&&row[3]>10);
+    assert.deepEqual(anatomy(depth),anatomy(flag));
+    assert(anatomy(depth).length>=2);
+  }
+  const strokes=calls=>calls.filter(row=>row[0]==='ellipse'&&row[3]===4.3&&row[4]===1.9);
+  for(const depth of [true,false]){
+    const first=strokes(render(depth,165*Math.PI/2,0)),second=strokes(render(depth,165*Math.PI*1.5,0));
+    assert.equal(first.length,2);
+    assert.equal(first[0][1],second[1][1]);assert.equal(first[1][1],second[0][1]);
+    assert.notEqual(first[0][1],first[1][1]);
+    assert.equal(strokes(render(depth,1000,0,0)).length,0);
+  }
+});

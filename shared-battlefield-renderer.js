@@ -5,7 +5,7 @@
 })(typeof globalThis!=="undefined"?globalThis:this,function(waterTerrain,chapterMaps,encounters,routes,fields,vehicleArt,missionTruth,visibleGear){
   "use strict";
 
-  const VERSION="18.59";
+  const VERSION="18.60";
   const TAU=Math.PI*2;
   const defaultWeaponRig=Object.freeze({style:'carbine',muzzle:32,grip:18,trim:'#9aaea8',pitch:.80,part:'mag'});
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,Number(value)||0));
@@ -443,6 +443,95 @@
     }
   }
 
+  function tigerSwimHeading(entity,options){
+    if(Number.isFinite(options.aimHeading))return options.aimHeading;
+    if(Math.hypot(options.moveX,options.moveY)>.02)return Math.atan2(options.moveY,options.moveX);
+    return options.heading??entity.heading??(options.facing<0?Math.PI:0);
+  }
+
+  // Both the depth sampler and the simple swimming flag use the same wild tiger.
+  // Keep the waterline fixed in map space while the shoulders roll underneath it.
+  function paintTigerCrossing(ctx,entity,options,trace,now){
+    const {x,y,scale,swim,wade,climb,pace,water}=trace;
+    const frame=activeTerrain(ctx);
+    const quiet=frame ? frame.soft||underObjective(frame,x,y,32) : globalThis.TigerCombatFeel?.settings().reducedFlashes;
+    const stroke=now/165;
+    const movement=quiet ? .35 : 1;
+    const paddle=swim*pace*Math.sin(stroke)*movement;
+    const bob=swim*(.48*Math.sin(now/340)+.75*pace*Math.cos(stroke*2))*movement;
+    const cut=y+(29-19*wade-6*swim)*scale;
+    const poseY=y+(2*wade+10*swim-2*climb+bob)*scale;
+    const heading=tigerSwimHeading(entity,options);
+    const forward=Math.cos(heading),profile=Math.abs(forward);
+    const snout=profile*37;
+    const facing=profile<.12?(options.facing<0?-1:1):Math.sign(forward);
+    const detail=!quiet&&!frame?.compactRiver&&!(frame?.heavy??terrainDetailReduced(options));
+    if(swim>.01&&pace>.025){
+      ctx.save();
+      if(water)clipWaterNear(ctx,water,x,y,90*scale);
+      ctx.translate(x,cut);ctx.scale(scale*facing,scale);
+      ctx.globalAlpha*=swim*pace*.31;
+      // A pair of foreshortened forepaws sweep back below the surface.
+      for(const side of [-1,1]){
+        const beat=Math.sin(stroke)*side,reach=(beat+1)*.5;
+        const root=profile*17+side*10*(1-profile);
+        const tip=root+profile*(21*reach-9)+side*(1-profile)*4;
+        const py=4+pace*(3+side*2+Math.cos(stroke)*side*2);
+        line(ctx,'#865d36',5,[[root,-1],[(root+tip)/2,py*.72],[tip,py]]);
+        ellipse(ctx,tip+1,py,4.3,1.9,'#e1ceb1');
+        line(ctx,'#1e3836',1.25,[[tip-2,py-3],[tip+1,py-1]]);
+      }
+      ctx.restore();
+    }
+    ctx.save();
+    if(trace.depth){
+      ctx.beginPath();ctx.rect(x-100*scale,y-130*scale,200*scale,cut-y+130*scale);ctx.clip();
+    }
+    const drawn=drawTiger(ctx,{...entity,y:poseY},{
+      ...options,swimming:false,noGround:true,wetPose:trace,showState:false,
+      heading:swim?heading:options.heading,
+      riverPose:{stride:1-wade*.40-swim*.34,climb,swim,paddle},
+      walking:swim<1&&options.walking,running:swim<.14&&options.running,
+      gait:swim>.14?'walk':options.gait,turn:swim>.28?null:options.turn,
+      blend:pace*(1-swim)
+    });
+    ctx.restore();
+    if(trace.depth){
+      ctx.save();
+      if(water)clipWaterNear(ctx,water,x,y,90*scale);
+      ctx.translate(x,cut);ctx.scale(scale*facing,scale);
+      ctx.globalAlpha*=clamp(wade*.38+swim*.62,0,1)*(quiet ? .52 : 1);
+      if(swim>.05){
+        const from=-37*profile-10,to=snout+12;
+        ctx.fillStyle='rgba(28,100,108,.61)';ctx.beginPath();
+        ctx.moveTo(from,1);ctx.bezierCurveTo(-25*profile,-3,2,1.5,to,-1);
+        ctx.lineTo(to,2);ctx.lineTo(from,2);ctx.fill();
+      }
+      // Split the foam at the shoulder and chin so the eyes and warnings stay clear.
+      line(ctx,'rgba(23,86,87,.65)',2.3,[[-33*profile-4,1],[0,1.7],[snout+8,1]]);
+      ctx.strokeStyle='#c8ede3';ctx.lineWidth=1;ctx.beginPath();
+      ctx.moveTo(-30*profile-6,0);ctx.quadraticCurveTo(-25*profile,1.6,-14*profile,0);
+      ctx.moveTo(-10*profile,0);ctx.quadraticCurveTo(2,1.6,9,.2);ctx.stroke();
+      if(profile>.3)line(ctx,'#f2fff5',1.2,[[snout-10,0],[snout+2,.9],[snout+10,-.5+paddle]]);
+      if(detail&&swim>.02&&pace>.06){
+        for(const side of [-1,1]){
+          const u=(Math.sin(stroke)*side+1)*.5;
+          const px=profile*(8+21*u)+side*11*(1-profile);
+          const py=5+side*2;
+          ctx.strokeStyle='rgba(188,232,226,.64)';ctx.lineWidth=.85;
+          ctx.beginPath();ctx.moveTo(px-8,py);ctx.quadraticCurveTo(px,py+3,px+4,py-.6);ctx.stroke();
+        }
+      }
+      if(detail&&swim>.02&&pace>.06)for(let i=0;i<5;i++){
+        const u=(now/715+i*.21)%1;
+        ellipse(ctx,snout+7-24*u,1+u*4+Math.sin(i*3)*1.4,1.7-u,.64,'rgba(208,245,239,.65)');
+      }
+      ctx.restore();
+    }
+    if(options.showState!==false&&drawn.state.label)drawTigerState(ctx,x,y,scale,drawn.state);
+    return {...drawn,x,y,labelY:drawn.labelY-(poseY-y),barY:drawn.barY-(poseY-y)};
+  }
+
   function drawRiverActor(ctx,entity,options,paint,kind){
     const frame=activeTerrain(ctx);
     if(!frame?.riverActors||options.noGround||options.wetPose||!Number.isFinite(entity.x)||!Number.isFinite(entity.y))return null;
@@ -451,11 +540,16 @@
     const {x,y,swim,wade,climb,scale}=trace,animal=kind==='tiger';
     // The clipped pose skips ground contact, so reserve its silhouette before the canopy pass.
     canopyActor(ctx,x,y,scale,trace.pace*(1-swim),animal?79:48,{tiger:animal,protect:true});
+    if(animal){
+      const immersion=swim*.74+wade*.26;
+      if(climb||immersion<.40)drawGroundShadow(ctx,x,y,29,scale,0,1-immersion*1.7);
+      return paintTigerCrossing(ctx,entity,options,trace,frame.now);
+    }
     const strain=clamp(swim*.74+wade*.26,0,1);
     const bob=Math.sin(frame.now/155+trace.phase*.25)*swim*(frame.soft ? .45 : 1.15);
-    const poseY=y+((animal?5:10)*swim+wade*2-2*climb+bob)*scale;
-    const cut=y+((animal?29:32)-(animal?22:26)*strain)*scale;
-    if(climb||strain<.40)drawGroundShadow(ctx,x,y,animal?29:16,scale,0,1-strain*1.7);
+    const poseY=y+(10*swim+wade*2-2*climb+bob)*scale;
+    const cut=y+(32-26*strain)*scale;
+    if(climb||strain<.40)drawGroundShadow(ctx,x,y,16,scale,0,1-strain*1.7);
     ctx.save();
     if(trace.depth){
       ctx.beginPath();ctx.rect(x-100*scale,y-130*scale,200*scale,cut-y+130*scale);ctx.clip();
@@ -557,7 +651,8 @@
     const frame=activeTerrain(ctx),heavy=frame?.heavy??terrainDetailReduced(options);
     const strength=clamp(options.blend??(options.running?1:(options.walking ? .66 : 0)),0,1);
     const subdued=frame&&(frame.soft||underObjective(frame,x,y,32)) ? .5 : 1;
-    const angle=Number.isFinite(options.moveX)&&Number.isFinite(options.moveY)?Math.atan2(options.moveY,options.moveX):
+    const angle=animal?tigerSwimHeading(entity,options):
+      Number.isFinite(options.moveX)&&Number.isFinite(options.moveY)?Math.atan2(options.moveY,options.moveX):
       Number(options.face??entity.face??(options.facing===-1?Math.PI:0))||0;
     const zone=frame?.waterZones.find(zone=>waterTerrain.depth(zone,x,y)>.18);
     ctx.save();
@@ -578,14 +673,20 @@
       }
     }
     ctx.restore();
+    if(animal){
+      canopyActor(ctx,x,y,scale,0,79,{tiger:true,protect:true});
+      return paintTigerCrossing(ctx,entity,options,{
+        x,y,scale,water:zone,wet:1,depth:1,wade:1,swim:1,climb:0,pace:strength,at:now
+      },now);
+    }
     const phase=now/230;
     ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);
     // Paddles alternate at the waterline; legs are submerged, not walking.
-    for(const side of [-1,1])line(ctx,animal?'#c78d42':(options.uniformPalette?.body||'#687d53'),animal?4:5,[[side*(animal?20:9),0],[side*((animal?20:9)+strength*10),2+Math.sin(phase+side)*strength*4]]);
+    for(const side of [-1,1])line(ctx,options.uniformPalette?.body||'#687d53',5,[[side*9,0],[side*(9+strength*10),2+Math.sin(phase+side)*strength*4]]);
     ctx.restore();ctx.save();ctx.beginPath();ctx.rect(x-130*scale,y-140*scale,260*scale,140*scale);ctx.clip();
-    canopyActor(ctx,x,y,scale,0,animal?79:44,{tiger:animal,protect:true});
-    const drawn=paint(ctx,{...entity,y:y+(animal?5:15)*scale+Math.sin(phase)*.6},{...options,swimming:false,walking:false,running:false,pouncing:false,assist:null,escort:null,gearPose:null,blend:0,noGround:true});ctx.restore();
-    return {...drawn,x,y,labelY:y-(animal?63:43)*scale,barY:y+28*scale};
+    canopyActor(ctx,x,y,scale,0,44,{protect:true});
+    const drawn=paint(ctx,{...entity,y:y+15*scale+Math.sin(phase)*.6},{...options,swimming:false,walking:false,running:false,pouncing:false,assist:null,escort:null,gearPose:null,blend:0,noGround:true});ctx.restore();
+    return {...drawn,x,y,labelY:y-43*scale,barY:y+28*scale};
   }
   // Smooth world yaw on the shortest arc. Foot travel and weapon aim remain
   // independent, and Canvas-local views expire between mission runs.
@@ -1504,7 +1605,7 @@
     return {asleep,dead,tagged,slowed,injured,lethal,warning:!!warning,pouncing:!!pouncing,pounceProgress,coil,aggressive,striking,strikeKind,cue,label:labels.join(" • ")};
   }
   function drawTigerEndView(ctx,{x,y,scale,direction,amount,phase,blend,leap,landing,coil,shake,wet,wetPose,detail,state,coat,dark,stripe,cream,
-    armored,footing,ledge,reaction,hit}){
+    armored,footing,ledge,reaction,hit,swim,paddle}){
     const rear=direction.vertical<0,slant=direction.horizontal;
     const lunge=state.striking?Math.sin(Math.PI*state.pounceProgress):0;
     const swipe=state.strikeKind==='claw'?lunge:0;
@@ -1520,7 +1621,9 @@
       line(ctx,stripe,3.5,[[tailX-2,tipY+6],[tailX-6,tipY]]);
       line(ctx,stripe,2,[[tailX-3,tipY+11],[tailX+1,tipY+13]]);
     }
-    if(!rear)tail(-13,-35);
+    if(!rear&&swim<1){
+      ctx.save();ctx.globalAlpha*=1-swim;tail(-13,-35);ctx.restore();
+    }
     function paws(front){
       for(const side of [-1,1]){
         const step=contactStep(phase+(side>0?Math.PI:0)+(front?0:Math.PI*.62),7,5);
@@ -1541,7 +1644,13 @@
         }
       }
     }
-    paws(rear);
+    function visiblePaws(front){
+      if(!swim)return paws(front);
+      if(swim>=1)return;
+      ctx.save();ctx.globalAlpha*=1-riverEase(.36,1,swim);
+      paws(front);ctx.restore();
+    }
+    visiblePaws(rear);
     const fur=ctx.createLinearGradient(-19,-23,17,19);
     fur.addColorStop(0,dark);fur.addColorStop(.46,coat);fur.addColorStop(.76,coat);fur.addColorStop(1,dark);
     ellipse(ctx,-slant*4,rear?-6:-9,rear?14:13,22,fur,-slant*.36);
@@ -1566,8 +1675,8 @@
       line(ctx,'#b2c3c8',1,[[-10,plateY+3],[-6,plateY+1],[6,plateY+1],[10,plateY+3]]);
       for(const px of [-7,0,7])ellipse(ctx,px,plateY+7,1,1,'#d3dfe1');
     }
-    paws(!rear);
-    const headY=(rear?-24:-3)+prepare+landing*4+shake*2+(rear?-1:1)*mouth*4-climb*4+brake*2.5;
+    visiblePaws(!rear);
+    const headY=(rear?-24:-3)-swim*(rear?1:16)+paddle*.6+prepare+landing*4+shake*2+(rear?-1:1)*mouth*4-climb*4+brake*2.5;
     const headX=slant*(rear?14:11);
     ctx.save();ctx.translate(headX,headY);if(shake)ctx.rotate(shake*.15);
     for(const side of [-1,1]){
@@ -1579,7 +1688,14 @@
       line(ctx,stripe,1.9,[[side*9,-9],[side*5,-7],[side*3,-8]]);
       line(ctx,stripe,1.6,[[side*12,-4],[side*8,-2],[side*10,1]]);
     }
-    if(rear)line(ctx,stripe,1.65,[[-4,-11],[-2,-8],[0,-9],[2,-8],[4,-11]]);
+    if(rear){
+      line(ctx,stripe,1.65,[[-4,-11],[-2,-8],[0,-9],[2,-8],[4,-11]]);
+      for(const side of [-1,1]){
+        line(ctx,stripe,1.6,[[side*13,1],[side*9,4],[side*4,4]]);
+        line(ctx,stripe,1.3,[[side*11,6],[side*6,8],[side*3,7]]);
+        line(ctx,cream,.9,[[side*12,2],[side*13,5],[side*11,7]]);
+      }
+    }
     // Paired brow saddles, cheek fans and a divided muzzle in the head-on view.
     if(!rear){
       const gape=Math.max(mouth,state.aggressive?.2:0);
@@ -1676,7 +1792,10 @@
     }
     const crossing=!entity.captured&&!entity.carcass&&!entity.defeated&&entity.alive!==false&&Number(entity.hp)>0&&drawRiverActor(ctx,entity,options,drawTiger,'tiger');
     if(crossing)return crossing;
-    if(options.swimming&&!entity.captured&&!entity.carcass&&Number(entity.hp)>0)return drawSwimming(ctx,entity,{...options,turn:null},drawTiger,true);
+    if(options.swimming&&!entity.captured&&!entity.carcass&&!entity.defeated&&entity.alive!==false&&Number(entity.hp)>0){
+      const scale=clamp(options.scale??(entity.boss?1.28:entity.type==="Armored"?1.08:.98),.2,4);
+      return drawSwimming(ctx,entity,{...options,scale,turn:null},drawTiger,true);
+    }
     const now=Number(options.now??Date.now()),state=tigerVisualState(entity,{...options,now});
     const x=Number(entity.x)||0,y=Number(entity.y)||0,boss=!!entity.boss;
     const scale=clamp(options.scale??(boss?1.28:entity.type==="Armored"?1.08:.98),.2,4);
@@ -1687,7 +1806,10 @@
     const dx=Number(attack?.x)-x,dy=Number(attack?.y)-y;
     const strikeHeading=(state.warning||state.pouncing||state.striking)&&now<Number(attack?.resolveAt)+420&&Math.hypot(dx,dy)>3?Math.atan2(dy,dx):null;
     const heading=strikeHeading??options.aimHeading??turn?.bodyAngle??options.heading??entity.heading??(options.facing<0?Math.PI:0);
-    const direction=!contact&&!state.asleep&&!state.dead&&actorDirection(ctx,entity,options,'tiger',heading);
+    const swim=options.riverPose?.swim||0;
+    const paddle=options.riverPose?.paddle||0;
+    const direction=!contact&&!state.asleep&&!state.dead&&(actorDirection(ctx,entity,options,'tiger',heading)||
+      (swim?{vertical:Math.sin(heading),horizontal:Math.cos(heading),mirror:Math.cos(heading)<0?-1:1}:null));
     const endView=direction?riverEase(.52,.86,Math.abs(direction.vertical)):0;
     const facing=direction?.mirror??(Number(turn?.facing??options.facing)<0?-1:1);
     const bodyWidth=turn ? .72+.28*Math.abs(Math.cos(turn.bodyAngle)) : 1;
@@ -1706,7 +1828,7 @@
     const ledge=ledgeLanding(footing,scale)*blend;
     const pitch=(downhill*.12-uphill*.14)*blend+ledge*.13;
     const posture=state.cue?.pose||{head:0,ears:0,tail:0,crouch:0};
-    const crouch=state.warning?5+state.coil*5:Math.max(options.crouching?2:0,posture.crouch)+landing*7+ledge*4;
+    const crouch=(1-swim)*(state.warning?5+state.coil*5:Math.max(options.crouching?2:0,posture.crouch)+landing*7+ledge*4);
     const bob=moving?Math.abs(Math.sin(phase))*(running?2.2:.7):0;
     const rest=state.asleep||state.dead;
     const motion=globalThis.TigerCombatFeel?.settings().reducedFlashes ? .3 : 1;
@@ -1748,13 +1870,13 @@
       if(rush){ctx.translate(0,4*rush.brake-9*rush.lift);ctx.rotate(.12*rush.brake-.09*rush.lift);}
       if(reaction>0||leap>0){ctx.rotate(-reaction*.10-leap*.12*motion);ctx.translate(-reaction*2,reaction*2);}
       if(shake)ctx.rotate(shake*.045);
-      const paddle=!rest&&!state.warning&&!state.striking?options.riverPose?.paddle:0;
-      ctx.rotate(pitch||paddle*.035||0);
+      const sway=!rest&&!state.warning&&!state.striking?paddle:0;
+      ctx.rotate(pitch||sway*.035||0);
       // Follow the tail's tangent so each band stays wrapped around the curve.
-      const tailWave=(moving?Math.sin(phase-.7)*(running?7:3):0)+(rest?0:posture.tail)-weight*headDepth*2-shake*6;
+      const tailWave=paddle*4+(moving?Math.sin(phase-.7)*(running?7:3):0)+(rest?0:posture.tail)-weight*headDepth*2-shake*6;
       const trail=running||state.pouncing||rush;
-      const drop=rest?19:trail?2:32;
-      const tailEnd=rest?-62:trail?-71:-64;
+      const drop=rest?19:trail?2:32-20*swim;
+      const tailEnd=rest?-62:trail?-71:-64-6*swim;
       function tailPoint(u){
         const v=1-u;
         return [-29*v*v*v-3*48*v*v*u+3*(tailEnd+10)*v*u*u+tailEnd*u*u*u,
@@ -1845,7 +1967,19 @@
         if(front&&detail)for(let n=0;n<2;n++)line(ctx,"#bda98d",.6,[[foot+n*2,fy],[foot+1+n*2,fy+2]]);
       }
       // Four articulated legs are distance-driven; idle tigers do not tread in place.
-      leg(-16,0,false);leg(13,1,false);
+      function visibleLegs(front){
+        const fading=swim>0&&!options.pinPose;
+        if(fading&&swim>=1)return;
+        if(fading){ctx.save();ctx.globalAlpha*=1-riverEase(.36,1,swim);}
+        if(front){
+          leg(-29,2,true);
+          if(contact?.kind!=="claw")leg(21,3,true);
+        }else{
+          leg(-16,0,false);leg(13,1,false);
+        }
+        if(fading)ctx.restore();
+      }
+      visibleLegs(false);
       ctx.save();
       if(rest){ctx.translate(0,9);ctx.scale(1,.82);}
       const body=ctx.createLinearGradient(0,-21,0,10);
@@ -1878,6 +2012,11 @@
         }
         ctx.stroke();
       }
+      if(swim&&detail){
+        ctx.strokeStyle='rgba(202,242,237,.43)';ctx.lineWidth=.75;ctx.beginPath();
+        ctx.moveTo(-36,-11);ctx.bezierCurveTo(-30,-23,-18,-15,-9,-17);
+        ctx.moveTo(-2,-17);ctx.quadraticCurveTo(8,-18,16,-21);ctx.stroke();
+      }
       if(wet>.06){
         const glint=`rgba(224,217,173,${wet*.57})`,clumps=`rgba(73,49,31,${wet*.64})`;
         for(let i=0;i<(detail?8:4);i++){
@@ -1902,14 +2041,19 @@
         for(const px of [-13,-3,7])ellipse(ctx,px,-14,1,1,"#d3dfe1");
       }
       ctx.restore();
-      leg(-29,2,true);
-      if(contact?.kind!=="claw")leg(21,3,true);
+      visibleLegs(true);
       if(contact?.kind==="claw"){
         ctx.save();ctx.globalAlpha*=1-contact.touch;
         drawTigerGrip(ctx,0,0,{...contact,facing:1,scale:1});ctx.restore();
       }
       // Head, muzzle, ears, eyes and whiskers.
-      const headY=-8+(rest?14:state.injured?Math.max(3,posture.head):posture.head)+weight+headDepth*4;
+      const lift=contact||options.pinPose?0:swim*12-paddle*.75;
+      if(lift){
+        fur(coat,13,-20,22,-20,27,-19-lift,35,-17-lift,40,-10-lift,31,-4,23,-1,19,-5,23,-14,13,-20);
+        fur(stripe,17,-20,22,-21,24,-21-lift,29,-19-lift,23,-17-lift,23,-18,17,-20);
+        fur(stripe,19,-17,24,-17,24,-18-lift,29,-16-lift,25,-13-lift,23,-15,19,-17);
+      }
+      const headY=-8-lift+(rest?14:state.injured?Math.max(3,posture.head):posture.head)+weight+headDepth*4;
       const headReach=rest?6:(contact||options.pinPose)?0:5;
       const headX=30+headReach-weight*2-(1-Math.abs(headProfile))*8;
       ctx.save();
@@ -1992,16 +2136,18 @@
       ctx.restore();
     }
     if(endView>0)drawTigerEndView(ctx,{x,y,scale,direction,amount:endView,phase,blend:moving?blend:0,leap:leap*motion,landing,
-      coil:state.coil,shake,wet,wetPose,detail,state,coat,dark,stripe,cream,armored:entity.type==='Armored',footing,ledge,reaction,hit});
-    if(options.showState!==false&&state.label){
-      ctx.save();ctx.font="800 9px system-ui";ctx.textAlign="center";ctx.textBaseline="middle";
-      const w=Math.min(210,Math.max(90,state.label.length*5.7));
-      ctx.fillStyle="rgba(6,17,24,.9)";rounded(ctx,x-w/2,y+35*scale,w,17,5);ctx.fill();
-      ctx.fillStyle=state.asleep||state.tagged?"#b3e7df":state.lethal?"#ffb7a8":state.aggressive?"#ffc3a5":"#e5d9bd";
-      ctx.fillText(state.label,x,y+43.5*scale);
-      ctx.restore();
-    }
+      coil:state.coil,shake,wet,wetPose,detail,state,coat,dark,stripe,cream,armored:entity.type==='Armored',footing,ledge,reaction,hit,swim,paddle});
+    if(options.showState!==false&&state.label)drawTigerState(ctx,x,y,scale,state);
     return {x,y,labelY:y-(boss?79:61),barY:y-(boss?67:50),state};
+  }
+
+  function drawTigerState(ctx,x,y,scale,state){
+    ctx.save();ctx.font="800 9px system-ui";ctx.textAlign="center";ctx.textBaseline="middle";
+    const w=Math.min(210,Math.max(90,state.label.length*5.7));
+    ctx.fillStyle="rgba(6,17,24,.9)";rounded(ctx,x-w/2,y+35*scale,w,17,5);ctx.fill();
+    ctx.fillStyle=state.asleep||state.tagged?"#b3e7df":state.lethal?"#ffb7a8":state.aggressive?"#ffc3a5":"#e5d9bd";
+    ctx.fillText(state.label,x,y+43.5*scale);
+    ctx.restore();
   }
 
   function storyFamilyForLevel(level=1){
