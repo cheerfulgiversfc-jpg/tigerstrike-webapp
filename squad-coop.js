@@ -481,7 +481,8 @@
     }
     if(shownPin===pin.id)return;
     const attacker=snapshot.tigers?.find(t=>t.id===pin.tigerId);
-    if(window.TigerPin?.show("squad",attacker||{},me,()=>{},()=>{
+    const ground=window.TigerStrikeBattlefieldRenderer?.impactSurface?.($("squadArena")?.getContext("2d"),me.x,me.y,snapshot.waterZones);
+    if(window.TigerPin?.show("squad",attacker||{},{...me,pinGround:ground},()=>{},()=>{
       if(localSnapshotPlayer()?.tigerPin?.id!==pin.id)return;
       escapeReceipt={pinReady:pin.id,pinStep:0};
       sync(true).catch(()=>{});
@@ -524,9 +525,11 @@
     if(panel)panel.hidden=!visible||!!me?.tigerPin;
     if(!visible)return;
     const tiger=snap.tigers?.find(t=>t.id===(pin||result).tigerId);
+    const ground=window.TigerStrikeBattlefieldRenderer?.impactSurface?.(ctx,partner.x,partner.y,snap.waterZones);
+    const pinnedPlayer={...partner,pinGround:ground};
     const frame=soldiers.find(f=>f.p.userId===partner.userId);
     if(frame&&pin){
-      scene(ctx,tiger||{},{...partner,x:frame.draw.x,y:frame.draw.y},now);
+      scene(ctx,tiger||{},{...pinnedPlayer,x:frame.draw.x,y:frame.draw.y},now);
       if(!me?.tigerPin){
         ctx.save();ctx.lineWidth=2;ctx.strokeStyle='#ffd471';ctx.setLineDash([6,5]);
         ctx.beginPath();ctx.moveTo(state.local?.x??me.x,state.local?.y??me.y);
@@ -561,7 +564,7 @@
     const inset=canvas.getContext("2d");
     inset.setTransform(.5,0,0,.5,0,0);
     inset.clearRect(0,0,800,330);
-    scene(inset,tiger||{},{...partner,x:488,y:177},now,3.5,me);
+    scene(inset,tiger||{},{...pinnedPlayer,x:488,y:177},now,3.5,me);
   }
   function applySnapshot(snapshot, roles){
     if(!snapshot || typeof snapshot !== "object") return;
@@ -629,7 +632,8 @@
     if(changedRun)state.selectedTigerId=null;
     const mine = localSnapshotPlayer();
     if(mine){
-      if(mine.tigerPin||Number(mine.lastRollAt||0)>Number(state.local?.lastRollAt||0) || changedRun || snapshot.expedition?.ferry?.active || Number(mine.expeditionFerryAt||0)!==Number(state.local?.expeditionFerryAt||0) || !state.local || Number(state.local.userId) !== Number(mine.userId) || !!state.local.downed!==!!mine.downed){
+      const struck=Number(mine.lastTigerImpact?.at||0)>Number(state.local?.lastTigerImpact?.at||0);
+      if(struck||mine.tigerPin||Number(mine.lastRollAt||0)>Number(state.local?.lastRollAt||0) || changedRun || snapshot.expedition?.ferry?.active || Number(mine.expeditionFerryAt||0)!==Number(state.local?.expeditionFerryAt||0) || !state.local || Number(state.local.userId) !== Number(mine.userId) || !!state.local.downed!==!!mine.downed){
         state.local = { ...mine };
       }else if(!Object.values(state.move).some(Boolean) && !state.keys.size && !state.joystick.active && !Math.hypot(state.controller?.x||0,state.controller?.y||0)){
         state.local.x = Number(mine.x);
@@ -638,6 +642,7 @@
       }
       state.local.expeditionFerryAt=Number(mine.expeditionFerryAt||0);
       state.local.lastRollAt=Number(mine.lastRollAt||0);
+      state.local.lastTigerImpact=mine.lastTigerImpact;
       state.local.hp = Number(mine.hp || 0);
       state.local.maxHp = Number(mine.maxHp || 100);
       state.local.armor = Number(mine.armor || 0);
@@ -2472,6 +2477,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     try{
       const motion = movementInput();
       const player = state.local ? { x:state.local.x, y:state.local.y, face:state.local.face, moving:motion.moving, moveX:motion.x, moveY:motion.y } : {};
+      if(state.local?.lastTigerImpact)player.impactAt=state.local.lastTigerImpact.at;
       if(escapeReceipt)Object.assign(player,escapeReceipt);
       state.syncPromise = api("sync", { player });
       await state.syncPromise;
@@ -3230,7 +3236,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
     return recentShot&&(state.snapshot?.tigers||[]).find(t=>String(t.id)===String(recentShot.targetId)&&!t.defeated&&Number(t.hp)>0);
   }
 
-  function drawStorySoldier(ctx,p,source,draw,mine,{prior,escort,aimTarget,roll,contact}){
+  function drawStorySoldier(ctx,p,source,draw,mine,{prior,escort,aimTarget,roll,contact,impact}){
     const cloth=window.TigerEliteCatalog?.palettes[p.eliteAppearance?.soldier]||window.TigerMasteryRewards?.uniformPalette(p.masteryIdentity?.uniform?.id);
     const impactPose=combatPresentation?.pose(String(p.userId),Date.now());
     const aimFace=aimTarget?Math.atan2(aimTarget.y-draw.y,aimTarget.x-draw.x):null;
@@ -3249,7 +3255,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
       const gearPose=window.TigerVisibleGear?.pose(state.gearVisual.get(p.userId),
         {now:renderNow,run:state.snapshot.startedAt,weaponId});
       const drawn=window.TigerStrikeBattlefieldRenderer.drawSoldier(ctx,{...p,eliteAppearance:appearance,x:draw.x,y:draw.y,face},{
-        contact,roll,walking,moveX:prior.moveX,moveY:prior.moveY,blend:p.downed?0:prior.blend,phase:prior.phase,
+        impact,contact,roll,walking,moveX:prior.moveX,moveY:prior.moveY,blend:p.downed?0:prior.blend,phase:prior.phase,
         facing:aimTarget||impactPose?.face!=null?undefined:prior.facing,mine,uniformPalette:cloth,shotKick,
         aiming:!!aimTarget,assist,escort,swimming:coopSwimmingAt(draw.x,draw.y),now:renderNow,
         weaponId,gearPose,interaction:squadFieldInteraction(p,draw,renderNow),
@@ -4164,6 +4170,15 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
         draw.x=roll.x+(draw.x-roll.x)*follow;
         draw.y=roll.y+(draw.y-roll.y)*follow;
       }
+      const impact=!roll&&window.TigerEncounters?.impactFrame?.(p.lastTigerImpact,p,now,snap.code+":"+snap.startedAt);
+      if(impact){
+        // Remote interpolation and the reaction must never add two knockbacks.
+        draw.x=source.x+impact.dx;draw.y=source.y+impact.dy;
+        if(!mine){
+          const next=state.remoteDraw.get(p.userId);
+          next.drawX=source.x;next.drawY=source.y;
+        }
+      }
       const aimTarget=soldierAimTarget(p,mine,now,combatTarget);
       const face=aimTarget?Math.atan2(aimTarget.y-draw.y,aimTarget.x-draw.x):Number(source.face||0);
       const key=String(p.userId),point={...draw,face};
@@ -4177,7 +4192,7 @@ ${snap.expedition?.convoy?'<div class="squadStatus" id="squadConvoy" role="statu
         canReach:c=>!coopSwimmingAt(c.x,c.y)&&!coopSwimmingAt((c.x+draw.x)/2,(c.y+draw.y)/2)
       });
       if(pair)civilianPoses.set(pair.id,pair.civilian);
-      return {p,source,draw,mine,prior,aimTarget,roll,escort:pair?.soldier};
+      return {p,source,draw,mine,prior,aimTarget,roll,impact,escort:pair?.soldier};
     });
     const boarding=!!snap.expedition?.boardingStartedAt&&(snap.expedition.boat||snap.expedition.helicopter);
     const civilianUiScale=Math.max(1,Math.min(2.5,w/Math.max(1,canvas.getBoundingClientRect().width)));

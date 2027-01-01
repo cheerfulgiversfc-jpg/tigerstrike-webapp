@@ -172,6 +172,41 @@
   const RECOVERY_MS=1050;
   // Warnings commit to the original aim. Only a resolved hit may follow a moving vest.
   const CONTACT_MS=810;
+  // The server and offline simulation agree on the displacement. Animation
+  // interpolates the accepted segment only, never a second physical hit.
+  function impactDistance(kind){
+    return kind==='charge'?48:kind==='bite'?-6:kind==='claw'?18:kind==='pounce'?28:0;
+  }
+  function impactEvent(kind,tiger,from,to,now,runId){
+    if(!impactDistance(kind)||![from.x,from.y,to.x,to.y,tiger.x,tiger.y,now].every(Number.isFinite))return null;
+    return {kind,at:now,runId,tigerId:tiger.id,fromX:from.x,fromY:from.y,toX:to.x,toY:to.y,
+      heading:Math.atan2(from.y-tiger.y,from.x-tiger.x)};
+  }
+  function impactFrame(cue,player,now,runId){
+    if(!cue||cue.runId!==runId||player.downed||player.lastRollAt>cue.at||!impactDistance(cue.kind))return null;
+    const age=now-cue.at;
+    if(!Number.isFinite(age)||age<0||age>=730||Math.hypot(player.x-cue.toX,player.y-cue.toY)>135)return null;
+    const ease=x=>{const t=bounded(x,0,1);return t*t*(3-2*t);};
+    const charge=cue.kind==='charge',bite=cue.kind==='bite';
+    const progress=charge?.38*ease((age-60)/145)+.34*ease((age-190)/145)+.28*ease((age-323)/160):
+      bite?ease((age-100)/235):ease((age-60)/220);
+    const stride=charge?Math.sin(progress*Math.PI*3):0;
+    const drag=bite?Math.sin(Math.PI*ease((age-105)/365)):0;
+    const weight=charge?Math.sin(Math.PI*ease((age-50)/520)):0;
+    return {kind:cue.kind,heading:cue.heading,age,stride,drag,weight,progress,
+      dx:(cue.fromX-cue.toX)*(1-progress),dy:(cue.fromY-cue.toY)*(1-progress)};
+  }
+  // A dodge commits the paw to the old aim, never to the rolling player's new position.
+  function missedClaw(attack,player,now,runId){
+    if(attack?.kind!=="claw"||attack.runId!==runId||now<attack.startedAt||
+       attack.resolveAt-now>650||now>attack.resolveAt+1800||
+       ![attack.startedAt,attack.resolveAt,attack.x,attack.y,attack.tigerX,attack.tigerY,now,player.x,player.y].every(Number.isFinite))return null;
+    const dx=attack.x-attack.tigerX,dy=attack.y-attack.tigerY;
+    const side=(player.y-attack.y)*dx-(player.x-attack.x)*dy;
+    return {runId,kind:'claw',missed:true,tigerId:attack.tigerId,targetUserId:player.userId,
+      at:Math.max(now,attack.resolveAt),startedAt:attack.startedAt,tigerX:attack.tigerX,
+      x:attack.x,y:attack.y,side:side>=0?-1:1};
+  }
   function contactEvent(attack,player,now,runId){
     if(!attack||attack.runId!==runId||!["claw","bite"].includes(attack.kind)||
        ![attack.startedAt,attack.resolveAt,attack.x,attack.y,now].every(Number.isFinite)||
@@ -193,14 +228,14 @@
     if(!cue||!tiger||!player||cue.tigerId!==tiger.id||cue.targetUserId!==player.userId||
        !["claw","bite"].includes(cue.kind)||tiger.defeated||tiger.captured||tiger.alive===false||
        tiger.health<=0||tiger.hp<=0||tiger.holdUntil>now||tiger.trappedUntil>now||tiger.staggerUntil>now||
-       tiger.lastRubberHitAt>cue.startedAt||player.downed||player.lastRollAt>cue.at)return null;
-    const confirmed=Number.isFinite(cue.at);
-    const age=now-(confirmed?cue.at:cue.resolveAt);
-    if(!Number.isFinite(age)||age>=CONTACT_MS||age< -245||(!confirmed&&age>=0))return null;
+       tiger.lastRubberHitAt>cue.startedAt||player.downed||(!cue.missed&&player.lastRollAt>cue.at))return null;
+    const resolved=Number.isFinite(cue.at),confirmed=resolved&&!cue.missed;
+    const age=now-(resolved?cue.at:cue.resolveAt);
+    if(!Number.isFinite(age)||age>=CONTACT_MS||age< -245||(!resolved&&age>=0))return null;
     const bite=cue.kind==="bite";
     const ease=v=>{const u=Math.max(0,Math.min(1,v));return u*u*(3-2*u);};
-    const approach=confirmed ? .42+.58*ease(age/105) : .42*ease((age+245)/245);
-    const release=confirmed?ease((age-(bite?375:215))/(bite?435:430)):0;
+    const approach=resolved ? .42+.58*ease(age/105) : .42*ease((age+245)/245);
+    const release=resolved?ease((age-(bite?375:215))/(bite?435:430)):0;
     const reach=approach*(1-release);
     if(!reach)return null;
     const touch=confirmed?ease((age-55)/50)*(1-ease((age-(bite?335:175))/(bite?105:85))):0;
@@ -212,11 +247,11 @@
     const gap=(bite?42:48)*scale+10;
     const neck=bite?reach*(9-6*hit):0;
     const targetX=(confirmed?player.x:cue.x)-facing*(gap+neck*scale+(bite?hit*6:0));
-    const targetY=(confirmed?player.y:cue.y)-(bite?9+hit*4:3);
+    const targetY=(confirmed?player.y:cue.y)-(bite?9+hit*4:3)+(cue.missed?cue.side*24:0);
     const x=tiger.x+(targetX-tiger.x)*reach,y=tiger.y+(targetY-tiger.y)*reach;
     const jaw=bite?reach*(1-.81*touch):0;
     const swipe=bite?0:ease((age+35)/205);
-    return {kind:cue.kind,facing,x,y,age,scale,reach,touch,hit,neck,jaw,swipe,
+    return {kind:cue.kind,facing,x,y,age,scale,reach,touch,hit,neck,jaw,swipe,missed:!!cue.missed,
       targetUserId:cue.targetUserId,tigerId:tiger.id,at:cue.at,startedAt:cue.startedAt};
   }
   function latestRush(players,tigerId,runId,at){
@@ -310,5 +345,5 @@
     ctx.beginPath();ctx.moveTo(attack.x-20,attack.y-20);ctx.lineTo(attack.x+20,attack.y+20);ctx.moveTo(attack.x+20,attack.y-20);ctx.lineTo(attack.x-20,attack.y+20);ctx.stroke();
     ctx.font='900 12px system-ui';ctx.textAlign='center';ctx.fillStyle='#ffe4e6';ctx.fillText('POUNCE — MOVE!',attack.x,attack.y-35);ctx.restore();
   }
-  return Object.freeze({VERSION:'13.9',personality,profile,intent,retreat,retreatPoint,activeReaction,packPlans,packPoint,smokeBreaks,investigationPlans,investigationPoint,patrol,fieldPlan,rollPose,contactEvent,contactFrame,latestContact,rushEvent,rushFrame,latestRush,beginAttack,resolveAttack,posture,drawWarning});
+  return Object.freeze({VERSION:'13.9',personality,profile,intent,retreat,retreatPoint,activeReaction,packPlans,packPoint,smokeBreaks,investigationPlans,investigationPoint,patrol,fieldPlan,rollPose,impactDistance,impactEvent,impactFrame,missedClaw,contactEvent,contactFrame,latestContact,rushEvent,rushFrame,latestRush,beginAttack,resolveAttack,posture,drawWarning});
 });

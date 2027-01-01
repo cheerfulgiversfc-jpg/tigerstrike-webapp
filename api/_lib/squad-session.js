@@ -2923,6 +2923,7 @@ function normalizePlayer(raw, fallbackUser=null, slot=0){
     combatSequence:clamp(src.combatSequence,0,Number.MAX_SAFE_INTEGER),
     combatEvents:(Array.isArray(src.combatEvents)?src.combatEvents:[]).slice(-8).map(combatFeel.event).filter(Boolean),
     radioSignal:src.radioSignal && fieldRadio.SIGNALS[src.radioSignal.kind] ? src.radioSignal : null,
+    lastTigerImpact:src.lastTigerImpact||null,
     lastTigerContact:src.lastTigerContact||null,
     lastTigerRush:src.lastTigerRush||null,
     pendingTigerAttack:src.pendingTigerAttack || null,
@@ -4006,6 +4007,29 @@ function resolveTigerPin(player,patch,now){
   }
   return false;
 }
+// Share the same shove and sleeve pull as Solo. Resolve a short swept path so
+// a charge cannot skip a shelter wall, locked trail gate or the edge of the map.
+async function applySquadStrike(session,mission,player,tiger,kind,now,runId){
+  const travel=tigerEncounters.impactDistance(kind);
+  if(!travel)return;
+  const origin={x:player.x,y:player.y};
+  const heading=Math.atan2(player.y-tiger.y,player.x-tiger.x);
+  let at=origin;
+  const steps=Math.ceil(Math.abs(travel)/12);
+  for(let i=1;i<=steps;i++){
+    const d=travel*i/steps;
+    const proposed={x:clamp(origin.x+Math.cos(heading)*d,24,mission.world.width-24),
+      y:clamp(origin.y+Math.sin(heading)*d,24,mission.world.height-24)};
+    const through=civilianRescue.shelterStep(mission.shelter,at,proposed);
+    const next=await squadTrailGateStep(session,mission,at,through,now);
+    if(distance(next,at)<.01)break;
+    at=next;
+    if(distance(at,proposed)>.01)break;
+  }
+  player.x=at.x;player.y=at.y;
+  player.lastTigerImpact=tigerEncounters.impactEvent(kind,tiger,origin,at,now,runId);
+}
+
 async function updateOwnPresence(session, user, patch={}){
   const uid = userIdOf(user);
   const slot = session.memberIds.indexOf(uid);
@@ -4079,7 +4103,11 @@ async function updateOwnPresence(session, user, patch={}){
     }
   }
   if(!player.downed && session.status === "active" && patch && Number.isFinite(Number(patch.x)) && Number.isFinite(Number(patch.y))){
-    const proposed = { x:clamp(patch.x, 24, mission.world.width - 24), y:clamp(patch.y, 24, mission.world.height - 24) };
+    const impact=player.lastTigerImpact;
+    // A motion packet sent before the hit cannot undo the server's landing.
+    const catchingUp=impact?.runId===runKey&&now-impact.at<1400&&patch.impactAt!==impact.at;
+    const proposed = catchingUp ? {x:player.x,y:player.y}
+      :{ x:clamp(patch.x, 24, mission.world.width - 24), y:clamp(patch.y, 24, mission.world.height - 24) };
     const priorPosition = { x:player.x, y:player.y };
     const elapsed = clamp(now - player.lastMoveAt, 100, 1800);
     const maxMove = 70 + elapsed * 0.34 * def.speed;
@@ -4227,6 +4255,10 @@ async function updateOwnPresence(session, user, patch={}){
         if(attackHit){threat=attacker;hitKind=pending.kind;confirmedAttack=pending;}
         if(resolution==='hit'&&now<Number(player.rollInvulnUntil||0))attackHit=false;
         if(resolution==='dodged'||resolution==='hit'){
+          if(!attackHit){
+            const miss=tigerEncounters.missedClaw(pending,player,now,attackRun);
+            if(miss)player.lastTigerContact=miss;
+          }
           const rush=tigerEncounters.rushEvent(pending,player,now,attackRun,!attackHit);
           if(rush)player.lastTigerRush=rush;
         }
@@ -4257,6 +4289,7 @@ async function updateOwnPresence(session, user, patch={}){
         if(attackHit&&confirmedAttack&&reduced>0&&threat.faction!=='government'){
           const cue=tigerEncounters.contactEvent(confirmedAttack,player,now,attackRun);
           if(cue)player.lastTigerContact=cue;
+          await applySquadStrike(session,mission,player,threat,hitKind,now,attackRun);
         }
         damagePlayer(player,reduced);
       }
@@ -4597,7 +4630,7 @@ async function applyActionUnlocked(session, user, action, payload={}){
       p.maxHp = def.maxHp;
       p.armor = 100;
       p.tigerPin=null;p.pinResult=null;p.pendingTigerAttack=null;p.lastPinAt=0;
-      p.lastRollAt=0;p.rollInvulnUntil=0;p.lastTigerRush=null;p.lastTigerContact=null;p.magazine=null;p.gearAction=null;
+      p.lastRollAt=0;p.rollInvulnUntil=0;p.lastTigerRush=null;p.lastTigerContact=null;p.lastTigerImpact=null;p.magazine=null;p.gearAction=null;
       p.downed = false;
       p.livesRemaining = STARTING_LIVES;
       p.knockdowns = 0;
@@ -4756,6 +4789,8 @@ async function applyActionUnlocked(session, user, action, payload={}){
     const target={x:clamp(player.x+Math.cos(angle)*80,24,world.width-24),y:clamp(player.y+Math.sin(angle)*80,24,world.height-24)};
     const passage=civilianRescue.shelterStep(mission.shelter,player,target);
     const landed=await squadTrailGateStep(session,mission,player,passage,now);
+    const miss=tigerEncounters.missedClaw(pending,{...landed,userId:player.userId},now,session.code+":"+session.startedAt);
+    if(miss)player.lastTigerContact=miss;
     const rush=tigerEncounters.rushEvent(pending,landed,now,session.code+":"+session.startedAt,true);
     if(rush)player.lastTigerRush=rush;
     player.x=landed.x;player.y=landed.y;

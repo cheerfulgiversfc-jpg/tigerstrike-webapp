@@ -234,13 +234,13 @@ test('a bite engages the sleeve, closes and withdraws while a claw crosses the a
  }
 });
 
-test('Story, Arcade and Survival resolve the queued swipe and bite against the matching soldier',()=>{
+test('Story, Arcade and Survival animate queued hits and stop the reaction on a fresh roll',()=>{
   const source=require('node:fs').readFileSync('game.js','utf8');
-  const script=source.slice(source.indexOf('const soloContacts=new WeakMap()'),source.indexOf('const soloRushes=new WeakMap()'))+
+  const script=source.slice(source.indexOf('const soloImpacts=new WeakMap()'),source.indexOf('const soloRushes=new WeakMap()'))+
     source.slice(source.indexOf('function tigerTurn('),source.indexOf('function combatTick()'));
   const quiet=()=>{};
-  for(const mode of ['Story','Arcade','Survival']){
-    const S={mode,inBattle:true,me:{x:100,y:80},hp:100,armor:80,aggro:0,stamina:100};
+  for(const mode of ['Story','Arcade','Survival'])for(let level=1;level<=100;level++){
+    const S={mode,level,_missionRunId:mode+level,inBattle:true,me:{x:100,y:80},hp:100,armor:80,aggro:0,stamina:100};
     const t={id:8,x:25,y:76,alive:true,hp:100};
     let now=10000;
     const c={S,TigerEncounters:encounters,Date:{now:()=>now},keepBattleTigerBesidePlayer:quiet,
@@ -249,21 +249,35 @@ test('Story, Arcade and Survival resolve the queued swipe and bite against the m
       livingWorldPlayerDamageReduction:()=>0,worldEventMotionMods:()=>({}),liveOpsMissionModifierValue:()=>1,
       clamp:(x,l,h)=>Math.max(l,Math.min(h,x)),missionShelterDamage:x=>x,applyPlayerDamage:d=>S.armor-=d,
       setBattleMsg:quiet,setTigerIntent:quiet,triggerPhase18TigerMoment:quiet,emitCombatParticles:quiet,
-      emitCombatFx:quiet,emitDamagePopup:quiet,applyCombatKnockback:quiet,triggerCombatInteraction:quiet,
+      emitCombatFx:quiet,emitDamagePopup:quiet,triggerCombatInteraction:quiet,
+      applyCombatKnockback(actor,x,y,n){
+        const direction=Math.atan2(actor.y-y,actor.x-x);
+        actor.x+=n*Math.cos(direction);
+        actor.y+=n*Math.sin(direction);
+      },
       updateBattleButtons:quiet,updateAttackButton:quiet,renderBattleStatus:quiet};
     require('node:vm').runInNewContext(script,c);
-    for(const kind of ['claw','bite']){
-      c.tigerTurn(t);
+    for(const kind of ['claw','bite','pounce','charge']){
+      c.tigerTurn(t,false,{maxRange:200});
       const attack=t._battleAttack;
-      assert.equal(c.soloContactPose(t,attack.resolveAt-80,1).kind,kind);
+      assert.equal(attack.kind,kind);
+      if(kind==='claw'||kind==='bite')assert.equal(c.soloContactPose(t,attack.resolveAt-80,1).kind,kind);
       now=attack.resolveAt;
       t._battleAttack=null;
       c.tigerTurn(t,false,{aim:attack,resolving:true,kind:attack.combatKind});
-      assert(c.soloContactPose(t,now+135,1).touch>.99,mode);
+      const pose=c.soloImpactPose(now+135);
+      const displacement=(S.me.x-attack.x)*Math.cos(pose.heading)+(S.me.y-attack.y)*Math.sin(pose.heading);
+      assert(Math.abs(displacement-encounters.impactDistance(kind))<.001);
+      assert.equal(pose.kind,kind);
+      assert.equal(pose.progress>0,true);
+      assert.equal(c.soloImpactPose(now+620).progress,1);
+      if(kind==='claw'||kind==='bite')assert(c.soloContactPose(t,now+135,1).touch>.99,mode);
+      if(kind==='bite')assert.equal(S.armor,60);
       S.rollAnimStart=now+150;
+      assert.equal(c.soloImpactPose(now+160),null);
       assert.equal(c.soloContactPose(t,now+160,1),null);
       now+=1600;
     }
-    assert.equal(S.armor,60);
+    assert(S.armor<60);
   }
 });

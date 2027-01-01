@@ -5,7 +5,7 @@
 })(typeof globalThis!=="undefined"?globalThis:this,function(waterTerrain,chapterMaps,encounters,routes,fields,vehicleArt,missionTruth,visibleGear){
   "use strict";
 
-  const VERSION="18.60";
+  const VERSION="18.62";
   const TAU=Math.PI*2;
   const defaultWeaponRig=Object.freeze({style:'carbine',muzzle:32,grip:18,trim:'#9aaea8',pitch:.80,part:'mag'});
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,Number(value)||0));
@@ -835,14 +835,29 @@
     ctx.save();
     ctx.translate(x,y);ctx.scale(facing*scale,scale);
     if(kind==='claw'){
-      const upper=[20,5];
+      const twist=Math.sin(Math.PI*swipe)*reach;
+      const upper=[20+4*twist,5-6*twist];
       const paw=[25+reach*(19+swipe*10),18-reach*(53-38*swipe)];
+      if(pose.missed){
+        paw[0]+=Math.sin(Math.PI*swipe)*10;
+        paw[1]-=9*reach;
+        if(swipe>.08&&swipe<.98){
+          ctx.save();ctx.globalAlpha*=Math.sin(Math.PI*swipe)*.7;
+          for(let i=0;i<3;i++){
+            ctx.beginPath();ctx.moveTo(35+i*3,-33);
+            ctx.quadraticCurveTo(65+i*3,-22,paw[0]+7+i*2,paw[1]);
+            ctx.strokeStyle='#ffe4ae';ctx.lineWidth=.85;ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
       const elbow=[19+(paw[0]-20)*.47,10+(paw[1]-5)*.44];
       const arm=[upper,elbow,paw];
       line(ctx,'#2b211a',10,arm);
       line(ctx,coat,8.6,arm);
       line(ctx,'#ffe7a2',1.2,[[20,2],[elbow[0],elbow[1]-3],[paw[0]-1,paw[1]-3]]);
-      ellipse(ctx,19,5,6,7,coat,.15);
+      ellipse(ctx,upper[0],upper[1],6,7,coat,.15+twist*.5);
+      line(ctx,stripe,1.35,[[upper[0]-5,upper[1]-4],[upper[0]-1,upper[1]-1],[upper[0]-3,upper[1]+3]]);
       for(const u of [.28,.64]){
         const xx=elbow[0]+(paw[0]-elbow[0])*u,yy=elbow[1]+(paw[1]-elbow[1])*u;
         line(ctx,stripe,2,[[xx-2,yy-4],[xx+1,yy-1],[xx+1,yy+2]]);
@@ -915,6 +930,18 @@
     if(!options.noGround)drawGroundShadow(ctx,x,y,17,scale,0,downed?.7:1);
     const contact=options.contact;
     const recoilAway=contact?.hit||0;
+    const impact=!roll&&!downed&&options.impact;
+    if(impact&&!options.noGround){
+      const surface=impactSurface(ctx,x,y);
+      const u=(impact.age-(impact.kind==='bite'?115:70))/575;
+      if(u>=0&&u<1){
+        const along=impact.heading+(impact.kind==='bite'?Math.PI:0);
+        drawImpactTrail(ctx,x,y+29*scale,surface,u,{angle:along,
+          length:impact.progress*(impact.kind==='charge'?44:impact.kind==='bite'?17:13),
+          force:impact.kind==='charge'?1:.56,light:activeTerrain(ctx)?.heavy});
+        if(surface==='grass')pressGrass(ctx,x,y+26*scale,1,Math.cos(along),Math.sin(along));
+      }
+    }
     ctx.save();ctx.translate(x,y);
     // Keep shadows, badges, and health bars upright while the shoulder passes under the hips.
     if(roll){
@@ -926,6 +953,11 @@
     ctx.scale(facing*scale,scale);
     ctx.translate(reach*3,-bob+kneel+hipDrop+(downed?8:0));
     if(reaction>0){ctx.translate(-reaction*1.8,reaction*1.5);ctx.rotate(-reaction*.085);}
+    if(impact){
+      const outward=Math.cos(impact.heading)*facing;
+      ctx.translate(-outward*impact.drag*4,impact.weight*2);
+      ctx.rotate(outward*(impact.weight*.24-impact.drag*.14));
+    }
     if(recoilAway){
       ctx.translate(contact.facing*facing*recoilAway*3,recoilAway*2);
       ctx.rotate(contact.facing*facing*recoilAway*(contact.kind==="bite"?.12:.27));
@@ -952,13 +984,17 @@
     // Independent articulated legs keep the character upright while walking.
     for(const side of grapple?[]:[-1,1]){
       const step=contactStep(phase+(side<0?Math.PI:0),9*(options.riverPose?.stride??1)*(1-uphill*.12-downhill*.20),4+uphill*4);
-      const dx=Number.isFinite(options.moveX)?options.moveX*facing:1,dy=Number(options.moveY)||0;
-      const swing=step.offset*blend*(1-tuck),hip=side*5.5,knee=hip+swing*dx*.4+tuck*9+(side>0?10:-7)*reach,foot=hip+swing*dx+(side>0?5:-5)*reach;
+      const dx=impact?Math.cos(impact.heading)*facing:Number.isFinite(options.moveX)?options.moveX*facing:1;
+      const dy=impact?Math.sin(impact.heading):Number(options.moveY)||0;
+      const braceStep=impact?side*impact.stride:0;
+      // Let the hips move first while the heels drag behind the pull.
+      const gripSlip=impact?.drag?Math.cos(impact.heading)*facing*impact.drag*6:0;
+      const swing=impact?braceStep*8:step.offset*blend*(1-tuck),hip=side*5.5,knee=hip+swing*dx*.4+tuck*9+(side>0?10:-7)*reach,foot=hip+swing*dx+(side>0?5:-5)*reach+gripSlip;
       const plant=side>0?(options.riverPose?.climb||0):0;
       const groundOffset=footing?clamp(foot*footing.groundX+swing*dy*footing.groundY,-5,5):0;
       const tread=stairFootHeight(footing,foot,29+swing*dy*.38,scale,facing);
       const kneeY=19-13*tuck-(side>0?11:3)*reach-6*plant-hipDrop*.55-step.lift*blend*uphill*.28-tread*.45;
-      const footY=29-16*tuck+bob-kneel-hipDrop-step.lift*blend+swing*dy*.38-3*plant-groundOffset-tread;
+      const footY=29-Math.max(0,braceStep)*6-16*tuck+bob-kneel-hipDrop-step.lift*blend+swing*dy*.38-3*plant-groundOffset-tread;
       if(!options.noGround&&!downed&&!roll)drawFootContact(ctx,foot,footY+2,step,blend,4,x+foot*facing*scale,y+(footY+2-bob+kneel+hipDrop)*scale);
       line(ctx,dark,7,[[hip,8],[knee,kneeY],[foot,footY]]);
       line(ctx,body,5,[[hip,8],[knee,kneeY],[foot,footY-2]]);
@@ -1204,10 +1240,15 @@
       if(contact.kind==="bite"){
         // Brace the actual uniform sleeve; the wrist and glove remain clear of the teeth.
         const gripX=contact.x+contact.facing*(30+contact.neck+13*.86)*contact.scale;
-        const arm=[[armX,y-11],[armX-3*contact.facing,y+4],[gripX,y-10],[gripX-5*contact.facing,y-18]];
+        const brace=impact?.drag||0;
+        const arm=[[armX,y-11],[armX-(3+brace*3)*contact.facing,y+4],[gripX,y-10],[gripX-5*contact.facing,y-18]];
+        line(ctx,'#142126',7,[[armX+contact.facing*13,y-10],[armX+contact.facing*8,y+2],arm[1]]);
+        ellipse(ctx,...arm[1],6.4,5.6,'#182530');
         line(ctx,vest,4,[[armX-6*contact.facing,y-4],[armX-7*contact.facing,y-16]]);
         line(ctx,'#121923',10,arm);line(ctx,body,7.6,arm);
         line(ctx,light,1.3,[arm[1],arm[2],arm[3]]);
+        line(ctx,vest,7.7,[arm[1],arm[2]]);
+        line(ctx,light,1.3,[[arm[1][0],arm[1][1]-3],[gripX,y-13]]);
         ellipse(ctx,...arm[1],5.4,4.2,vest);
         ellipse(ctx,...arm[3],4.2,5,'#1a2327');
       }
@@ -1742,35 +1783,80 @@
   }
 
   // Deterministic streaks stay below the paws and tactical overlays.
-  function drawSkid(ctx,x,y,pose,wet){
+  // A pin may start between paints. The previous completed battlefield frame
+  // still owns the road segments, bridge decks and puddles at these world coordinates.
+  function impactSurface(ctx,x,y,waterZones){
+    const frame=ctx&&terrainFrames.get(ctx);
+    const zones=waterZones||frame?.waterZones||[];
+    for(const zone of zones){
+      if(waterTerrain.onBridge(zone,x,y))return 'paved';
+      if(waterTerrain.depth(zone,x,y)>0)return 'water';
+    }
+    if(!frame)return 'dirt';
+    const ground=terrainAt(frame,x,y);
+    if(ground==='paved')return 'paved';
+    if(ground==='puddle'||frame.wet)return 'mud';
+    if(ground==='grass')return 'grass';
+    return 'dirt';
+  }
+
+  // The same short contact trail is used by boots, braking paws and the pin camera.
+  function drawImpactTrail(ctx,x,y,surface,progress,options={}){
+    const {length=25,force=1,angle=0}=options;
     const reduced=globalThis.TigerCombatFeel?.settings()?.reducedFlashes;
-    const u=(pose.age-pose.skidStart)/490;
-    if(u<0||u>=1)return;
-    const frame=activeTerrain(ctx);
-    const surface=frame?terrainAt(frame,x,y):"dirt";
-    wet=wet||["water","puddle","shallows"].includes(surface);
-    ctx.save();
-    ctx.translate(x,y+25);
-    ctx.rotate(pose.slideHeading);
-    ctx.globalAlpha*=.82*(1-u);
+    const water=surface==='water',grass=surface==='grass',mud=surface==='mud',road=surface==='paved';
+    const u=clamp(progress,0,1),fade=1-riverEase(.48,1,u);
+    if(fade<=0)return;
+    ctx.save();ctx.translate(x,y);ctx.rotate(angle);
+    ctx.globalAlpha*=fade;
     for(const side of [-1,1]){
-      const front=24+5*pose.brake;
-      const start=front-46*pose.skid;
-      const ground=side*7;
-      line(ctx,wet?'#b9f2ef':'#443624',2.4,[[start,ground],[front,ground]]);
-      if(reduced||(surface==="paved"&&!wet)||frame?.heavy)continue;
-      // The planted forepaws displace loose ground ahead and out to either side.
-      const lift=Math.sin(Math.PI*u);
-      for(let i=0;i<7;i++){
-        const px=front+u*(26+9*i);
-        const py=side*(6+u*(12+4*i))-lift*(9+i*3);
-        if(!wet&&i%2===0){
-          ellipse(ctx,px,py,5+7*lift,4+5*lift,'rgba(225,190,130,.33)',side*.36);
+      const front=options.front||0,ground=side*6;
+      const back=front-length;
+      line(ctx,water?'rgba(168,242,242,.74)':mud?'#452e22':grass?'#364620':road?'#242e37':'#664426',
+        mud?3.3:2.1,[[back,ground],[front,ground]]);
+      if(grass){
+        for(let i=0;i<8;i++){
+          const px=back+length*i/8;
+          line(ctx,i%2?'#879c4e':'#667d3d',1.35,[[px,ground+side*1.3],[px+4.5,ground-side*1.4]]);
         }
-        ellipse(ctx,px,py,1.6+i%3,wet?1.4:2,wet?'#c1f5f6':i%2?'#c99a63':'#62442a',side*.36);
+      }else if(mud){
+        line(ctx,'#af8761',.8,[[back,ground+2],[front-2,ground+2]]);
+        ellipse(ctx,front,ground,4,2.4,'#67432b');
+      }else if(water){
+        ctx.strokeStyle='rgba(181,237,249,.75)';ctx.lineWidth=1;
+        ctx.beginPath();ctx.ellipse(front,ground,4+u*15,1.4+u*4,0,0,TAU);ctx.stroke();
+      }
+      if(reduced||road||options.light)continue;
+      const lift=Math.sin(u*Math.PI)*force;
+      for(let i=0;i<7;i++){
+        const spread=(water?5:3)+i*(water?5:3);
+        const px=front+(9+i*5)*u*force;
+        const py=ground+side*spread*u-lift*(7+(i*11)%19);
+        if(water){
+          line(ctx,'rgba(158,224,241,.73)',1.7,[[px-4,py+4*lift],[px,py]]);
+          ellipse(ctx,px,py,1.5,.95,'#d1f7f3');
+        }else if(mud){
+          ellipse(ctx,px,py,2+i%3,1.6+i%2,'#573522',side*.62);
+          line(ctx,'#b58e62',.7,[[px-1,py-1],[px+1,py-1]]);
+        }else if(grass){
+          line(ctx,i%2?'#aabb69':'#567439',1.45,[[px,py],[px+4,py-side*2]]);
+        }else{
+          if(i%2===0)ellipse(ctx,px,py,4+6*lift,3+4*lift,'rgba(225,190,130,.34)',side*.35);
+          ellipse(ctx,px,py,1.5+i%2,1.15,i%2?'#c99a63':'#62442a');
+        }
       }
     }
     ctx.restore();
+  }
+
+  function drawSkid(ctx,x,y,pose){
+    const u=(pose.age-pose.skidStart)/490;
+    if(u<0||u>=1)return;
+    // Retain the actual planting point while the tiger turns back to face the player.
+    const front=24+5*pose.brake,heading=pose.slideHeading;
+    const surface=impactSurface(ctx,x+Math.cos(heading)*front,y+25+Math.sin(heading)*front);
+    drawImpactTrail(ctx,x,y+25,surface,u,{length:46*pose.skid,angle:heading,
+      front,force:1.4,light:activeTerrain(ctx)?.heavy});
   }
   function drawTiger(ctx,entity={},options={}){
     const contact=options.contact;
@@ -1859,7 +1945,7 @@
       drawGroundShadow(ctx,x,y-(rest?11:1)*scale,32-leap*3,scale,leap);
       if(!leap)ellipse(ctx,x,y+(rest?29:27)*scale,30*scale,2.6*scale,"rgba(10,17,10,.18)");
     }
-    if(rush&&!options.noGround)drawSkid(ctx,x,y,rush,wet>.25);
+    if(rush&&!options.noGround)drawSkid(ctx,x,y,rush);
     if(endView<1){
       ctx.save();ctx.globalAlpha*=1-endView;ctx.translate(x,y);ctx.scale(facing*scale*bodyWidth,scale);
       ctx.translate(-state.coil*4,crouch-bob-leap*14*motion+(rest?13:0));
@@ -1870,6 +1956,10 @@
       if(rush){ctx.translate(0,4*rush.brake-9*rush.lift);ctx.rotate(.12*rush.brake-.09*rush.lift);}
       if(reaction>0||leap>0){ctx.rotate(-reaction*.10-leap*.12*motion);ctx.translate(-reaction*2,reaction*2);}
       if(shake)ctx.rotate(shake*.045);
+      if(contact?.kind==="claw"){
+        const torque=Math.sin(contact.swipe*Math.PI)*contact.reach;
+        ctx.translate(0,3*torque);ctx.rotate(-.075*torque);
+      }
       const sway=!rest&&!state.warning&&!state.striking?paddle:0;
       ctx.rotate(pitch||sway*.035||0);
       // Follow the tail's tangent so each band stays wrapped around the curve.
@@ -1904,17 +1994,19 @@
         const legPhase=phase+(running?(paired?0:Math.PI):index*Math.PI*.5);
         const step=contactStep(legPhase,(running?15:10)*(options.riverPose?.stride??1)*(1-uphill*.11-downhill*.22),
           (running?7:3)+uphill*(lx>0?5:2));
+        // The far forepaw takes the load as the near shoulder swings across.
+        const planted=index===1&&contact?.kind==='claw'?Math.sin(Math.PI*contact.swipe)*contact.reach:0;
         const gaitSwing=moving?step.offset*blend:0;
         const reach=state.pouncing?(lx<0?-14*leap+8*landing:21*leap+8*landing):state.coil*(lx<0?6:-3);
-        const swing=rest?0:state.pouncing||state.coil?reach:state.striking&&lx>0?Math.sin(flight*Math.PI)*15:gaitSwing*(state.injured&&index===2?.45:1);
-        const lift=state.pouncing?leap*(lx<0?5:9):(moving?step.lift*blend:0);
+        const swing=(rest?0:state.pouncing||state.coil?reach:state.striking&&lx>0?Math.sin(flight*Math.PI)*15:gaitSwing*(state.injured&&index===2?.45:1))*(1-planted);
+        const lift=(state.pouncing?leap*(lx<0?5:9):(moving?step.lift*blend:0))*(1-planted);
         const pinLeg=options.pinPose?.legs[index];
         const knee=lx+swing*.4+(front?2:-3),foot=pinLeg?pinLeg.x:lx+swing+(moving?0:front?1:-2)+(rush?.brake||0)*(lx>0?8:-4);
         const groundOffset=footing?clamp(foot*footing.groundX,-6,6):0;
         const tread=stairFootHeight(footing,foot*bodyWidth,legBase,scale,facing);
-        const fy=pinLeg?pinLeg.y:legBase-lift-crouch+bob-(lx>0?4*(options.riverPose?.climb||0):0)-groundOffset-foot*pitch-tread;
+        const fy=pinLeg?pinLeg.y:legBase-lift-crouch+bob-2*planted-(lx>0?4*(options.riverPose?.climb||0):0)-groundOffset-foot*pitch-tread;
         // The chest shifts over a supporting foreleg while its paw stays on the gait path.
-        const brace=lx>0?step.contact*(weight*(front?1+headDepth*.28:1-headDepth*.28)+downhill*blend+ledge*1.8):0;
+        const brace=lx>0?2*planted+step.contact*(weight*(front?1+headDepth*.28:1-headDepth*.28)+downhill*blend+ledge*1.8):0;
         // The stifle leads the hock. The forearm drops from a trailing elbow.
         const hind=lx<0;
         const jointX=pinLeg?knee:hind?foot-3-swing*.24:foot*.76+knee*.24-2+brace;
@@ -4466,5 +4558,5 @@
     ctx.restore();
   }
 
-  return Object.freeze({VERSION,beginTerrainReactions,endTerrainReactions,drawRiverCrossingGround,drawCanopyForeground,drawFieldCanopy,nearFieldCanopy,drawMountainForeground,drawFieldFooting,nearFieldFooting,reserveCanopyLabel,drawTrailGate,drawFieldCrate,fieldInteractionPose,contactStep,drawGroundShadow,drawMountainRock,drawRescueDevice,drawFieldTrap,drawCaptureCageFinish,drawCommanderBanner,drawWildlifeRifle,drawMedDrone,drawSoldierPortrait,drawVehicle,drawVehicleShadow,drawHelicopterPad,helicopterLandingPose,helicopterTakeoffPose,drawCorridorTruck,roadVehiclePose,truckExitLane,drawBoardingTransport,rescueBoatDeparturePose,rescueFerryPose,drawRescueBoatScene,drawCaptureCage,sceneryOpacity,routeBlockers,drawCollisionBoundary,drawObjectiveBeacon,storyFamilyForLevel,drawGroundTexture,drawTerrainPath,drawMapTree,drawMapHouse,drawMapWaterSurface,drawMapWater,drawWaterBridges,drawRainPuddles,drawMapLighting,stormWeather,fieldWeather,drawWeatherLighting,drawShelterGlow,drawStormRain,drawNightRescueGround,nightRoadsideTruck,drawRoadsideLights,territorySites,drawTerritoryClues,drawStoryMapFoundation,drawSoldier,drawCivilian,drawShelterArrival,drawMissionShelter,noteTigerSteering,sampleTigerTurn,trackTigerTurn,tigerVisualState,drawTiger,drawBattlefieldFinish});
+  return Object.freeze({VERSION,impactSurface,drawImpactTrail,beginTerrainReactions,endTerrainReactions,drawRiverCrossingGround,drawCanopyForeground,drawFieldCanopy,nearFieldCanopy,drawMountainForeground,drawFieldFooting,nearFieldFooting,reserveCanopyLabel,drawTrailGate,drawFieldCrate,fieldInteractionPose,contactStep,drawGroundShadow,drawMountainRock,drawRescueDevice,drawFieldTrap,drawCaptureCageFinish,drawCommanderBanner,drawWildlifeRifle,drawMedDrone,drawSoldierPortrait,drawVehicle,drawVehicleShadow,drawHelicopterPad,helicopterLandingPose,helicopterTakeoffPose,drawCorridorTruck,roadVehiclePose,truckExitLane,drawBoardingTransport,rescueBoatDeparturePose,rescueFerryPose,drawRescueBoatScene,drawCaptureCage,sceneryOpacity,routeBlockers,drawCollisionBoundary,drawObjectiveBeacon,storyFamilyForLevel,drawGroundTexture,drawTerrainPath,drawMapTree,drawMapHouse,drawMapWaterSurface,drawMapWater,drawWaterBridges,drawRainPuddles,drawMapLighting,stormWeather,fieldWeather,drawWeatherLighting,drawShelterGlow,drawStormRain,drawNightRescueGround,nightRoadsideTruck,drawRoadsideLights,territorySites,drawTerritoryClues,drawStoryMapFoundation,drawSoldier,drawCivilian,drawShelterArrival,drawMissionShelter,noteTigerSteering,sampleTigerTurn,trackTigerTurn,tigerVisualState,drawTiger,drawBattlefieldFinish});
 });

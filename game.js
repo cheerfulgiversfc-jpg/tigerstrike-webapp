@@ -1,5 +1,5 @@
 const tg = window.Telegram?.WebApp;
-const TS_BUILD = "5370";
+const TS_BUILD = "5371";
 const FLEXIBLE_SHARED_STORY_ENABLED = true;
 const FLEXIBLE_SHARED_STORY_PILOT_MAX_LEVEL = 100;
 const LEGACY_PREMIUM_BIPED_OVERLAYS_ENABLED = false;
@@ -44656,6 +44656,17 @@ function rollCooldownLabel(now=Date.now()){
   return left > 0 ? `${Math.max(1, Math.ceil(left / 1000))}s` : "";
 }
 // Presentation only. Keep map simulation, saves and attack distance authoritative.
+const soloImpacts=new WeakMap();
+function soloImpactPose(now){
+  const event=soloImpacts.get(S.me);
+  if(!event)return null;
+  if(S.rollAnimStart>event.at){soloImpacts.delete(S.me);return null;}
+  return globalThis.TigerEncounters?.impactFrame?.(event,S.me,now,S._missionRunId);
+}
+function rememberMissedClaw(t,attack,now){
+  const miss=globalThis.TigerEncounters?.missedClaw?.(attack,S.me,now);
+  if(miss)soloContacts.set(t,miss);
+}
 const soloContacts=new WeakMap();
 let soldierContactLayer=null;
 function rememberTigerContact(t,attack,now){
@@ -44664,11 +44675,13 @@ function rememberTigerContact(t,attack,now){
 }
 function soloContactPose(t,now,scale){
   const cue=soloContacts.get(t);
-  if(cue&&S.rollAnimStart>cue.at)soloContacts.delete(t);
+  if(cue&&!cue.missed&&S.rollAnimStart>cue.at)soloContacts.delete(t);
   const attack=soloContacts.get(t)||t._battleAttack;
   if(!attack)return null;
-  const pose=globalThis.TigerEncounters?.contactFrame?.(attack,t,S.me,now,scale);
-  if(!pose&&soloContacts.has(t))soloContacts.delete(t);
+  const impact=typeof soloImpactPose==="function"?soloImpactPose(now):null;
+  const target=impact?{...S.me,x:S.me.x+impact.dx,y:S.me.y+impact.dy}:S.me;
+  const pose=globalThis.TigerEncounters?.contactFrame?.(attack,t,target,now,scale);
+  if(!pose&&cue&&now>=cue.at)soloContacts.delete(t);
   return pose;
 }
 const soloRushes=new WeakMap();
@@ -44716,6 +44729,7 @@ function rollDodge(){
       const aim=cat?._battleAttack||cat?._fieldRushAim;
       if(aim?.resolveAt>now&&aim.resolveAt<=S.rollInvulnUntil&&
          (cat._battleAttack||cat._fieldPounceResolveAt===aim.resolveAt)){
+        if(aim.kind==="claw"&&typeof rememberMissedClaw==="function")rememberMissedClaw(cat,aim,now);
         rememberTigerRush(cat,aim,now,true);
       }
     }
@@ -48479,7 +48493,8 @@ function tryTigerPin(t,dmg,now){
   if(t.faction==="government"||S.paused||S.gameOver||S.missionEnded||!dmg||
      (lastPinRun===S._missionRunId&&now-lastPinAt<24000)||dist(t.x,t.y,S.me.x,S.me.y)>145)return false;
   const run=S._missionRunId,owner=S;
-  const started=window.TigerPin?.show("solo",t,S.me,escaped=>{
+  const ground=window.TigerStrikeBattlefieldRenderer?.impactSurface?.(ctx,S.me.x,S.me.y,__mapWaterZones);
+  const started=window.TigerPin?.show("solo",t,{...S.me,pinGround:ground},escaped=>{
     if(owner!==S||S._missionRunId!==run||S.gameOver||S.missionEnded)return;
     if(S.mode==="Arcade")window.TigerActionModes?.arcadeClock(S,Date.now(),arcadeClockRunning());
     if(escaped===null||!t.alive)return;
@@ -50905,6 +50920,7 @@ function tigerTurn(t, softened=false, opts={}){
   const maxRange = Number.isFinite(opts.maxRange) ? opts.maxRange : 120;
   const distToPlayer = dist(t.x, t.y, S.me.x, S.me.y);
   if(distToPlayer > maxRange || (opts.aim && dist(S.me.x,S.me.y,opts.aim.x,opts.aim.y)>62)){
+    if(opts.aim?.kind==="claw"&&typeof rememberMissedClaw==="function")rememberMissedClaw(t,opts.aim,now);
     if(now < Number(S.rollInvulnUntil||0))triggerCombatInteraction('dodge',{tiger:t,target:S.me,x:S.me.x,y:S.me.y-8,label:'DODGE'});
     return 0;
   }
@@ -50926,6 +50942,7 @@ function tigerTurn(t, softened=false, opts={}){
   const rollInvulnActive = now < (S.rollInvulnUntil || 0);
   const rollBufferedActive = false; // A roll protects its actual dodge window, not a future untelegraphed hit.
   if(rollInvulnActive || rollBufferedActive){
+    if(opts.aim?.kind==="claw"&&typeof rememberMissedClaw==="function")rememberMissedClaw(t,opts.aim,now);
     if(rollBufferedActive){
       S.rollBufferedDodges = 0;
       S.rollBufferedUntil = 0;
@@ -50991,9 +51008,13 @@ function tigerTurn(t, softened=false, opts={}){
   emitCombatParticles(opts.kind === "pounce" || opts.kind === "charge" ? "danger" : "swipe", S.me.x, S.me.y - 8, { sourceX:t.x, sourceY:t.y });
   emitCombatFx(t.x, t.y, S.me.x, S.me.y - 4, "rgba(251,113,133,.95)", 3, "player");
   emitDamagePopup(S.me.x, S.me.y - 50, `-${dmg}`, "player");
-  const knockbackDist = opts.kind === "charge" ? 48 : (opts.kind === "pounce" ? 28 : opts.aim?.kind==="bite"?6:18);
-  if(opts.aim?.kind==="bite")S.stamina=Math.max(0,S.stamina-4);
-  applyCombatKnockback(S.me, t.x, t.y, knockbackDist, 16);
+  const hitKind=opts.aim?.kind||opts.kind;
+  const strikeFrom={x:S.me.x,y:S.me.y};
+  const knockbackDist=globalThis.TigerEncounters?.impactDistance?.(hitKind)||18;
+  if(hitKind==="bite")S.stamina=Math.max(0,S.stamina-4);
+  // A bite pulls toward the attacker. Keep the normal gated movement checks.
+  const pull=knockbackDist<0;
+  applyCombatKnockback(S.me,pull?2*S.me.x-t.x:t.x,pull?2*S.me.y-t.y:t.y,Math.abs(knockbackDist),16);
   triggerCombatInteraction("player_hit", {
     tiger:t,
     target:S.me,
@@ -51008,6 +51029,10 @@ function tigerTurn(t, softened=false, opts={}){
   });
   const beforeStrike=S.hp+S.armor;
   applyPlayerDamage(dmg,false);
+  if(S.hp+S.armor<beforeStrike&&typeof soloImpacts!=="undefined"){
+    const impact=globalThis.TigerEncounters?.impactEvent?.(hitKind,t,strikeFrom,S.me,now,S._missionRunId);
+    if(impact)soloImpacts.set(S.me,impact);
+  }
   if(opts.aim&&S.hp+S.armor<beforeStrike&&typeof rememberTigerContact==="function"){
     rememberTigerContact(t,opts.aim,now);
   }
@@ -60363,8 +60388,14 @@ function drawSoldier(escortPose, gaitHint){
     px = fromX + ((toX - fromX) * rollProgress);
     py = fromY + ((toY - fromY) * rollProgress);
   }
+  const impact=!rolling&&typeof soloImpactPose==="function"?soloImpactPose(now):null;
   const moveBlend = gait?.blend ?? animMoveBlend(S.me, 3.0);
-  if(!rolling){
+  if(impact){
+    px+=impact.dx;py+=impact.dy;
+    S.me.__drawX=px;
+    S.me.__drawY=py;
+    S.me.__drawAt=performance.now();
+  }else if(!rolling){
     const smooth = smoothedDrawPoint(S.me, px, py, 0.44 + (moveBlend * 0.12));
     px = smooth.x;
     py = smooth.y;
@@ -60599,7 +60630,7 @@ function drawSoldier(escortPose, gaitHint){
     });
   }
   safeCanvasLayer("drawRealisticSoldierModel.player", ()=>drawRealisticSoldierModel(S.me, x, y, {
-    contact:typeof soldierContactLayer==="object"&&!rolling?soldierContactLayer:null,roll:rollPose,
+    impact,contact:typeof soldierContactLayer==="object"&&!rolling?soldierContactLayer:null,roll:rollPose,
     uniformPalette:palette.masteryUniform || {body:palette.armorOuter,light:palette.arm,dark:palette.shoulder,vest:palette.armorInner,helmet:palette.helmet,trim:palette.trim},
     blend:rolling ? 1 : moveBlend,
     gait:gait?{...gait,facing:S.inBattle?undefined:gait.facing}:undefined,
